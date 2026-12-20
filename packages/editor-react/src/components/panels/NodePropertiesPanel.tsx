@@ -88,14 +88,14 @@ function NodeTabs({
   const request = nav?.request?.nodeId === node.id ? nav.request : undefined;
   const [shortcut, setShortcut] = useState<typeof request>();
   useEffect(() => {
+    if (activeTab !== "motion") setShortcut(undefined);
+  }, [activeTab]);
+  useEffect(() => {
     if (request) {
       setActiveTab("motion");
       setShortcut(request);
     }
   }, [request]);
-  useEffect(() => {
-    if (activeTab !== "motion") setShortcut(undefined);
-  }, [activeTab]);
   const showMotionTab =
     renderType && (renderType === "pipe_path" || supportsBodyTransform(node.type));
   const common = { node, editable, messages };
@@ -119,7 +119,6 @@ function NodeTabs({
           {editable && (
             <MotionPicker
               {...common}
-              propertyId={shortcut?.propertyId}
               request={shortcut}
               onBind={() => {
                 setActiveTab("data");

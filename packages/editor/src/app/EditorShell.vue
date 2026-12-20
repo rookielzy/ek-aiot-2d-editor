@@ -959,7 +959,7 @@ defineExpose({
               class="ek-motion-menu"
               name="contextMotion"
             >
-              {{ resolvedMessages.sidebar.motionTab }}
+              {{ resolvedMessages.sidebar.rotationFeedback.addMotion }}…
             </button>
             <CanvasHost
               class="h-full w-full"

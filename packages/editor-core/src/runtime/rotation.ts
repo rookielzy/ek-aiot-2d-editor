@@ -20,6 +20,7 @@ export const DEFAULT_ROTATION: Readonly<RotationRule> = Object.freeze({
 
 export const ROTATION_FEEDBACK_LABELS = {
   zh: {
+    leaveTransform: "保存对当前变换的修改？",
     addMotion: "添加动效",
     searchMotion: "搜索动效",
     recommended: "推荐预设",
@@ -192,6 +193,7 @@ export const ROTATION_FEEDBACK_LABELS = {
     unmatched: "未匹配",
   },
   en: {
+    leaveTransform: "Save changes to the current transform?",
     addMotion: "Add motion",
     searchMotion: "Search motion",
     recommended: "Recommended",

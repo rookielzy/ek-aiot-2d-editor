@@ -204,9 +204,8 @@ const selectedMaterialWarning = computed(() => {
         >
           <MotionPicker
             v-if="editable && activeTab === 'motion'"
-            :key="selectedNode.id"
+            :key="'picker-' + selectedNode.id"
             :request="shortcut"
-            :property-id="shortcut?.propertyId"
             :node="selectedNode"
             @bind="bindDevice"
           />

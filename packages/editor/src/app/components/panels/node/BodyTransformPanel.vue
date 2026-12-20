@@ -6,6 +6,7 @@ import {
   type MotionPreview,
   transformEffects,
   updateTransform,
+  transformChanged,
   transformFields,
   transformForm,
   type NodeInstance,
@@ -39,25 +40,20 @@ const preview = shallowRef(editor.getTransformPreview());
 const unsubscribe = editor.subscribe(() => {
   preview.value = editor.getTransformPreview();
 });
+const pending = shallowRef<ReturnType<typeof transformFields>>();
+function startEffect(next: ReturnType<typeof transformFields>) {
+  stop();
+  index.value = effects.value.length;
+  values.value = next;
+  enabled.value = true;
+  pending.value = undefined;
+}
 onBeforeUnmount(
-  editor.picker.subscribe(({ choice }) => {
-    if (
-      !props.editable ||
-      choice === "blank" ||
-      choice === "styles" ||
-      choice === "indicator" ||
-      choice === "flow" ||
-      choice === "rotation"
-    )
-      return;
-    stop();
-    index.value = effects.value.length;
-    values.value = {
-      ...transformFields(),
-      kind: choice === "pulse" ? "breathe" : choice,
-      periodMs: choice === "pulse" ? "1200" : "2000",
-    };
-    enabled.value = true;
+  editor.picker.subscribe((start) => {
+    if (!("transform" in start) || !props.editable) return;
+    if (transformChanged(effects.value[index.value], values.value, enabled.value))
+      pending.value = start.transform;
+    else startEffect(start.transform);
   }),
 );
 onBeforeUnmount(() => {
@@ -75,6 +71,18 @@ function save(remove = false) {
 </script>
 <template>
   <section :class="[ui.card, 'ek-property-stack']" @keydown.esc.stop="stop">
+    <div v-if="pending" role="alert" class="flex flex-wrap gap-1">
+      <span class="w-full">{{ msg.rotationFeedback.leaveTransform }}</span>
+      <Button size="sm" name="saveTransform" :disabled="!form.rule" @click="save()">{{
+        msg.saveRotation
+      }}</Button>
+      <Button size="sm" name="discardTransform" @click="startEffect(pending)">{{
+        msg.discardRotation
+      }}</Button>
+      <Button size="sm" name="continueTransform" @click="pending = undefined">{{
+        msg.continueRotation
+      }}</Button>
+    </div>
     <label v-if="effects.length" :class="ui.fieldLabel"
       >{{ msg.rotationFeedback.effectList }}
       <select

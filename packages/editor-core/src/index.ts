@@ -4,7 +4,6 @@ export {
   motionAvailable,
   type MotionRequest,
   type MotionChoice,
-  type MotionStart,
 } from "./runtime/motionPicker";
 export {
   deviceBindingComparison,
@@ -16,7 +15,12 @@ export {
   resolvePipeFieldSelection,
   parsePipeFlowValues,
 } from "./data-sources/pipeFlow";
-export { transformFields, transformForm, updateTransform } from "./runtime/bodyTransformForm";
+export {
+  transformChanged,
+  transformFields,
+  transformForm,
+  updateTransform,
+} from "./runtime/bodyTransformForm";
 export { editStyle, styleRows, styleForm, moveStyle, type StyleFields } from "./runtime/styleForm";
 export { evaluateStyleRules } from "./runtime/styleRules";
 export { evaluateBodyTransform, transformEffects } from "./runtime/bodyTransform";

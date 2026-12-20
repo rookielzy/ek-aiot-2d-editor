@@ -5,6 +5,7 @@ import {
   type MotionPreview,
   transformEffects,
   updateTransform,
+  transformChanged,
   transformFields,
   transformForm,
 } from "@ek-aiot/2d-editor-core";
@@ -31,28 +32,20 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
   const { controls, rule, composition } = transformForm(values, msg.rotationFeedback, enabled);
   const stop = () => editor.previewTransform(node.id, null);
   useLayoutEffect(() => () => editor.previewTransform(node.id, null), [editor, node.id]);
-  useLayoutEffect(
-    () =>
-      editor.picker.subscribe(({ choice }) => {
-        if (
-          !editable ||
-          choice === "blank" ||
-          choice === "styles" ||
-          choice === "indicator" ||
-          choice === "flow" ||
-          choice === "rotation"
-        )
-          return;
-        editor.previewTransform(node.id, null);
-        setIndex(effects.length);
-        setValues({
-          ...transformFields(),
-          kind: choice === "pulse" ? "breathe" : choice,
-          periodMs: choice === "pulse" ? "1200" : "2000",
-        });
-        setEnabled(true);
-      }),
-    [editor, node.id, editable, effects.length],
+  const [pending, setPending] = useState<typeof values>();
+  function startEffect(next: typeof values) {
+    stop();
+    setIndex(effects.length);
+    setValues(next);
+    setEnabled(true);
+    setPending(undefined);
+  }
+  useLayoutEffect(() =>
+    editor.picker.subscribe((start) => {
+      if (!("transform" in start) || !editable) return;
+      if (transformChanged(effects[index], values, enabled)) setPending(start.transform);
+      else startEffect(start.transform);
+    }),
   );
   function change(key: keyof typeof values, value: string) {
     stop();
@@ -77,6 +70,20 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
           }
         }}
       >
+        {pending && (
+          <div role="alert" className="flex flex-wrap gap-1">
+            <span className="w-full">{msg.rotationFeedback.leaveTransform}</span>
+            <Button size="sm" name="saveTransform" disabled={!rule} onClick={() => save()}>
+              {msg.saveRotation}
+            </Button>
+            <Button size="sm" name="discardTransform" onClick={() => startEffect(pending)}>
+              {msg.discardRotation}
+            </Button>
+            <Button size="sm" name="continueTransform" onClick={() => setPending(undefined)}>
+              {msg.continueRotation}
+            </Button>
+          </div>
+        )}
         {!!effects.length && (
           <label className="ek-editor-react__field">
             <FieldLabel>{msg.rotationFeedback.effectList}</FieldLabel>

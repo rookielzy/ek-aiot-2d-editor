@@ -47,9 +47,8 @@ onBeforeUnmount(() => {
   stop();
 });
 onBeforeUnmount(
-  editor.picker.subscribe(({ choice, propertyId }) => {
-    if (choice === "styles" || choice === "blank")
-      update(form.value.add(propertyId ?? (choice === "blank" ? "" : "run"), choice === "blank"));
+  editor.picker.subscribe((start) => {
+    if ("blank" in start) update(form.value.add(start.propertyId, start.blank));
   }),
 );
 function update(next: StyleFields[]) {

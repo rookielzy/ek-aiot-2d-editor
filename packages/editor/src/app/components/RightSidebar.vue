@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SelectedBindingTarget } from "@ek-aiot/2d-editor-core";
-import { computed, ref, watch } from "vue";
+import { motionNavigationKey } from "../rotationEditor";
+import { inject, computed, ref, watch } from "vue";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
 import { useEditorUiRuntime } from "../editorUiRuntimeContext";
@@ -19,6 +20,13 @@ watch(
   () => JSON.stringify(store.selectedNodeIds),
   () => {
     activeTab.value = store.selectedNodeIds.length ? "selection" : "canvas";
+  },
+);
+const nav = inject(motionNavigationKey, null);
+watch(
+  () => nav?.request.value,
+  (request) => {
+    if (request) activeTab.value = "selection";
   },
 );
 watch(

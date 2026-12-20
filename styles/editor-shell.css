@@ -686,7 +686,7 @@
   background: var(--ek-accent-soft);
 }
 .ek-motion-menu {
-  @apply fixed inset-auto m-0 border shadow-md;
+  @apply fixed inset-auto z-30 m-0 border shadow-md;
   background: var(--ek-panel-bg);
   border-color: var(--ek-panel-border);
 }
@@ -716,7 +716,24 @@
 .ek-motion-picker i {
   @apply block h-3 w-3 flex-none rounded-sm border-2;
   border-color: currentColor;
+}
+.ek-motion-picker i:is([data-motion="rotation"], [data-motion="turn"], [data-motion="indicator"]) {
+  @apply rounded-full;
   border-right-color: transparent;
+}
+.ek-motion-picker i:is([data-motion="move"], [data-motion="flow"]) {
+  background: currentColor;
+  clip-path: polygon(0 40%, 55% 40%, 55% 5%, 100% 50%, 55% 95%, 55% 60%, 0 60%);
+}
+.ek-motion-picker i:is([data-motion="breathe"], [data-motion="pulse"]) {
+  @apply rounded-full;
+  box-shadow: 0 0 0 2px var(--ek-panel-bg);
+}
+.ek-motion-picker i:is([data-motion="styles"], [data-motion="opacity"]) {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+.ek-motion-picker i[data-motion="blank"] {
+  border-style: dashed;
 }
 .ek-motion-advanced {
   @apply min-w-0 text-xs;

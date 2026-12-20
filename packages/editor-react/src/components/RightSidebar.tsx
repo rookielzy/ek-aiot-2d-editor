@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { MotionNavigation } from "./RotationDrawer";
+import { useContext, useEffect, useState } from "react";
 import { useEditorSnapshot } from "../hooks/useEditorController";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import type { ReactEditorMessages } from "../i18n/messages";
@@ -42,9 +43,10 @@ export function RightSidebar({
   useEffect(() => {
     setActiveTab(hasSelection ? "selection" : "canvas");
   }, [selectionKey, hasSelection]);
+  const request = useContext(MotionNavigation)?.request;
   useEffect(() => {
-    if (selectedBinding) setActiveTab("selection");
-  }, [selectedBinding]);
+    if (selectedBinding || request) setActiveTab("selection");
+  }, [selectedBinding, request]);
   return (
     <aside className="ek-properties-sidebar" aria-label={messages.sidebar.title}>
       <Tabs value={activeTab} onValueChange={setActiveTab} className="ek-properties-tabs">

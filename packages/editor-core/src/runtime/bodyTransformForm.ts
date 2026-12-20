@@ -29,6 +29,16 @@ export function transformFields(rule?: DeepReadonly<BodyTransform>) {
   };
 }
 type Values = ReturnType<typeof transformFields>;
+export function transformChanged(
+  saved: DeepReadonly<BodyTransform> | undefined,
+  values: Values,
+  enabled: boolean,
+) {
+  return (
+    enabled !== (saved?.enabled ?? true) ||
+    JSON.stringify(values) !== JSON.stringify(transformFields(saved))
+  );
+}
 type Labels = typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh;
 export function transformForm(values: Values, labels: Labels, enabled = true) {
   const controls: {

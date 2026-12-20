@@ -210,6 +210,9 @@ export async function verifyRotation(
       .find((t) => /Layers|图层/.test(t.textContent ?? ""))!
       .click(),
   );
+  await click("layerMotion-measured");
+  expect(findControl("motion-flow")).toBeTruthy();
+  expect(findControl("motion-scale")).toBeNull();
   await click("layerMotion-device");
   expect(document.activeElement === control("motionSearch")).toBe(true);
   expect(findControl("motion-flow")).toBeNull();
@@ -219,7 +222,15 @@ export async function verifyRotation(
   await click("motion-scale");
   expect(control("transformKind").value).toBe("scale");
   expect(read().nodes[0]?.motion).toBeUndefined();
-  await set("transformKind", "breathe");
+  await set("transformPeriodMs", "3456");
+  await click("addMotion");
+  await click("motion-move");
+  await click("continueTransform");
+  expect(control("transformPeriodMs").value).toBe("3456");
+  await click("addMotion");
+  await click("motion-breathe");
+  await click("discardTransform");
+  expect(control("transformPeriodMs").value).toBe("2000");
   await click("addStyle");
   await set("style-name-0", "Running");
   await set("style-priority-0", "80");

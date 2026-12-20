@@ -1086,7 +1086,7 @@ function ReactEditorShellContent({
                     className="ek-motion-menu"
                     name="contextMotion"
                   >
-                    {messages.sidebar.motionTab}
+                    {messages.sidebar.rotationFeedback.addMotion}…
                   </button>
                 )}
                 <CanvasHost

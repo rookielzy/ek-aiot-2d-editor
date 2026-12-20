@@ -1,3 +1,5 @@
+import { transformFields } from "./bodyTransformForm";
+import type { RotationRule, RotationFeedback } from "../types/schema";
 import { supportsBodyTransform, supportsStyleRules, type TransformEffect } from "../types/schema";
 import { fallbackRenderTypeForNodeType } from "../utils/render";
 import { ROTATION_FEEDBACK_LABELS } from "./rotation";
@@ -12,7 +14,9 @@ export type MotionChoice =
   | "blank"
   | "flow";
 export type MotionRequest = { nodeId: string; propertyId?: string };
-export type MotionStart = { choice: MotionChoice; propertyId?: string };
+type MotionStart =
+  | { transform: ReturnType<typeof transformFields> }
+  | { propertyId: string; blank: boolean };
 export function motionAvailable(type: string, materials: readonly { type: string }[]) {
   return (
     type === "pipe_path" ||
@@ -45,7 +49,9 @@ export function motionChoices(type: string, query: string, labels: Labels) {
   return groups;
 }
 
-export function createMotionPicker() {
+export function createMotionPicker(
+  open: (nodeId: string, saved?: RotationRule, feedback?: RotationFeedback) => void,
+) {
   const listeners = new Set<(start: MotionStart) => void>();
   return {
     subscribe(listener: (start: MotionStart) => void) {
@@ -54,10 +60,27 @@ export function createMotionPicker() {
         listeners.delete(listener);
       };
     },
-    start(start: MotionStart) {
-      for (const listener of listeners) listener(start);
-      if (start.choice === "flow") return 'input[type="checkbox"]';
-      if (start.choice === "blank" || start.choice === "styles") return '[name^="style-name-"]';
+    start(choice: MotionChoice, nodeId: string, saved?: RotationRule, propertyId?: string) {
+      if (choice === "rotation" || choice === "indicator") {
+        const feedback = propertyId
+          ? { propertyId }
+          : choice === "indicator"
+            ? (saved?.feedback ?? {})
+            : undefined;
+        open(nodeId, saved, feedback);
+        return;
+      }
+      if (choice === "flow") return 'input[type="checkbox"]';
+      if (choice === "styles" || choice === "blank") {
+        const blank = choice === "blank";
+        for (const listener of listeners)
+          listener({ blank, propertyId: propertyId ?? (blank ? "" : "run") });
+        return '[name^="style-name-"]';
+      }
+      const transform = transformFields();
+      transform.kind = choice === "pulse" ? "breathe" : choice;
+      if (choice === "pulse") transform.periodMs = "1200";
+      for (const listener of listeners) listener({ transform });
       return '[name="transformKind"]';
     },
   };
@@ -70,27 +93,45 @@ export function attachMotionMenu(
   open: (id: string) => void,
 ) {
   const canvas = button.closest("main")!;
+  const native = typeof button.showPopover === "function";
+  if (!native) button.hidden = true;
+  function dismiss() {
+    if (native) button.hidePopover();
+    else button.hidden = true;
+  }
+  function escape(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      dismiss();
+      canvas.closest<HTMLElement>(".ek-shell")?.focus();
+    }
+  }
 
   function show(event: Event) {
     if (!(event instanceof CustomEvent)) return;
     const { nodeId, x, y } = event.detail as { nodeId: string; x: number; y: number };
     if (!available(nodeId)) return;
     button.dataset.target = nodeId;
-    button.showPopover();
+    if (native) button.showPopover();
+    else button.hidden = false;
     const box = canvas.getBoundingClientRect();
     button.style.left = Math.max(box.left, Math.min(x, box.right - button.offsetWidth)) + "px";
     button.style.top = Math.max(box.top, Math.min(y, box.bottom - button.offsetHeight)) + "px";
     button.focus();
   }
   function choose() {
-    button.hidePopover();
+    dismiss();
     const target = button.dataset.target;
     if (target && available(target)) open(target);
   }
   canvas.addEventListener("ek-node-context", show);
   button.addEventListener("click", choose);
+  button.addEventListener("keydown", escape);
+  if (!native) button.addEventListener("blur", dismiss);
   return () => {
     canvas.removeEventListener("ek-node-context", show);
     button.removeEventListener("click", choose);
+    button.removeEventListener("keydown", escape);
+    button.removeEventListener("blur", dismiss);
   };
 }

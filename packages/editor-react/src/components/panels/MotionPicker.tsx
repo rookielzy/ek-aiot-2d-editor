@@ -8,11 +8,9 @@ export function MotionPicker({
   node,
   messages,
   onBind,
-  propertyId,
   request,
 }: NodeIdentityPanelProps & {
   onBind: () => void;
-  propertyId?: string;
   request?: import("@ek-aiot/2d-editor-core").MotionRequest;
 }) {
   const editor = useContext(RotationEditorContext)!;
@@ -34,18 +32,19 @@ export function MotionPicker({
   }, [open]);
   function choose(choice: MotionChoice) {
     setOpen(false);
-    if (choice === "rotation" || choice === "indicator") {
-      editor.open(node.id, node.motion?.rotation);
-      if (choice === "indicator" || propertyId)
-        editor.changeFeedback(propertyId ? { propertyId } : {});
-      return;
-    }
-    const selector = editor.picker.start({ choice, propertyId });
+    const selector = editor.picker.start(
+      choice,
+      node.id,
+      node.motion?.rotation,
+      request?.propertyId,
+    );
+    if (!selector) return;
     const panel = root.current?.closest('[role="tabpanel"]');
     queueMicrotask(() =>
-      Array.from(panel?.querySelectorAll<HTMLElement>(selector) ?? [])
-        .pop()
-        ?.focus(),
+      (
+        panel?.querySelector<HTMLElement>("[name=continueTransform]") ??
+        Array.from(panel?.querySelectorAll<HTMLElement>(selector) ?? []).pop()
+      )?.focus(),
     );
   }
   return (

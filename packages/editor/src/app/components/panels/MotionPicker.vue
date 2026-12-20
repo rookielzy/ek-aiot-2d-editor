@@ -11,7 +11,6 @@ import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 const props = defineProps<{
   node: NodeInstance;
-  propertyId?: string;
   request?: import("@ek-aiot/2d-editor-core").MotionRequest;
 }>();
 defineEmits<{ bind: [] }>();
@@ -40,18 +39,19 @@ watch(
 );
 function choose(choice: MotionChoice) {
   open.value = false;
-  if (choice === "rotation" || choice === "indicator") {
-    editor.open(props.node.id, props.node.motion?.rotation);
-    if (choice === "indicator" || props.propertyId)
-      editor.changeFeedback(props.propertyId ? { propertyId: props.propertyId } : {});
-    return;
-  }
-  const selector = editor.picker.start({ choice, propertyId: props.propertyId });
+  const selector = editor.picker.start(
+    choice,
+    props.node.id,
+    props.node.motion?.rotation,
+    props.request?.propertyId,
+  );
+  if (!selector) return;
   const panel = root.value?.closest('[role="tabpanel"]');
   void nextTick(() =>
-    Array.from(panel?.querySelectorAll<HTMLElement>(selector) ?? [])
-      .pop()
-      ?.focus(),
+    (
+      panel?.querySelector<HTMLElement>("[name=continueTransform]") ??
+      Array.from(panel?.querySelectorAll<HTMLElement>(selector) ?? []).pop()
+    )?.focus(),
   );
 }
 </script>

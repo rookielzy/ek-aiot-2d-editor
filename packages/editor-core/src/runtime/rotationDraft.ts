@@ -320,8 +320,20 @@ export function createRotationEditor(
   function close() {
     if (draft) update(null);
   }
+  function open(nodeId: string, saved?: RotationRule, feedback?: RotationFeedback) {
+    if (quickPreview || transformPreview) project(null);
+    transformPreview = null;
+    quickPreview = false;
+    update({
+      nodeId,
+      saved,
+      values: { ...fields(saved ?? DEFAULT_ROTATION), ...(feedback ? { feedback } : {}) },
+      preview: null,
+      leaving: false,
+    });
+  }
   return {
-    picker: createMotionPicker(),
+    picker: createMotionPicker(open),
     getSnapshot: () => draft,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -329,18 +341,7 @@ export function createRotationEditor(
         listeners.delete(listener);
       };
     },
-    open(nodeId: string, saved?: RotationRule) {
-      if (quickPreview || transformPreview) project(null);
-      transformPreview = null;
-      quickPreview = false;
-      update({
-        nodeId,
-        saved,
-        values: fields(saved ?? DEFAULT_ROTATION),
-        preview: null,
-        leaving: false,
-      });
-    },
+    open,
     previewTransform(
       nodeId: string,
       transform: import("../types/schema").BodyTransform | null,

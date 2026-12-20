@@ -1046,6 +1046,7 @@ export const ZH_CN_REACT_EDITOR_MESSAGES: ReactEditorMessages = DEFAULT_REACT_ED
 
 export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
   ...DEFAULT_REACT_EDITOR_MESSAGES,
+  canvasSettings: { ...DEFAULT_REACT_EDITOR_MESSAGES.canvasSettings, title: "Canvas settings" },
   feedback: {
     ...DEFAULT_REACT_EDITOR_MESSAGES.feedback,
     exportPngSuccess: "PNG exported. The current frame may contain live readings.",
