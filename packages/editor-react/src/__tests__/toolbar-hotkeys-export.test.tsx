@@ -194,6 +194,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     expect(stage.resetView).toHaveBeenCalledTimes(1);
     expect(stage.fitToWorld).toHaveBeenCalledTimes(1);
 
+    expect(buttonByText(container, "导出 PNG").title).toContain("当前帧可能包含真实读数");
     await click(buttonByText(container, "导出 PNG"));
     await flushPromises();
 

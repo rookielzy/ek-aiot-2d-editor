@@ -421,6 +421,8 @@ function onZoomOut(): void {
         type="button"
         :class="ui.buttonSecondaryToolbar"
         :disabled="exportingPng"
+        :title="toolbarMessages.pngFrameHint"
+        :aria-description="toolbarMessages.pngFrameHint"
         @click="onExportPng"
       >
         {{ toolbarMessages.exportPng }}

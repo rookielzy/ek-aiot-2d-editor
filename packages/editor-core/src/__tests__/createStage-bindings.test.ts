@@ -452,6 +452,38 @@ it("keeps opposite directions identifiable on the individual bodies when paused"
 });
 
 describe("Stage pipe playback", () => {
+  it("exports the current preview phase once and stops on an unmatched direction", async () => {
+    const { handle } = setup();
+    const { frame, pending } = manualFrames();
+    const nodes = [measuredPipe];
+    const original = JSON.stringify(nodes);
+    handle.setNodes(nodes);
+    handle.setMode(EditorMode.PREVIEW);
+    const send = (flow: number) =>
+      handle.setBindingValues({}, undefined, undefined, { measured: { flow, speed: 40 } });
+    send(1);
+    expect(pending.size).toBe(0);
+    handle.setMotionViewer({ previewSource: "live" });
+    const line = overlay(handle.stage, "measured");
+    frame(0);
+    frame(100);
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "toBlob").mockImplementation((cb) => cb(new Blob()));
+    vi.spyOn(handle.stage, "toCanvas").mockImplementation(() => {
+      expect(line.isVisible()).toBe(true);
+      expect(line.dashOffset()).toBeCloseTo(20);
+      return canvas;
+    });
+    await handle.exportPng({ pixelRatio: 2 });
+    expect(line.dashOffset()).toBeCloseTo(20);
+    expect(pending.size).toBe(1);
+    frame(200);
+    expect(line.dashOffset()).toBeCloseTo(16);
+    send(3);
+    expect(pending.size).toBe(0);
+    expect(JSON.stringify(nodes)).toBe(original);
+  });
+
   it("advances all pipes from one frame timestamp and preserves phase across speed and direction changes", () => {
     const { handle } = setup();
     const { frame, pending } = manualFrames();

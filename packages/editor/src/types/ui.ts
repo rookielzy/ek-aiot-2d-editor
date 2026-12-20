@@ -67,6 +67,7 @@ export interface EditorMessages {
     importJson: string;
     exportJson: string;
     exportPng: string;
+    pngFrameHint: string;
     drawPipeHint: string;
     editPipeHint: string;
     topologyConnectHint: string;

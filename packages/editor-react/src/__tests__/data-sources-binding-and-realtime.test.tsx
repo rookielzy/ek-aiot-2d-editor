@@ -592,11 +592,31 @@ describe("Device binding and realtime data", () => {
         same.dispatchEvent(new Event("change", { bubbles: true }));
       });
       expect(geometry()).toMatchObject({ flowReverseValues: [true] });
+      await act(async () => {
+        button(container, "Motion").click();
+      });
+      await flush();
+      expect(container.querySelectorAll('[aria-label="Reverse Values"]')).toHaveLength(1);
       const mode = container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!;
       await act(async () => {
         mode.value = "value";
         mode.dispatchEvent(new Event("change", { bubbles: true }));
       });
+      await act(async () => {
+        button(container, "Data").click();
+      });
+      await flush();
+      const speedMode = () =>
+        container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!.value;
+      expect(speedMode()).toBe("value");
+      await act(async () => {
+        controller.actions.undo();
+      });
+      expect(speedMode()).toBe("fixed");
+      await act(async () => {
+        controller.actions.redo();
+      });
+      expect(controller.exportDocument().nodes[0]!.motion).toBeUndefined();
       await pick(1, "flow");
       expect(geometry()).toMatchObject({
         flowBinding: { deviceId: "pump" },

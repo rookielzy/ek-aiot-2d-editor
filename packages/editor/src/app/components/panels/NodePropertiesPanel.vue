@@ -105,6 +105,13 @@ const selectedRenderType = computed(() => {
   return resolveRenderTypeForNodeType(node.type);
 });
 
+const hasMotion = computed(
+  () =>
+    selectedRenderType.value &&
+    selectedNode.value &&
+    (selectedRenderType.value === "pipe_path" || supportsBodyTransform(selectedNode.value.type)),
+);
+
 const selectedMaterialWarning = computed(() => {
   const node = selectedNode.value;
   if (!node) return null;
@@ -164,30 +171,25 @@ const selectedMaterialWarning = computed(() => {
           <TabsTrigger value="style" @click="activeTab = 'style'">{{
             sidebarMessages.styleTab
           }}</TabsTrigger>
-          <TabsTrigger
-            v-if="
-              selectedRenderType &&
-              selectedRenderType !== 'pipe_path' &&
-              supportsBodyTransform(selectedNode.type)
-            "
-            value="motion"
-            @click="activeTab = 'motion'"
-            >{{ sidebarMessages.motionTab }}</TabsTrigger
-          >
+          <TabsTrigger v-if="hasMotion" value="motion" @click="activeTab = 'motion'">{{
+            sidebarMessages.motionTab
+          }}</TabsTrigger>
         </TabsList>
         <TabsContent
-          v-if="
-            selectedRenderType &&
-            selectedRenderType !== 'pipe_path' &&
-            supportsBodyTransform(selectedNode.type)
-          "
+          v-if="hasMotion"
           value="motion"
           force-mount
           :hidden="activeTab !== 'motion'"
           class="ek-property-stack"
         >
+          <PipeDataPanel
+            v-if="activeTab === 'motion' && selectedRenderType === 'pipe_path'"
+            :key="selectedNode.id"
+            :node="selectedNode"
+            :editable="editable"
+          />
           <RotationPanel
-            v-if="activeTab === 'motion'"
+            v-else-if="activeTab === 'motion'"
             :key="selectedNode.id"
             :node="selectedNode"
             :editable="editable"

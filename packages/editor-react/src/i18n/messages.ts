@@ -68,6 +68,7 @@ export interface ReactEditorMessages {
     importJson: string;
     exportJson: string;
     exportPng: string;
+    pngFrameHint: string;
     pngRatio: string;
     drawPipeHint: string;
     editPipeHint: string;
@@ -571,6 +572,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     importJson: "导入 JSON",
     exportJson: "导出 JSON",
     exportPng: "导出 PNG",
+    pngFrameHint: "当前帧可能包含真实读数，请在分享前检查图片。",
     pngRatio: "PNG 倍率",
     drawPipeHint: "Enter/双击完成 / Esc 取消 / Shift：临时自由",
     editPipeHint: "正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择",
@@ -585,7 +587,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     exportJsonSuccess: "已导出 JSON",
     exportJsonFailedFallback: "JSON 导出失败",
     exportJsonUnknownDetail: "发生未知 JSON 导出错误",
-    exportPngSuccess: "已导出 PNG",
+    exportPngSuccess: "已导出 PNG，当前帧可能包含真实读数",
     exportPngFailedFallback: "导出失败",
     exportPngUnderlayRenderFailed: "底图渲染失败",
     exportPngUnknownDetail: "发生未知导出错误",
@@ -883,7 +885,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     arrowStart: "起点箭头",
     arrowEnd: "终点箭头",
     flowEnabled: "开启流向动画",
-    directionHint: "未绑定方向数据项时，开启流向动画将默认保持正向流动。",
+    directionHint: "未绑定方向时，正向流动仅作示意。",
     field: "数据项",
     selectField: "选择数据项",
     changeField: "更换",
@@ -1079,6 +1081,7 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     importJson: "Import JSON",
     exportJson: "Export JSON",
     exportPng: "Export PNG",
+    pngFrameHint: "The current frame may contain live readings. Check the image before sharing.",
     pngRatio: "PNG scale",
   },
   sidebar: {
@@ -1228,7 +1231,7 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     arrowStart: "Start Arrow",
     arrowEnd: "End Arrow",
     flowEnabled: "Flow Animation",
-    directionHint: "Without a direction field, the animation flows forward.",
+    directionHint: "Without a direction field, forward flow is illustrative.",
     field: "Data item",
     selectField: "Select a data item",
     changeField: "Change",

@@ -459,6 +459,8 @@ export function EditorToolbar({
         <button
           type="button"
           className="ek-editor-react__toolbar-button"
+          title={messages.toolbar.pngFrameHint}
+          aria-description={messages.toolbar.pngFrameHint}
           disabled={exportingPng}
           onClick={() => {
             void onExportPng();

@@ -1640,6 +1640,7 @@ it("keeps tool state, display permissions and PNG pending/error feedback at the 
           resolve = r;
         }),
     );
+    expect(ui.button("导出 PNG").title).toContain("当前帧可能包含真实读数");
     await ui.click("导出 PNG");
     expect(ui.button("导出 PNG").disabled).toBe(true);
     expect(ratio.disabled).toBe(true);
