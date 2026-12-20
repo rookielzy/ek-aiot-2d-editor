@@ -1,6 +1,7 @@
 import {
   buildDeleteNodeDeviceBindingCommand,
   buildSaveNodeDeviceBindingCommand,
+  deviceBindingComparison,
   motionBindingFields,
   getNodeDeviceBinding,
   hasStandardDeviceEndpoints,
@@ -162,16 +163,8 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
       return;
     }
     if (loadingFields) return;
-    const previous = oldFields?.ok
-      ? oldFields.records.find((item) => item.deviceId === binding?.deviceId)
-      : undefined;
-    const target = candidates?.ok
-      ? candidates.records.find((item) => item.deviceId === device.deviceId)
-      : undefined;
     const result = controller.actions.setNodeDeviceBinding({
-      ...(binding && previous && target
-        ? { comparison: { previousConnectionId: binding.connectionId, previous, target } }
-        : {}),
+      ...deviceBindingComparison(binding, device.deviceId, oldFields, candidates),
       nodeId: node.id,
       connectionId: activeConnection.id,
       deviceId: device.deviceId,
@@ -300,6 +293,7 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
                   onClick={() => {
                     resetAction();
                     if (!showPicker) {
+                      if (fields) setListRefresh((count) => count + 1);
                       setSelectedConnectionId(savedConnectionReady ? binding.connectionId : "");
                       setAction("change");
                     }
@@ -347,6 +341,7 @@ export function DeviceBindingSection({ node, editable, messages }: DeviceBinding
                   disabled={!editable}
                   value={effectiveConnectionId}
                   onChange={(event) => {
+                    if (compare) setListRefresh((count) => count + 1);
                     setSelectedConnectionId(event.target.value);
                     setErrorMessage(null);
                   }}

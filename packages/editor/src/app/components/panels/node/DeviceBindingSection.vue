@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, useId } from "vue";
 import {
+  deviceBindingComparison,
   motionBindingFields,
   getNodeDeviceBinding,
   hasStandardDeviceEndpoints,
@@ -221,17 +222,9 @@ function handleSelectDevice(device: DataDeviceListItem): void {
     return;
   }
   if (loadingFields.value) return;
-  const previous = oldFields.value?.ok
-    ? oldFields.value.records.find((item) => item.deviceId === currentBinding?.deviceId)
-    : undefined;
-  const target = candidates.value?.ok
-    ? candidates.value.records.find((item) => item.deviceId === device.deviceId)
-    : undefined;
   const result = store.setNodeDeviceBinding({
     ...validation.value,
-    ...(currentBinding && previous && target
-      ? { comparison: { previousConnectionId: currentBinding.connectionId, previous, target } }
-      : {}),
+    ...deviceBindingComparison(currentBinding, device.deviceId, oldFields.value, candidates.value),
   });
   if (result.status === "failed") {
     errorMessage.value = formatMessage(dsMessages.value.bindingProblemCommandFailed, {

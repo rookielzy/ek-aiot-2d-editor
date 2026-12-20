@@ -1,9 +1,11 @@
+import type { DataDeviceReadResult } from "./service";
 import { rotationProperty } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { NodeInstance } from "../types/schema";
 import type { DataConnectionId, EditorDataSources, NodeDeviceBinding } from "./types";
 
 export interface DataBindingReference {
+  motionFields?: readonly string[];
   nodeId: string;
   nodeName: string;
   nodeType: string;
@@ -85,7 +87,9 @@ export function buildDataConnectionReferenceModel(
     .sort((left, right) => left.nodeId.localeCompare(right.nodeId))
     .map((binding): DataBindingReference => {
       const node = nodesById.get(binding.nodeId);
+      const motionFields = node ? motionBindingFields(node) : [];
       return {
+        ...(motionFields.length ? { motionFields } : {}),
         nodeId: binding.nodeId,
         nodeName: node?.name ?? binding.nodeId,
         nodeType: node?.type ?? "unknown",
@@ -150,12 +154,13 @@ export function motionBindingFields(
 
 export function connectionUsage(snapshot: ReferenceSnapshot, connectionId: string) {
   const model = buildDataConnectionReferenceModel(snapshot, connectionId);
-  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
-  const links = model.bindings.map(({ nodeId, nodeName, deviceId }) => {
-    const node = nodes.get(nodeId);
-    const fields = node ? motionBindingFields(node) : [];
-    return { nodeId, nodeName, deviceId, slot: "deviceUsage" as const, fields: fields.join(", ") };
-  });
+  const links = model.bindings.map(({ nodeId, nodeName, deviceId, motionFields }) => ({
+    nodeId,
+    nodeName,
+    deviceId,
+    slot: "deviceUsage" as const,
+    fields: motionFields?.join(", ") ?? "",
+  }));
   return {
     nodeNames: model.nodeNames,
     links: [
@@ -169,4 +174,18 @@ export function connectionUsage(snapshot: ReferenceSnapshot, connectionId: strin
       })),
     ],
   };
+}
+
+export function deviceBindingComparison(
+  binding: NodeDeviceBinding | null,
+  deviceId: string,
+  source: DataDeviceReadResult<"deviceRealtime"> | undefined,
+  destination: DataDeviceReadResult<"deviceRealtime"> | undefined,
+) {
+  if (!binding || !source?.ok || !destination?.ok) return {};
+  const previous = source.records.find((item) => item.deviceId === binding.deviceId);
+  const target = destination.records.find((item) => item.deviceId === deviceId);
+  return previous && target
+    ? { comparison: { previousConnectionId: binding.connectionId, previous, target } }
+    : {};
 }

@@ -277,22 +277,30 @@ describe("Device binding and realtime data", () => {
         feedback: { propertyId: "runningStatus", running: 42 },
       },
     };
-    const executor: DataRequestExecutor = async (request) => ({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(
-        ["pump", "other"].map((deviceId) =>
-          request.url.includes("/devices")
-            ? { deviceId, deviceName: deviceId }
-            : {
-                deviceId,
-                runningStatus: 42,
-                runningStatusEnum: [{ value: 42, desc: "Running" }],
-                data: [],
-              },
-        ),
-      ),
+    let delay = false;
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
     });
+    const executor: DataRequestExecutor = async (request) => {
+      if (delay && request.url.includes("/realtime")) await pending;
+      return {
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          ["pump", "other"].map((deviceId) =>
+            request.url.includes("/devices")
+              ? { deviceId, deviceName: deviceId }
+              : {
+                  deviceId,
+                  runningStatus: 42,
+                  runningStatusEnum: [{ value: 42, desc: "Running" }],
+                  data: [],
+                },
+          ),
+        ),
+      };
+    };
     const controller = createEditorController({
       initialDocument: doc,
       initialSession: { selectedNodeIds: ["node-a"] },
@@ -314,6 +322,17 @@ describe("Device binding and realtime data", () => {
       await click(button(container, "Data"));
       await click(button(container, "Change device"));
       expect(container.textContent).toContain("runningStatus");
+      await click(button(container, "Cancel change"));
+      delay = true;
+      await click(button(container, "Change device"));
+      const trigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Search by device name or ID"]',
+      );
+      expect(trigger?.disabled).toBe(true);
+      await act(async () => {
+        finish();
+      });
+      await flush();
       if (!container.querySelector('.ek-node-tabs [role="option"]'))
         await click(
           container.querySelector<HTMLButtonElement>(
