@@ -26,7 +26,10 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
   const saved = node.motion?.rotation;
   const bound = !!getNodeDeviceBinding(document, node.id);
   const defaults = restoredPumpRule(part, saved, bound);
-  const pending = feedbackPending(saved?.feedback, bound) || (!!rotationProperty(saved) && !bound);
+  const pending =
+    (saved?.target?.kind === "valve" && !rotationProperty(saved)) ||
+    feedbackPending(saved?.feedback, bound) ||
+    (!!rotationProperty(saved) && !bound);
   const editor = useContext(RotationEditorContext)!;
   const speed = useControlDraftSession({
     targetKey: `node:${node.id}`,
@@ -84,7 +87,11 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
                   : msg.rotationIllustration}
             </strong>
             {pending ? (
-              <HelperText>{msg.pendingFeedback}</HelperText>
+              <HelperText>
+                {saved.target?.kind === "valve"
+                  ? msg.rotationFeedback.pendingValve
+                  : msg.pendingFeedback}
+              </HelperText>
             ) : (
               saved.feedback && (
                 <span className="break-all">

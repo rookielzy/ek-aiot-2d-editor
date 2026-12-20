@@ -30,6 +30,7 @@ const bound = computed(
 );
 const pending = computed(
   () =>
+    (saved.value?.target?.kind === "valve" && !rotationProperty(saved.value)) ||
     (!!rotationProperty(saved.value) && !bound.value) ||
     feedbackPending(saved.value?.feedback, bound.value),
 );
@@ -89,7 +90,9 @@ function save(rule: RotationRule | null) {
             ? msg.rotationFeedback.rotation
             : msg.rotationIllustration
       }}</strong>
-      <span v-if="pending" :class="ui.helperText">{{ msg.pendingFeedback }}</span>
+      <span v-if="pending" :class="ui.helperText">{{
+        saved.target?.kind === "valve" ? msg.rotationFeedback.pendingValve : msg.pendingFeedback
+      }}</span>
       <span v-else-if="saved.feedback" class="break-all"
         >{{ msg.currentDevice }} · {{ saved.feedback.propertyId }} =
         {{ JSON.stringify(saved.feedback.running) }}</span

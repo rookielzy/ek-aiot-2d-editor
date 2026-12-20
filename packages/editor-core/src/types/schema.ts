@@ -315,6 +315,10 @@ export type RotationRule = {
   pivotY: number;
 };
 
+export function hasExternalPivot(target: RotationRule["target"]) {
+  return target?.kind === "valve" || target?.kind === "impeller";
+}
+
 export function matchesImpeller(
   part: MaterialItem["impeller"],
   target: RotationRule["target"],

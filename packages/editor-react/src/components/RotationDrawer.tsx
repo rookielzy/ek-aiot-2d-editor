@@ -77,7 +77,10 @@ export function RotationDrawer({
     "deviceRealtime",
   );
   if (!editable || !draft) return null;
-  const pending = feedbackPending(feedback, !!binding) || (numeric && !binding);
+  const pending =
+    feedbackPending(feedback, !!binding) ||
+    (numeric && !binding) ||
+    (draft?.values.target?.kind === "valve" && !draft.values.parameterField);
   const sample = binding && service?.getEditRealtimeSample(binding.connectionId);
   const records = realtime?.ok ? realtime.records : sample?.records;
   const options = rotationFeedbackOptions(
@@ -224,6 +227,9 @@ export function RotationDrawer({
                   </svg>
                 )}
               </details>
+            )}
+            {pending && values.target?.kind === "valve" && (
+              <HelperText>{msg.rotationFeedback.pendingValve}</HelperText>
             )}
             {fields.error && <p role="alert">{fields.error}</p>}
             <label className="ek-editor-react__field">
@@ -403,7 +409,7 @@ export function RotationDrawer({
                     name="limitSample"
                     className="ek-editor-react__input"
                     value={preview.limitSample}
-                    onChange={(e) => editor.play({ limitSample: e.currentTarget.value })}
+                    onChange={(e) => editor.changeLimitSample(e.currentTarget.value)}
                   >
                     {fields.limitSamples.map((item) => (
                       <option key={item.key} value={item.key}>

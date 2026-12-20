@@ -28,7 +28,7 @@ export const ROTATION_FEEDBACK_LABELS = {
     closedAngle: "全关角度 (°)",
     openAngle: "全开角度 (°)",
     invalidValve: "请选择不同的到位字段，并设置不同的开闭角度",
-    chooseLimit: "请选择开到位布尔字段",
+    pendingValve: "待配置 · 绑定设备并选择反馈字段前，仅可模拟试播，保存后保持禁用。",
     conflict: "到位信号矛盾",
     openLimit: "开到位",
     closedLimit: "关到位",
@@ -224,7 +224,7 @@ export const ROTATION_FEEDBACK_LABELS = {
     closedAngle: "Closed angle (°)",
     openAngle: "Open angle (°)",
     invalidValve: "Use distinct switches and distinct endpoint angles",
-    chooseLimit: "Select a boolean open limit",
+    pendingValve: "Simulation only. Saved disabled until a device and feedback field are selected.",
     conflict: "Conflicting limits",
     openLimit: "Fully open",
     closedLimit: "Fully closed",
@@ -490,7 +490,9 @@ export function evaluateRotation(
   )
     return null;
   if (rule.target?.kind === "valve" && rule.target.mode === "limits") {
-    const limit = valveLimit(numericValue, value, !!rule.target.closedPropertyId);
+    const openLimit = numericValue,
+      closedLimit = value;
+    const limit = valveLimit(openLimit, closedLimit, !!rule.target.closedPropertyId);
     if (limit !== "openLimit" && limit !== "closedLimit") return null;
     numericValue = limit === "openLimit" ? 100 : 0;
   }

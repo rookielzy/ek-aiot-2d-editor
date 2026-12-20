@@ -16,6 +16,7 @@ import {
   type MaterialItem,
   rotationProperty,
   type RotationParameter,
+  hasExternalPivot,
   ROTATION_LIMITS,
   type RotationRule,
   type RotationFeedback,
@@ -174,11 +175,11 @@ export function canPreviewRotation(rule: RotationRule | null, process: boolean) 
     : !!rotationProperty(rule) || (process && rule.enabled);
 }
 
-export function rotationParameterError(values: MappingValues) {
+export function rotationParameterError(values: MappingValues, allowPendingValve = false) {
   const valid = (raw: string) => raw.trim() && Number.isFinite(Number(raw));
   if (values.parameterSource === "constant")
     return values.rotationTarget === "angle" && !valid(values.angle) ? "invalidNumber" : null;
-  if (!values.parameterField) return "chooseNumeric";
+  if (!values.parameterField && !allowPendingValve) return "chooseNumeric";
   if (
     values.follow === "smooth" &&
     !(Number(values.followMs) > 0 && Number(values.followMs) <= Number.MAX_SAFE_INTEGER)
@@ -246,6 +247,12 @@ export function pivotControls(
     reset: point(part.pivotX, part.pivotY),
     local: [local("pivotX", visual.width), local("pivotY", visual.height)],
   };
+}
+
+function limitSamples(paired: boolean) {
+  return paired
+    ? (["openLimit", "closedLimit", "unconfirmed", "conflict", "empty"] as const)
+    : (["openLimit", "unconfirmed", "empty"] as const);
 }
 
 export function rotationFormFields(
@@ -351,13 +358,9 @@ export function rotationFormFields(
   const invalid = fixed && (readTiming(values) === null || readSpeed(values) === null);
   return {
     samples,
-    limitSamples: limits
-      ? values.closedField
-        ? choices("openLimit", "closedLimit", "unconfirmed", "conflict", "empty")
-        : choices("openLimit", "unconfirmed", "empty")
-      : null,
+    limitSamples: limits ? choices(...limitSamples(!!values.closedField)) : null,
     title: values.target ? labels[rotorLabels(nodeType, values.target).preset] : labels.rotation,
-    externalPivot: valve || values.target?.kind === "impeller",
+    externalPivot: hasExternalPivot(values.target),
     controls,
     advanced,
     summary,
@@ -370,14 +373,13 @@ export function rotationFormFields(
 
 function mappingError(values: Values) {
   if (values.target?.kind === "valve") {
-    if (values.target.mode === "limits" && !values.parameterField) return "chooseLimit";
     if (
       (values.closedField && values.closedField === values.parameterField) ||
       Number(values.outputStart) === Number(values.outputEnd)
     )
       return "invalidValve";
   }
-  return rotationParameterError(values);
+  return rotationParameterError(values, values.target?.kind === "valve");
 }
 
 function decode({ values }: Draft, bound = true): RotationRule | null {
@@ -391,21 +393,14 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
   const rpm = readSpeed(values) ?? (parameter ? DEFAULT_ROTATION.rpm : null);
   const timing = parameter ? undefined : readTiming(values);
   if (timing === null) return null;
-  const pivotX = parseField(
-    "pivotX",
-    values.pivotX,
-    target?.kind === "impeller" || target?.kind === "valve",
-  );
-  const pivotY = parseField(
-    "pivotY",
-    values.pivotY,
-    target?.kind === "impeller" || target?.kind === "valve",
-  );
+  const pivotX = parseField("pivotX", values.pivotX, hasExternalPivot(target));
+  const pivotY = parseField("pivotY", values.pivotY, hasExternalPivot(target));
   if (rpm === null || pivotX === null || pivotY === null) return null;
   const feedback = values.feedback;
   return {
     enabled:
       values.enabled &&
+      !(target?.kind === "valve" && !values.parameterField) &&
       !feedbackPending(feedback, bound) &&
       (bound || values.parameterSource === "constant"),
     ...(timing ? { timing } : {}),
@@ -442,15 +437,20 @@ export function createRotationEditor(
     const rule = next && decode(next);
     if (next?.preview && rule && !next.leaving) {
       // This synthetic field belongs only to the isolated preview, never to decode().
-      const rotation = usesSampleFeedback(next.values)
-        ? {
-            ...rule,
-            enabled: true,
-            feedback: { propertyId: "preview", running: true, offline: false },
-          }
-        : (rule.feedback || rotationProperty(rule)) && !feedbackPending(rule.feedback, true)
-          ? { ...rule, enabled: true }
-          : rule;
+      const rotation =
+        rule.target?.kind === "valve" &&
+        rule.parameter?.source === "linear" &&
+        !rule.parameter.propertyId
+          ? { ...rule, enabled: true, parameter: { ...rule.parameter, propertyId: "preview" } }
+          : usesSampleFeedback(next.values)
+            ? {
+                ...rule,
+                enabled: true,
+                feedback: { propertyId: "preview", running: true, offline: false },
+              }
+            : (rule.feedback || rotationProperty(rule)) && !feedbackPending(rule.feedback, true)
+              ? { ...rule, enabled: true }
+              : rule;
       // Clearing the number input while typing a new sample is not a device outage.
       const sample = next.preview.numericSample;
       if (sample !== undefined && Number.isFinite(sample)) lastNumericSample = sample;
@@ -460,7 +460,7 @@ export function createRotationEditor(
           numericSample: lastNumericSample,
           nodeId: next.nodeId,
           rotation,
-          ...(rotation.target?.kind === "impeller" || rotation.target?.kind === "valve"
+          ...(hasExternalPivot(rotation.target)
             ? {
                 onPivot: (x: number, y: number) => {
                   if (draft === next)
@@ -579,8 +579,21 @@ export function createRotationEditor(
         update({
           ...draft,
           values: { ...draft.values, ...values },
-          preview: values.enabled === false ? null : draft.preview,
+          preview:
+            values.enabled === false
+              ? null
+              : draft.preview &&
+                  values.closedField === "" &&
+                  (draft.preview.limitSample === "conflict" ||
+                    draft.preview.limitSample === "closedLimit")
+                ? { ...draft.preview, limitSample: "unconfirmed" }
+                : draft.preview,
         });
+    },
+    changeLimitSample(key: string) {
+      if (!draft?.preview) return;
+      const limitSample = limitSamples(!!draft.values.closedField).find((value) => value === key);
+      if (limitSample) update({ ...draft, preview: { ...draft.preview, limitSample } });
     },
     play(options: Partial<NonNullable<Draft["preview"]>> = {}) {
       if (draft)

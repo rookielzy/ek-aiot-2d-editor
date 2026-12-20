@@ -16,6 +16,7 @@ import {
   CanvasUnderlayKind,
   ConnectionPortRole,
   EditorSchemaVersion,
+  hasExternalPivot,
   ROTATION_LIMITS,
   ROTATION_EASINGS,
   ROTATION_STOPS,
@@ -1301,7 +1302,11 @@ function parseFeedback(value: JsonValue, path: string): RotationFeedback {
   return feedback;
 }
 
-function parseParameter(value: JsonValue, path: string): RotationParameter {
+function parseParameter(
+  value: JsonValue,
+  path: string,
+  allowPendingValve = false,
+): RotationParameter {
   const obj = requireObject(value, path);
   const field = (key: string) => requireField(obj, key, path);
   const numeric = (key: string) => requireFiniteNumber(field(key), pathKey(path, key));
@@ -1316,7 +1321,10 @@ function parseParameter(value: JsonValue, path: string): RotationParameter {
   if (source !== "direct" && source !== "linear")
     invalidValue(pathKey(path, "source"), "direct|linear|constant");
   const keys = ["source", "target", "propertyId", "followMs"];
-  const propertyId = requireNonBlankId(field("propertyId"), pathKey(path, "propertyId"));
+  const propertyId =
+    allowPendingValve && field("propertyId") === ""
+      ? ""
+      : requireNonBlankId(field("propertyId"), pathKey(path, "propertyId"));
   if (propertyId !== propertyId.trim() || hasControlChars(propertyId))
     invalidValue(pathKey(path, "propertyId"), "valid propertyId");
   const followMs = requireNumberInRange(
@@ -1605,7 +1613,13 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   const target =
     rawTarget === undefined ? undefined : parseRotationTarget(rawTarget, pathKey(base, "target"));
   const mapping =
-    parameter === undefined ? undefined : parseParameter(parameter, pathKey(base, "parameter"));
+    parameter === undefined
+      ? undefined
+      : parseParameter(
+          parameter,
+          pathKey(base, "parameter"),
+          target?.kind === "valve" && field("enabled") === false,
+        );
   if (target?.kind === "valve") {
     if (
       feedback !== undefined ||
@@ -1635,18 +1649,14 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
       pivotX: requireNumberInRange(
         field("pivotX"),
         pathKey(base, "pivotX"),
-        target?.kind === "impeller" || target?.kind === "valve" ? -Number.MAX_SAFE_INTEGER : 0,
-        target?.kind === "impeller" || target?.kind === "valve"
-          ? Number.MAX_SAFE_INTEGER
-          : ROTATION_LIMITS.pivotX,
+        hasExternalPivot(target) ? -Number.MAX_SAFE_INTEGER : 0,
+        hasExternalPivot(target) ? Number.MAX_SAFE_INTEGER : ROTATION_LIMITS.pivotX,
       ),
       pivotY: requireNumberInRange(
         field("pivotY"),
         pathKey(base, "pivotY"),
-        target?.kind === "impeller" || target?.kind === "valve" ? -Number.MAX_SAFE_INTEGER : 0,
-        target?.kind === "impeller" || target?.kind === "valve"
-          ? Number.MAX_SAFE_INTEGER
-          : ROTATION_LIMITS.pivotY,
+        hasExternalPivot(target) ? -Number.MAX_SAFE_INTEGER : 0,
+        hasExternalPivot(target) ? Number.MAX_SAFE_INTEGER : ROTATION_LIMITS.pivotY,
       ),
     },
   };

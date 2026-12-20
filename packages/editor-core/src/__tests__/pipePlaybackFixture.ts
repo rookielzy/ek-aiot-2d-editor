@@ -579,6 +579,7 @@ export function feedbackFixture(doc: EditorDocument) {
         ],
         data: [
           { key: "opening", desc: "Opening", valueType: "number", value: 63, unit: "%" },
+          { key: "closed", desc: "Closed", valueType: "boolean", value: false },
           { key: "active:low", desc: "Active low", valueType: "boolean", value: false },
         ],
       },
@@ -808,7 +809,19 @@ export async function verifyValve(
   await set("motionSearch", "valve");
   await click("motion-valvePercent");
   await vi.waitFor(() => expect(control("parameterField").textContent).toContain("Opening"));
+  expect(control("parameterField").value).toBe("");
+  await click("previewRotation");
+  await set("numericSample", "63");
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation).toMatchObject({
+    enabled: false,
+    parameter: { propertyId: "" },
+  });
+  expect(control("rotationEnabled").disabled).toBe(true);
+  await click("editRotation");
+  await vi.waitFor(() => expect(control("parameterField").textContent).toContain("Opening"));
   await set("parameterField", "opening");
+  await click("draftEnabled");
   await set("follow", "instant");
   await click("previewRotation");
   await set("numericSample", "63");
@@ -826,6 +839,12 @@ export async function verifyValve(
   await set("parameterField", "active:low");
   await click("previewRotation");
   await set("limitSample", "unconfirmed");
+  expect(stage.findOne(".valve-handle")!.visible()).toBe(false);
+  await set("closedField", "closed");
+  await set("limitSample", "conflict");
+  expect(stage.findOne<Konva.Text>(".rotation-feedback")!.text()).toMatch(/矛盾|Conflicting/);
+  await set("closedField", "");
+  expect(control("limitSample").value).toBe("unconfirmed");
   expect(stage.findOne(".valve-handle")!.visible()).toBe(false);
   await set("limitSample", "openLimit");
   expect(stage.findOne(".valve-handle")!.rotation()).toBe(90);

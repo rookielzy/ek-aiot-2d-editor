@@ -127,7 +127,7 @@ export function createMotionPicker(
           parameter: {
             source: "linear",
             target: "angle",
-            propertyId: propertyId ?? "",
+            propertyId: "",
             inputStart: 0,
             inputEnd: 100,
             outputStart: 0,

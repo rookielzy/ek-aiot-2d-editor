@@ -33,7 +33,10 @@ const binding = computed(
 );
 const numeric = computed(() => !!draft.value && draft.value.values.parameterSource !== "constant");
 const pending = computed(
-  () => feedbackPending(feedback.value, !!binding.value) || (numeric.value && !binding.value),
+  () =>
+    feedbackPending(feedback.value, !!binding.value) ||
+    (numeric.value && !binding.value) ||
+    (draft.value?.values.target?.kind === "valve" && !draft.value.values.parameterField),
 );
 const realtime = useDeviceEndpoint(
   {
@@ -221,6 +224,9 @@ function resume() {
               fill="none"
             /></svg
         ></component>
+        <p v-if="pending && draft.values.target?.kind === 'valve'" :class="ui.helperText">
+          {{ msg.rotationFeedback.pendingValve }}
+        </p>
         <p v-if="fields.error" role="alert">{{ fields.error }}</p>
         <label :class="ui.fieldLabel"
           >{{ msg.rotationDriver }}
@@ -380,7 +386,7 @@ function resume() {
             name="limitSample"
             :class="ui.select"
             :value="draft.preview.limitSample"
-            @change="editor.play({ limitSample: ($event.target as HTMLSelectElement).value })"
+            @change="editor.changeLimitSample(($event.target as HTMLSelectElement).value)"
           >
             <option v-for="item in fields.limitSamples" :key="item.key" :value="item.key">
               {{ item.label }}
