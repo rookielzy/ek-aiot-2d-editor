@@ -1583,16 +1583,16 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   if (timing !== undefined && parameter !== undefined)
     invalidValue(pathKey(base, "timing"), "fixed rpm only");
   const feedback = getField(rule, "feedback");
-  const target = getField(rule, "target");
+  const rawTarget = getField(rule, "target");
+  const target =
+    rawTarget === undefined ? undefined : parseRotationTarget(rawTarget, pathKey(base, "target"));
   if (target !== undefined && feedback === undefined) invalidValue(base, "run feedback");
   const direction = field("direction");
   if (direction !== "clockwise" && direction !== "counterclockwise")
     invalidValue(pathKey(base, "direction"), "clockwise|counterclockwise");
   return {
     rotation: {
-      ...(target === undefined
-        ? {}
-        : { target: parseRotationTarget(target, pathKey(base, "target")) }),
+      ...(target === undefined ? {} : { target }),
       ...(timing === undefined ? {} : { timing: parseTiming(timing, pathKey(base, "timing")) }),
       ...(parameter === undefined
         ? {}
@@ -1606,14 +1606,14 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
       pivotX: requireNumberInRange(
         field("pivotX"),
         pathKey(base, "pivotX"),
-        0,
-        ROTATION_LIMITS.pivotX,
+        target?.kind === "impeller" ? -Number.MAX_SAFE_INTEGER : 0,
+        target?.kind === "impeller" ? Number.MAX_SAFE_INTEGER : ROTATION_LIMITS.pivotX,
       ),
       pivotY: requireNumberInRange(
         field("pivotY"),
         pathKey(base, "pivotY"),
-        0,
-        ROTATION_LIMITS.pivotY,
+        target?.kind === "impeller" ? -Number.MAX_SAFE_INTEGER : 0,
+        target?.kind === "impeller" ? Number.MAX_SAFE_INTEGER : ROTATION_LIMITS.pivotY,
       ),
     },
   };

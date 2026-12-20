@@ -38,6 +38,7 @@ export {
   restoredPumpRule,
   feedbackPending,
   rotationFeedbackOptions,
+  pivotControls,
   rotationFormFields,
   rotationWithSpeed,
   type RotationEditor,

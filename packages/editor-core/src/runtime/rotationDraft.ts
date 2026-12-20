@@ -75,9 +75,13 @@ function fields(rule: RotationRule): Values {
   };
 }
 
-function parseField(key: Field, raw: string) {
+function parseField(key: Field, raw: string, external = false) {
   const value = Number(raw);
-  return raw.trim() && Number.isFinite(value) && value >= 0 && value <= ROTATION_LIMITS[key]
+  return raw.trim() &&
+    Number.isFinite(value) &&
+    (external
+      ? Math.abs(value) <= Number.MAX_SAFE_INTEGER
+      : value >= 0 && value <= ROTATION_LIMITS[key])
     ? value
     : null;
 }
@@ -205,6 +209,34 @@ function mapping(values: MappingValues): RotationParameter | undefined {
   };
 }
 
+export function pivotControls(
+  values: Values,
+  visual: { width: number; height: number },
+  part: MaterialItem["impeller"],
+) {
+  if (!matchesImpeller(part, values.target)) return null;
+  const point = (x: number, y: number) => ({ pivotX: String(x), pivotY: String(y) });
+  const stops = [0, 50, 100];
+  const local = (key: "pivotX" | "pivotY", size: number) => ({
+    name: key === "pivotX" ? "localX" : "localY",
+    axis: key === "pivotX" ? "X" : "Y",
+    value: values[key] === "" ? "" : Number(((Number(values[key]) * size) / 100).toPrecision(15)),
+    change: (raw: string) => ({ [key]: raw === "" ? "" : String((Number(raw) * 100) / size) }),
+  });
+  return {
+    grid: stops.flatMap((y) =>
+      stops.map((x) => ({
+        name: "pivot-" + x + "-" + y,
+        label: x + "%, " + y + "%",
+        values: point(x, y),
+        active: Number(values.pivotX) === x && Number(values.pivotY) === y,
+      })),
+    ),
+    reset: point(part.pivotX, part.pivotY),
+    local: [local("pivotX", visual.width), local("pivotY", visual.height)],
+  };
+}
+
 export function rotationFormFields(
   values: Values,
   options: ReturnType<typeof rotationFeedbackOptions>,
@@ -287,7 +319,11 @@ export function rotationFormFields(
   const invalid = fixed && (readTiming(values) === null || readSpeed(values) === null);
   return {
     samples,
-    title: values.target ? labels.pump : labels.rotation,
+    title: values.target
+      ? values.target.partId === "fan"
+        ? labels.tower
+        : labels.pump
+      : labels.rotation,
     controls,
     advanced,
     summary,
@@ -304,8 +340,8 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
   const rpm = readSpeed(values) ?? (parameter ? DEFAULT_ROTATION.rpm : null);
   const timing = parameter ? undefined : readTiming(values);
   if (timing === null) return null;
-  const pivotX = parseField("pivotX", values.pivotX);
-  const pivotY = parseField("pivotY", values.pivotY);
+  const pivotX = parseField("pivotX", values.pivotX, values.target?.kind === "impeller");
+  const pivotY = parseField("pivotY", values.pivotY, values.target?.kind === "impeller");
   if (rpm === null || pivotX === null || pivotY === null) return null;
   const feedback = values.feedback;
   return {
@@ -360,7 +396,23 @@ export function createRotationEditor(
       const sample = next.preview.numericSample;
       if (sample !== undefined && Number.isFinite(sample)) lastNumericSample = sample;
       project(
-        { ...next.preview, numericSample: lastNumericSample, nodeId: next.nodeId, rotation },
+        {
+          ...next.preview,
+          numericSample: lastNumericSample,
+          nodeId: next.nodeId,
+          rotation,
+          ...(rotation.target?.kind === "impeller"
+            ? {
+                onPivot: (x: number, y: number) => {
+                  if (draft === next)
+                    update({
+                      ...next,
+                      values: { ...next.values, pivotX: String(x), pivotY: String(y) },
+                    });
+                },
+              }
+            : {}),
+        },
         action,
       );
     } else if (draft?.preview) project(null);

@@ -4,7 +4,7 @@ import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } f
 import {
   MOTION_PREVIEW_RATES,
   MOTION_PREVIEW_SCOPES,
-  ROTATION_LIMITS,
+  pivotControls,
   canPreviewRotation,
   feedbackPending,
   rotationFeedbackOptions,
@@ -57,6 +57,16 @@ const options = computed(() => {
     draft.value?.values.parameterField,
   );
 });
+const pivot = computed(
+  () =>
+    draft.value &&
+    target.value &&
+    pivotControls(
+      draft.value.values,
+      target.value.visual,
+      store.materials.find((m) => m.type === target.value?.type)?.impeller,
+    ),
+);
 const fields = computed(
   () =>
     draft.value &&
@@ -295,6 +305,44 @@ function resume() {
             <option value="counterclockwise">{{ msg.counterclockwise }}</option>
           </select>
         </label>
+        <template v-if="pivot">
+          <p :class="ui.helperText">{{ msg.rotationFeedback.dragPivot }}</p>
+          <div class="grid grid-cols-3 gap-1">
+            <Button
+              v-for="p in pivot.grid"
+              :key="p.name"
+              type="button"
+              size="sm"
+              :name="p.name"
+              :variant="p.active ? undefined : 'outline'"
+              :title="p.label"
+              :aria-label="p.label"
+              :aria-pressed="p.active"
+              @click="editor.change(p.values)"
+              >{{ p.active ? "●" : "○" }}</Button
+            >
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            name="resetPivot"
+            size="sm"
+            @click="editor.change(pivot.reset)"
+            >{{ msg.rotationFeedback.resetPivot }}</Button
+          >
+          <label v-for="f in pivot.local" :key="f.name" :class="ui.fieldLabel"
+            >{{ msg.rotationFeedback.localPivot }} {{ f.axis }}
+            <input
+              :class="ui.input"
+              type="number"
+              step="any"
+              required
+              :name="f.name"
+              :value="f.value"
+              @keydown.enter.prevent
+              @input="editor.change(f.change(($event.target as HTMLInputElement).value))"
+          /></label>
+        </template>
         <label v-for="key in fields.fields" :key="key" :class="ui.fieldLabel"
           >{{ msg[key] }}
           <input
@@ -302,8 +350,8 @@ function resume() {
             :name="key"
             type="number"
             required
-            min="0"
-            :max="ROTATION_LIMITS[key]"
+            :min="pivot ? undefined : 0"
+            :max="pivot ? undefined : 100"
             step="any"
             :class="ui.input"
             @keydown.enter.prevent

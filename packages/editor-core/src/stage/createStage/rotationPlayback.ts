@@ -1,3 +1,4 @@
+import { mountPivot } from "./pivotHandle";
 import { mountImpeller } from "./pumpImpeller";
 import Konva from "konva";
 import {
@@ -127,7 +128,10 @@ export function createRotationPlayback(
   let moving = false;
   let hasTransform = false;
 
+  let pivotHandle: ReturnType<typeof mountPivot> | undefined;
   function clearBadges() {
+    pivotHandle?.();
+    pivotHandle = undefined;
     for (const target of targets.values()) {
       target.impeller?.face.destroy();
       target.marker.getParent()?.destroy();
@@ -368,6 +372,9 @@ export function createRotationPlayback(
           marker: badge(render.group, { x: 0, y: node.visual.height + 4 }, "", "rotation-feedback"),
         });
       }
+      const part = targets.get(node)?.impeller;
+      if (simulated && preview.rotation && preview.onPivot && part && render.imageShape)
+        pivotHandle = mountPivot(uiLayer, render.imageShape, part.pivot, preview.onPivot, renders);
       apply(node, projected, render, previous.get(node), simulated);
     }
     for (const [node, { render }] of previous) {

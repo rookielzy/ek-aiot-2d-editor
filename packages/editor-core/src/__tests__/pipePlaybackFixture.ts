@@ -600,10 +600,19 @@ export async function verifyPump(
       .click(),
   );
   await click("addMotion");
-  await set("motionSearch", "pump");
-  await click("motion-pump");
+  const tower = read().nodes[0]?.type === "cooling_tower";
+  const pivotX = tower ? 44.375 : 18.75,
+    pivotY = tower ? 25 : 63.75;
+  await set("motionSearch", tower ? "fan" : "pump");
+  await click(tower ? "motion-tower" : "motion-pump");
   const dialog = container.querySelector(".ek-rotation-drawer")!;
-  const title = tabName === "动效" ? "水泵运行" : "Pump running";
+  const title = tower
+    ? tabName === "动效"
+      ? "冷却塔"
+      : "Cooling tower"
+    : tabName === "动效"
+      ? "水泵运行"
+      : "Pump running";
   expect(dialog.getAttribute("aria-label")).toContain(title);
   expect(dialog.querySelector("header")?.textContent).toContain(title);
   await click("previewRotation");
@@ -641,16 +650,31 @@ export async function verifyPump(
   await click("applyRotation");
   expect(read().nodes[0]?.motion?.rotation).toMatchObject({
     enabled: true,
-    target: { kind: "impeller", partId: "impeller", version: "1" },
+    target: { kind: "impeller", partId: tower ? "fan" : "impeller", version: "1" },
     rpm: 30,
-    pivotX: 18.75,
-    pivotY: 63.75,
+    pivotX,
+    pivotY,
     feedback: { running: 42, offline: 17 },
   });
   await click("editRotation");
+  await click("pivot-100-50");
+  expect(control("localX").value).toBe("100");
+  expect(control("localY").value).toBe("30");
+  await set("localX", "-12.5");
+  await set("pivotY", "125");
+  await click("cancelRotation");
+  await click("discardRotation");
+  expect(read().nodes[0]?.motion?.rotation?.pivotX).toBe(pivotX);
+  await click("editRotation");
   await set("rpm", "60");
+  await set("localY", "75");
+  expect(control("pivotY").value).toBe("125");
+  await click("resetPivot");
+  expect(control("rpm").value).toBe("60");
+  expect(control("pivotY").value).toBe(String(pivotY));
+  await set("localX", "-12.5");
   await click("applyRotation");
-  expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(60);
+  expect(read().nodes[0]?.motion?.rotation).toMatchObject({ rpm: 60, pivotX: -12.5 });
   await click("restorePump");
   expect(read().nodes[0]?.motion?.rotation?.rpm).toBe(30);
   await click("addMotion");

@@ -74,7 +74,13 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
           <PanelCard className="ek-property-stack">
             <strong>
               {saved.target
-                ? msg.rotationFeedback[saved.target.kind === "marker" ? "marker" : "pump"]
+                ? msg.rotationFeedback[
+                    saved.target.kind === "marker"
+                      ? "marker"
+                      : node.type === "cooling_tower"
+                        ? "tower"
+                        : "pump"
+                  ]
                 : saved.parameter
                   ? msg.rotationFeedback.rotation
                   : msg.rotationIllustration}
@@ -168,7 +174,11 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
                   disabled={!editable}
                   onClick={() => save(defaults)}
                 >
-                  {msg.rotationFeedback.restorePump}
+                  {
+                    msg.rotationFeedback[
+                      node.type === "cooling_tower" ? "restoreTower" : "restorePump"
+                    ]
+                  }
                 </Button>
               )}
               <Button

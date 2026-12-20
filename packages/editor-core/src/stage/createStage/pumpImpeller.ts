@@ -12,8 +12,8 @@ export function mountImpeller(
   const scale = (Math.min(image.width(), image.height()) * part.radius) / 1000;
   const face = new Konva.Group({
     listening: false,
-    x: (image.width() * rule.pivotX) / 100,
-    y: (image.height() * rule.pivotY) / 100,
+    x: (image.width() * part.pivotX) / 100,
+    y: (image.height() * part.pivotY) / 100,
     rotation: part.tilt ?? 0,
     scaleX: scale * (part.aspect ?? 1),
     scaleY: scale,
@@ -23,6 +23,11 @@ export function mountImpeller(
     fill: "#67e8f9",
     data: "M0 0 Q-5 -4 -2 -9 Q2 -9 0 0 Q4 -5 9 -2 Q9 2 0 0 Q5 4 2 9 Q-2 9 0 0 Q-4 5 -9 2 Q-9 -2 0 0Z",
   });
+  // Convert the image-local axis into the tilted, foreshortened blade plane.
+  const pivot = { x: (image.width() * rule.pivotX) / 100, y: (image.height() * rule.pivotY) / 100 };
+  const offset = face.getTransform().copy().invert().point(pivot);
+  rotor.position(offset);
+  rotor.offset(offset);
   face.add(
     new Konva.Circle({ radius: 10, fill: "#142f49" }),
     rotor,
@@ -31,5 +36,5 @@ export function mountImpeller(
   );
   parent.add(face);
   face.zIndex(image.zIndex() + 1);
-  return { face, rotor };
+  return { face, rotor, pivot };
 }

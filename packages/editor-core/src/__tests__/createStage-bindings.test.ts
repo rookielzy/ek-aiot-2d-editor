@@ -1579,6 +1579,7 @@ it("rotates only a matching host impeller and retains static feedback on a versi
   const { frame, pending } = manualFrames();
   const pump = device();
   pump.type = "custom";
+  pump.visual.scaleX = -2;
   pump.connectionPorts = [
     {
       id: "out",
@@ -1599,12 +1600,19 @@ it("rotates only a matching host impeller and retains static feedback on a versi
     feedback: { propertyId: "run", running: 42, offline: 17 },
     parameter: { source: "direct", target: "rpm", propertyId: "speed", followMs: 0 },
   } as const;
-  handle.setNodes([{ ...pump, motion: { rotation } }]);
+  const neighbor = {
+    ...pump,
+    id: "neighbor",
+    visual: { ...pump.visual, x: 80, y: 40, scaleX: 1, scaleY: 1, rotation: 0 },
+  };
+  handle.setNodes([{ ...pump, motion: { rotation } }, neighbor]);
   handle.setSelection(["device"]);
   handle.setConnectionPortEditTarget({ nodeId: "device", selectedPortId: "out" });
   const port = () => handle.stage.findOne(".connection-port-direction-handle")!.getClientRect();
   const before = port();
+  const move = vi.fn();
   handle.setMotionPreview({
+    onPivot: move,
     nodeId: "device",
     rotation,
     sample: 42,
@@ -1616,8 +1624,39 @@ it("rotates only a matching host impeller and retains static feedback on a versi
   frame(0);
   frame(500);
   expect(handle.stage.findOne(".pump-impeller")!.rotation()).toBe(90);
+  const grip = handle.stage.findOne(".motion-pivot")!;
+  handle.zoomBy(1.5);
+  const center = handle.stage.findOne(".pump-impeller")!.getAbsolutePosition();
+  expect(grip.getAbsolutePosition().x).toBeCloseTo(center.x);
+  expect(grip.getAbsolutePosition().y).toBeCloseTo(center.y);
+  handle.zoomBy(1 / 1.5);
+  grip.position({ x: 49, y: 1 });
+  grip.fire("dragmove");
+  grip.fire("dragend");
+  expect(move).toHaveBeenCalledWith(50, 0);
+  // World guide x=80 corresponds to local y=-20 after the 90° turn.
+  grip.position({ x: 49, y: -21 });
+  grip.fire("dragmove");
+  expect(grip.x()).toBe(50);
+  expect(grip.y()).toBeCloseTo(-20);
+  handle.setMotionPreview({
+    nodeId: "device",
+    rotation: { ...rotation, pivotX: -10, pivotY: 120 },
+    sample: 42,
+    numericSample: 30,
+    scope: "rule",
+    paused: false,
+    rate: 1,
+  });
+  const blade = handle.stage.findOne(".pump-impeller")!;
+  const image = blade.getParent()!.getParent()!.findOne("Image")!;
+  const axis = image.getAbsoluteTransform().point({ x: -10, y: 72 });
+  expect(blade.getAbsolutePosition().x).toBeCloseTo(axis.x);
+  expect(blade.getAbsolutePosition().y).toBeCloseTo(axis.y);
+  expect(blade.getParent()?.position()).toEqual({ x: 30, y: 24 });
   expect(port()).toEqual(before);
   handle.setMotionPreview(null);
+  expect(handle.stage.findOne(".motion-pivot")).toBeUndefined();
   handle.setMode(EditorMode.DISPLAY);
   const send = (run: number | null, speed = 30) =>
     handle.setBindingValues({}, { device: { run, speed } });

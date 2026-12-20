@@ -348,6 +348,8 @@ it("round-trips an instance impeller override and restores it in one undo", () =
   const editor = createHeadlessEditor({ initialDocument: doc });
   const rule = {
     ...rotation,
+    pivotX: -12.5,
+    pivotY: 125,
     target: { kind: "impeller", partId: "rotor", version: "1" },
     feedback: { propertyId: "run", running: 42, offline: 17 },
   } as const;

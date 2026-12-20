@@ -40,9 +40,17 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 
 v6 的 `motion.rotation.target` 可为 `{ "kind": "impeller", "partId": "impeller", "version": "1" }` 或 `{ "kind": "marker" }`。两者都要求 `feedback`，绑定不完整时仅能保存为禁用。重开时按节点类型、部件 ID 和版本匹配，找不到时保留配置并显示标记。省略目标仍仅适用于矩形。
 
+### 冷却塔风机与实例轴心
+
+选中冷却塔或水泵，在「动效」中添加风机或叶轮预设，已有规则可直接编辑。冷却塔沿用 v6 的 `impeller` 目标，部件 ID 为 `fan`，版本为 `1`，默认轴心为 (44.375%, 25%)。未配置转速时按 30 rpm 示意。
+
+九宫格可快速定位到角点、边中点或中心。也可输入百分比或以图像左上角为原点、向右和向下为正的局部坐标。例如宽 200 时，局部 X 为 −25 对应 −12.5%。试播时拖动橙色手柄，靠近本图边缘、中心或其他对象的对齐辅助线可吸附。松开后更新草稿。轴心随设备缩放、旋转和镜像，外壳、前盖及端口不参与叶片旋转。
+
+「恢复默认轴心」仅重置草稿中的轴心，保留转速与反馈。应用只修改当前实例，可撤销或重做。取消并放弃草稿会恢复原配置。
+
 ### 旋转参数
 
-旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（各为 0–100 的百分数）。删除最后一条规则后省略该节点的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
+旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（百分数，风机和叶轮允许超出 0–100，其余目标限 0–100）。删除最后一条规则后省略该节点的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
 
 图形、文本和整图物料可将首条变换保存为 `nodes[].motion.transform`，由 `createSetBodyTransformCommand(nodeId, rule)` 设置，传入 `null` 删除该组变换。公共字段为布尔值 `enabled`、`target`（`body` 或 `whole`）、完整周期 `periodMs`（至少 1 毫秒）与布尔值 `alternate`。往返时前半周期正向、后半周期反向。参数按 `kind` 区分。
 

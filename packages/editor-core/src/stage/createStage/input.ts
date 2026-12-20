@@ -761,7 +761,8 @@ export function createInput(params: {
     if (!pointer) return;
 
     const hit = params.stage.getIntersection(pointer);
-    if (isTransformerHit(hit)) return;
+    if (isTransformerHit(hit) || (hit instanceof Konva.Circle && hit.hasName("motion-pivot")))
+      return;
     const binding = params.bindings?.resolve(hit);
     if (binding) {
       preventDefault(event);
@@ -979,7 +980,8 @@ export function createInput(params: {
     if (!pointer) return;
 
     const hit = params.stage.getIntersection(pointer);
-    if (isTransformerHit(hit)) return;
+    if (isTransformerHit(hit) || (hit instanceof Konva.Circle && hit.hasName("motion-pivot")))
+      return;
 
     const connectionRoutePointerWorld = viewportPointerToWorld(pointer);
     if (

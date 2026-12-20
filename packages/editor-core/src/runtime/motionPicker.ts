@@ -7,6 +7,7 @@ import { ROTATION_FEEDBACK_LABELS } from "./rotation";
 type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
 export type MotionChoice =
   | TransformEffect["kind"]
+  | "tower"
   | "pump"
   | "marker"
   | "pulse"
@@ -46,7 +47,8 @@ export function motionChoices(
   else if (supportsBodyTransform(type)) {
     const styles = supportsStyleRules(type);
     if (type === "rect") group(labels.recommended, "indicator", "pulse");
-    else if (part) group(labels.recommended, "pump", "marker", "pulse");
+    else if (part)
+      group(labels.recommended, type === "cooling_tower" ? "tower" : "pump", "marker", "pulse");
     else group(labels.recommended, "marker", "pulse");
     const effects: MotionChoice[] = ["breathe", "move", "scale", "opacity", "turn"];
     if (type === "rect") effects.unshift("rotation");
@@ -97,9 +99,14 @@ export function createMotionPicker(
       propertyId?: string,
       part?: MaterialItem["impeller"],
     ) {
-      if (choice === "pump" || choice === "marker") {
+      if (choice === "pump" || choice === "tower" || choice === "marker") {
         const feedback = propertyId ? { propertyId } : (saved?.feedback ?? part?.feedback);
-        open(nodeId, saved, undefined, pumpPreset(choice === "pump" ? part : undefined, feedback));
+        open(
+          nodeId,
+          saved,
+          undefined,
+          pumpPreset(choice === "marker" ? undefined : part, feedback),
+        );
         return;
       }
       if (choice === "rotation" || choice === "indicator") {

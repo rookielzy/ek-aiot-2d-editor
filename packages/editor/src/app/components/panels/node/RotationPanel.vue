@@ -80,7 +80,13 @@ function save(rule: RotationRule | null) {
     <section v-if="saved" :class="[ui.card, 'ek-property-stack']">
       <strong>{{
         saved.target
-          ? msg.rotationFeedback[saved.target.kind === "marker" ? "marker" : "pump"]
+          ? msg.rotationFeedback[
+              saved.target.kind === "marker"
+                ? "marker"
+                : node.type === "cooling_tower"
+                  ? "tower"
+                  : "pump"
+            ]
           : saved.parameter
             ? msg.rotationFeedback.rotation
             : msg.rotationIllustration
@@ -160,7 +166,9 @@ function save(rule: RotationRule | null) {
           variant="outline"
           :disabled="!editable"
           @click="defaults && save(defaults)"
-          >{{ msg.rotationFeedback.restorePump }}</Button
+          >{{
+            msg.rotationFeedback[node.type === "cooling_tower" ? "restoreTower" : "restorePump"]
+          }}</Button
         >
         <Button
           name="deleteRotation"

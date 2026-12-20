@@ -193,6 +193,16 @@ export function createBuiltinMaterials(labels: BuiltinMaterialLabels): MaterialI
     }),
     createSvgMaterial({
       type: "cooling_tower",
+      impeller: {
+        partId: "fan",
+        version: "1",
+        pivotX: 44.375,
+        pivotY: 25,
+        radius: 8,
+        tilt: 90,
+        aspect: 0.58,
+        rpm: 30,
+      },
       name: labels.coolingTower,
       category: MaterialCategory.HVAC,
       src: DEFAULT_MATERIAL_ICON_URLS.coolingTower,

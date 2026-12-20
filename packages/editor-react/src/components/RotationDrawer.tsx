@@ -4,7 +4,7 @@ import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStor
 import {
   MOTION_PREVIEW_RATES,
   MOTION_PREVIEW_SCOPES,
-  ROTATION_LIMITS,
+  pivotControls,
   canPreviewRotation,
   feedbackPending,
   rotationFeedbackOptions,
@@ -37,7 +37,7 @@ export function RotationDrawer({
   const editor = useContext(RotationEditorContext)!;
   const draft = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot);
   const { actions } = useEditorController();
-  const { document: doc, singleSelectedNode } = useEditorSnapshot();
+  const { document: doc, materials, singleSelectedNode } = useEditorSnapshot();
   const target = draft && doc.nodes.find((n) => n.id === draft.nodeId);
   const msg = messages.sidebar;
   const form = useRef<HTMLFormElement>(null);
@@ -87,6 +87,9 @@ export function RotationDrawer({
     draft.values.parameterField,
   );
   const { values, preview, nodeId } = draft;
+  const pivot =
+    target &&
+    pivotControls(values, target.visual, materials.find((m) => m.type === target.type)?.impeller);
   const fields = rotationFormFields(values, options, msg.rotationFeedback);
   const rule = editor.rule(!!binding);
   const renderFields = (items: typeof fields.controls) =>
@@ -311,6 +314,56 @@ export function RotationDrawer({
                 </select>
               </label>
             )}
+            {pivot && (
+              <>
+                <HelperText>{msg.rotationFeedback.dragPivot}</HelperText>
+                <div className="grid grid-cols-3 gap-1">
+                  {pivot.grid.map((p) => (
+                    <Button
+                      key={p.name}
+                      type="button"
+                      size="sm"
+                      name={p.name}
+                      variant={p.active ? undefined : "outline"}
+                      title={p.label}
+                      aria-label={p.label}
+                      aria-pressed={p.active}
+                      onClick={() => editor.change(p.values)}
+                    >
+                      {p.active ? "●" : "○"}
+                    </Button>
+                  ))}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  name="resetPivot"
+                  size="sm"
+                  onClick={() => editor.change(pivot.reset)}
+                >
+                  {msg.rotationFeedback.resetPivot}
+                </Button>
+                {pivot.local.map((f) => (
+                  <label className="ek-editor-react__field" key={f.name}>
+                    <FieldLabel>
+                      {msg.rotationFeedback.localPivot} {f.axis}
+                    </FieldLabel>
+                    <input
+                      className="ek-editor-react__input"
+                      type="number"
+                      step="any"
+                      required
+                      name={f.name}
+                      value={f.value}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.preventDefault();
+                      }}
+                      onChange={(e) => editor.change(f.change(e.currentTarget.value))}
+                    />
+                  </label>
+                ))}
+              </>
+            )}
             {fields.fields.map((key) => (
               <label key={key} className="ek-editor-react__field">
                 <FieldLabel>{msg[key]}</FieldLabel>
@@ -322,8 +375,8 @@ export function RotationDrawer({
                   }}
                   className="ek-editor-react__input"
                   required
-                  min="0"
-                  max={ROTATION_LIMITS[key]}
+                  min={pivot ? undefined : 0}
+                  max={pivot ? undefined : 100}
                   step="any"
                   value={values[key]}
                   onChange={(e) => editor.change({ [key]: e.currentTarget.value })}

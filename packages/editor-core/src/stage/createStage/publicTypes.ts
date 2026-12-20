@@ -159,7 +159,7 @@ export type MotionPreview = (
       styles: readonly import("../../types/schema").StyleRule[];
       styleValues: BindingValues;
     }
-  | { rotation: RotationRule; transform?: never }
+  | { rotation: RotationRule; transform?: never; onPivot?: (x: number, y: number) => void }
   | {
       rotation?: never;
       transformIndex?: number;
