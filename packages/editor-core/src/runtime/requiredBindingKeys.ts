@@ -1,3 +1,4 @@
+import { mechanicalProperties } from "../runtime/mechanical";
 import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { BindingSource } from "../types/runtime";
@@ -28,6 +29,10 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
         ? bindings[node.id]
         : undefined;
     if (device) {
+      const mechanical = node.motion?.mechanical;
+      if (mechanical?.enabled)
+        for (const propertyId of mechanicalProperties(mechanical))
+          add({ connectionId: device.connectionId, deviceId: device.deviceId, propertyId });
       const fill = node.motion?.rangeFill;
       if (fill?.enabled)
         add({

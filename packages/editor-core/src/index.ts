@@ -106,6 +106,7 @@ export type {
   Emphasis,
   PathTrace,
   MeterRule,
+  Mechanical,
   RangeFill,
   RotationRule,
   RotationTiming,
@@ -463,4 +464,5 @@ export {
 
 export * from "./runtime/pathEffects";
 export * from "./runtime/rangeFill";
+export * from "./runtime/mechanical";
 export * from "./runtime/emphasis";

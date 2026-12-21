@@ -20,6 +20,7 @@ export {
   createSetBodyTransformCommand,
   createSetEmphasisCommand,
   createSetTraceCommand,
+  createSetMechanicalCommand,
   createSetRangeFillCommand,
   createSetCanvasPurposeCommand,
   createSetRotationRuleCommand,

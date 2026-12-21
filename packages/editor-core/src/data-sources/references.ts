@@ -1,3 +1,4 @@
+import { mechanicalProperties } from "../runtime/mechanical";
 import type { DataDeviceReadResult } from "./service";
 import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
@@ -148,6 +149,9 @@ export function motionBindingFields(
     const parameter = rotationProperty(rotation);
     if (parameter) fields.add(parameter);
   }
+  const mechanical = node.motion?.mechanical;
+  if (mechanical && (!disabledOnly || !mechanical.enabled))
+    for (const id of mechanicalProperties(mechanical)) fields.add(id);
   const fill = node.motion?.rangeFill;
   if (fill && (!disabledOnly || !fill.enabled)) fields.add(fill.propertyId);
   for (const rule of node.motion?.styles ?? [])

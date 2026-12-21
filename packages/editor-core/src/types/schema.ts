@@ -93,6 +93,28 @@ export type MeterRule = {
   pointColor?: string;
   pointSize?: number;
 };
+export type Mechanical = { enabled: boolean; propertyId: string } & (
+  | {
+      kind: "swing";
+      pivotX: number;
+      pivotY: number;
+      baseAngle: number;
+      amplitude: number;
+      reverse: boolean;
+      speed: number;
+    }
+  | {
+      kind: "belt";
+      axis: "x" | "y";
+      texture: "bars" | "dots";
+      spacing: number;
+      reverse: boolean;
+      speed: number;
+      speedPropertyId?: string;
+    }
+  | { kind: "compressor"; loadPropertyId: string }
+  | { kind: "dryer"; faultPropertyId: string }
+);
 export type RangeFill =
   | MeterRule
   | {
@@ -468,6 +490,7 @@ export interface DataBindingItem {
 
 export interface NodeInstance {
   motion?: {
+    mechanical?: Mechanical;
     rangeFill?: RangeFill;
     emphasis?: Emphasis;
     trace?: PathTrace;

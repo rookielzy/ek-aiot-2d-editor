@@ -1,3 +1,4 @@
+import { isMechanical } from "../runtime/mechanical";
 import { isRangeFill } from "../runtime/rangeFill";
 import { isEmphasis } from "../runtime/emphasis";
 import { isFlowStyle, isPathTrace, supportsTrace } from "../runtime/pathEffects";
@@ -1628,7 +1629,15 @@ function parseRotationTarget(value: JsonValue, path: string): RotationRule["targ
   return { kind, partId: id("partId"), version: id("version") };
 }
 
-const motionKeys = ["rotation", "transform", "styles", "trace", "emphasis", "rangeFill"];
+const motionKeys = [
+  "rotation",
+  "transform",
+  "styles",
+  "trace",
+  "emphasis",
+  "mechanical",
+  "rangeFill",
+];
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
   const motion = motionObject(value, path, motionKeys);
   const base = pathKey(path, "rotation");
@@ -1747,11 +1756,13 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
         const field = pathKey(path, "motion");
         const fields = motionObject(motion, field, motionKeys);
         const transform = getField(fields, "transform");
+        const mechanical = getField(fields, "mechanical");
         const fill = getField(fields, "rangeFill");
         const emphasis = getField(fields, "emphasis");
         const trace = getField(fields, "trace");
         result.motion =
-          (fill === undefined &&
+          (mechanical === undefined &&
+            fill === undefined &&
             emphasis === undefined &&
             trace === undefined &&
             transform === undefined &&
@@ -1759,6 +1770,11 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           getField(fields, "rotation") !== undefined
             ? parseRotation(motion, field)
             : {};
+        if (mechanical !== undefined) {
+          if (!isMechanical(result.type, mechanical))
+            invalidValue(pathKey(field, "mechanical"), "compatible mechanical motion");
+          result.motion.mechanical = { ...mechanical };
+        }
         if (fill !== undefined) {
           if (!isRangeFill(result.type, fill))
             invalidValue(pathKey(field, "rangeFill"), "valid range and compatible shape");
@@ -1825,6 +1841,11 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
         !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
       )
         invalidValue(`nodes[${index}].motion.rangeFill`, "bound device");
+      if (
+        node.motion?.mechanical?.enabled &&
+        !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
+      )
+        invalidValue(`nodes[${index}].motion.mechanical`, "bound device");
       const rule = node.motion?.rotation;
       if (!rule?.enabled) return;
       if (

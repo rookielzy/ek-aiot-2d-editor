@@ -1,3 +1,4 @@
+import { alignLocalOverlay } from "./localOverlay";
 import { createMeters, meterText } from "./meter";
 import Konva from "konva";
 import type { NodeInstance } from "../../types/schema";
@@ -53,11 +54,6 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
   const phases = new Map<string, number>();
   const follow = new Map<Konva.Group, Konva.Rect>();
   const waves = new Map<string, (seconds: number) => void>();
-  function align(mask: Konva.Group, body: Konva.Rect) {
-    mask.position(body.position());
-    mask.offset(body.offset());
-    mask.rotation(body.rotation());
-  }
   function reset() {
     for (const layer of layers) layer.destroy();
     layers.clear();
@@ -129,7 +125,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       layer.add(group);
       if (node.type === "rect" && render.primaryShape instanceof Konva.Rect) {
         follow.set(group, render.primaryShape);
-        align(group, render.primaryShape);
+        alignLocalOverlay(group, render.primaryShape);
       }
       const ratio = reading.ratio;
       const fill = "#0284c7";
@@ -201,7 +197,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
     active: () => waves.size > 0 || meters.active(),
     advance(seconds: number) {
       meters.advance(seconds);
-      for (const [mask, body] of follow) align(mask, body);
+      for (const [mask, body] of follow) alignLocalOverlay(mask, body);
       for (const draw of waves.values()) draw(seconds);
     },
   };

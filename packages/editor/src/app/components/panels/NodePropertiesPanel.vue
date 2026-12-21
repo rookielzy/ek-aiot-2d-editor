@@ -2,7 +2,13 @@
 import EmphasisPanel from "./node/EmphasisPanel.vue";
 import PathEffectPanel from "./node/PathEffectPanel.vue";
 import RangeFillPanel from "./node/RangeFillPanel.vue";
-import { fillKinds, supportsBodyTransform, supportsTrace } from "@ek-aiot/2d-editor-core";
+import MechanicalPanel from "./node/MechanicalPanel.vue";
+import {
+  mechanicalKinds,
+  fillKinds,
+  supportsBodyTransform,
+  supportsTrace,
+} from "@ek-aiot/2d-editor-core";
 import { motionNavigationKey } from "../../rotationEditor";
 import { nextTick, inject, computed, ref, watch } from "vue";
 
@@ -222,6 +228,20 @@ const selectedMaterialWarning = computed(() => {
           <RotationPanel
             v-else-if="activeTab === 'motion'"
             :key="selectedNode.id"
+            :node="selectedNode"
+            :editable="editable"
+          />
+          <MechanicalPanel
+            v-if="activeTab === 'motion' && mechanicalKinds(selectedNode.type).length"
+            :key="
+              JSON.stringify([
+                'mechanical',
+                selectedNode.id,
+                selectedNode.type,
+                selectedNode.motion?.mechanical,
+                editable,
+              ])
+            "
             :node="selectedNode"
             :editable="editable"
           />

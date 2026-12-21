@@ -2800,3 +2800,131 @@ it("shows a fixed glow frame with alternating style colors and restores the body
   frame(1000);
   expect(border()).toBeUndefined();
 });
+
+it("reverses belt travel continuously and parks a local arm without feedback", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const common = { enabled: true, propertyId: "run", reverse: false };
+  handle.setNodes([
+    {
+      ...device(),
+      motion: {
+        mechanical: {
+          ...common,
+          kind: "belt",
+          axis: "x",
+          texture: "bars",
+          spacing: 20,
+          speed: 40,
+          speedPropertyId: "v",
+        },
+      },
+    },
+    {
+      ...device(),
+      id: "arm",
+      motion: {
+        mechanical: {
+          ...common,
+          kind: "swing",
+          speed: 1,
+          pivotX: 50,
+          pivotY: 50,
+          amplitude: 30,
+          baseAngle: 10,
+        },
+      },
+    },
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  const set = (run: boolean | null, v: number) =>
+    handle.setBindingValues({}, { device: { run, v }, arm: { run } });
+  const belt = () => handle.stage.findOne<Konva.Line>(".belt-texture")!;
+  const arm = () => handle.stage.findOne(".swing-arm")!;
+  set(true, 40);
+  frame(0);
+  frame(250);
+  expect(arm().rotation()).toBeCloseTo(40);
+  expect(belt().dashOffset()).toBeCloseTo(-10);
+  set(true, -40);
+  expect(belt().dashOffset()).toBeCloseTo(-10);
+  frame(350);
+  expect(belt().dashOffset()).toBeCloseTo(-6);
+  handle.setMotionViewer({ mode: "static" });
+  expect(handle.stage.findOne<Konva.Text>(".mechanical-feedback")!.text()).toContain("←");
+  expect(pending.size).toBe(0);
+  handle.setMotionViewer({});
+  set(null, 40);
+  expect(arm().rotation()).toBe(10);
+  expect(belt().dashOffset()).toBeCloseTo(0);
+  expect(pending.size).toBe(0);
+  handle.destroy();
+});
+
+it("keeps compressor load and dryer faults independent in static mode", () => {
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: type,
+    thumbnail: "",
+    category: "hvac",
+    defaultVisual: { renderType: "image", width: 100, height: 60, src: type + ".svg" },
+  }));
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionViewer({ mode: "static" });
+  const common = { enabled: true, propertyId: "run" };
+  handle.setNodes([
+    {
+      ...device(),
+      type: "air_compressor",
+      motion: { mechanical: { ...common, kind: "compressor", loadPropertyId: "load" } },
+    },
+    {
+      ...device(),
+      type: "air_dryer",
+      id: "dryer",
+      motion: { mechanical: { ...common, kind: "dryer", faultPropertyId: "fault" } },
+    },
+  ]);
+  const read = () => handle.stage.find<Konva.Text>(".mechanical-feedback").map((t) => t.text());
+  handle.setBindingValues({}, { device: { run: 1, load: 0 }, dryer: { run: false, fault: true } });
+  expect(read()).toEqual(["运行 · 卸载", "停机 · ⚠ 故障"]);
+  handle.setBindingValues({}, { device: { run: 1, load: 1 }, dryer: { run: true, fault: null } });
+  expect(read()).toEqual(["运行 · 加载", "运行 · 故障未知"]);
+  handle.setNodes([{ ...device(), type: "air_compressor" }]);
+  expect(read()).toEqual([]);
+  handle.destroy();
+});
+
+it("keeps the belt attached when the rectangular body rotates", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([
+    {
+      ...device(),
+      motion: {
+        rotation: { enabled: true, direction: "clockwise", rpm: 15, pivotX: 50, pivotY: 50 },
+        mechanical: {
+          kind: "belt",
+          enabled: true,
+          propertyId: "run",
+          axis: "y",
+          texture: "dots",
+          spacing: 12,
+          speed: 24,
+          reverse: true,
+        },
+      },
+    },
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { run: false } });
+  frame(0);
+  frame(1000);
+  const body = handle.stage.findOne<Konva.Group>("#device")!;
+  expect(body.findOne(".belt-texture")!.getAbsoluteTransform().getMatrix()).toEqual(
+    body.findOne<Konva.Rect>("Rect")!.getAbsoluteTransform().getMatrix(),
+  );
+  expect(body.findOne<Konva.Text>(".mechanical-feedback")!.text()).toContain("↑");
+  handle.destroy();
+});

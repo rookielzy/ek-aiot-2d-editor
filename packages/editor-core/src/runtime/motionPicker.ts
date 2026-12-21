@@ -1,3 +1,5 @@
+import { mechanicalKinds } from "./mechanical";
+import type { Mechanical } from "../types/schema";
 import { fillKinds } from "./rangeFill";
 import { supportsTrace } from "./pathEffects";
 import { transformFields } from "./bodyTransformForm";
@@ -19,6 +21,7 @@ export function rotorLabels(type?: string, target?: RotationRule["target"]) {
 
 type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
 export type MotionChoice =
+  | Mechanical["kind"]
   | TransformEffect["kind"]
   | "valvePercent"
   | "valveLimits"
@@ -39,6 +42,7 @@ export type MotionChoice =
   | "flow";
 export type MotionRequest = { nodeId: string; propertyId?: string };
 type MotionStart =
+  | { mechanical: Mechanical["kind"]; field: string | undefined }
   | { deviceStates: true }
   | { transform: ReturnType<typeof transformFields> }
   | { propertyId: string; blank: boolean };
@@ -86,7 +90,7 @@ export function motionChoices(
             ? "pressure"
             : "rangeFill",
       );
-    effects.push("emphasis");
+    effects.push(...mechanicalKinds(type), "emphasis");
     if (supportsTrace(type)) effects.push("trace");
     if (styles) effects.push("styles");
     group(labels.individual, ...effects);
@@ -177,6 +181,15 @@ export function createMotionPicker(
             : undefined;
         open(nodeId, saved, feedback);
         return;
+      }
+      if (
+        choice === "swing" ||
+        choice === "belt" ||
+        choice === "compressor" ||
+        choice === "dryer"
+      ) {
+        for (const listener of listeners) listener({ mechanical: choice, field: propertyId });
+        return '[name="mechanicalKind"]';
       }
       if (choice === "deviceStates") {
         for (const listener of listeners) listener({ deviceStates: true });

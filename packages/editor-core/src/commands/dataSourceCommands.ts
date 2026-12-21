@@ -1,3 +1,4 @@
+import { mechanicalProperties } from "../runtime/mechanical";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
@@ -678,6 +679,9 @@ export function createSetNodeDeviceBindingCommand(
             ? proof.compatible
             : [],
         );
+        const mechanical = targetNode.motion?.mechanical;
+        if (mechanical && mechanicalProperties(mechanical).some((id) => !compatible.has(id)))
+          mechanical.enabled = false;
         const fill = targetNode.motion?.rangeFill;
         if (fill && !compatible.has(fill.propertyId)) fill.enabled = false;
         for (const rule of targetNode.motion?.styles ?? [])
@@ -726,6 +730,7 @@ export function createClearNodeDeviceBindingCommand(
 
       const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
       const targetNode = draft.nodes[nodeIndex];
+      if (targetNode?.motion?.mechanical) targetNode.motion.mechanical.enabled = false;
       if (targetNode?.motion?.rangeFill) targetNode.motion.rangeFill.enabled = false;
       for (const rule of targetNode?.motion?.styles ?? []) rule.enabled = false;
       const rotation = targetNode?.motion?.rotation;

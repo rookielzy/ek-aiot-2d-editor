@@ -966,3 +966,39 @@ export const presetCases = [
   ["valve", verifyValve],
   ["chiller", verifyChiller],
 ] as const;
+export async function verifyMechanical(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+  display: () => Promise<void>,
+  executor: ReturnType<typeof feedbackFixture>["executor"],
+) {
+  const { control, click, set } = rotationControls(container, run);
+  await vi.waitFor(() => expect(control("pointMotion-active:low")).toBeTruthy());
+  await click("pointMotion-active:low");
+
+  await click("motion-belt");
+  expect(control("mechanicalKind").value).toBe("belt");
+  await set("mechanical-propertyId", "active:low");
+  await set("mechanical-spacing", "16");
+  await click("mechanicalPreview");
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(stage.findOne<Konva.Line>(".belt-texture")?.dash()).toEqual([7.2, 8.8]);
+  expect(read().nodes[0]?.motion?.mechanical).toBeUndefined();
+  await click("mechanicalApply");
+  expect(read().nodes[0]?.motion?.mechanical).toMatchObject({
+    kind: "belt",
+    spacing: 16,
+    propertyId: "active:low",
+  });
+  expect(stage.findOne(".belt-texture")).toBeUndefined();
+  const before = executor.mock.calls.length;
+  await display();
+  await vi.waitFor(() =>
+    expect(stage.findOne<Konva.Text>(".mechanical-feedback")?.text()).toContain(
+      tabName === "动效" ? "停机" : "Stopped",
+    ),
+  );
+  expect(executor.mock.calls.length).toBe(before + 1);
+}

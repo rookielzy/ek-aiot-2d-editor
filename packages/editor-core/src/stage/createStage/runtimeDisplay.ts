@@ -1,5 +1,6 @@
 import { createEmphasisPlayback } from "./emphasis";
 import { createTransitions } from "./meter";
+import { createMechanicalPlayback } from "./mechanical";
 import { createFillPlayback } from "./rangeFill";
 import { createTracePlayback } from "./pathTrace";
 import { createFlowPainter } from "./flowPaint";
@@ -166,6 +167,7 @@ export function createRuntimeDisplay(params: {
   const styles = createStylePlayback(rate, params);
   const configureFlow = createFlowPainter();
   const rolls = createTransitions();
+  const mechanical = createMechanicalPlayback(rate);
   const fills = createFillPlayback(rate, (id) => motionMode(id) !== "full");
   const traces = createTracePlayback(rate, (id) => motionMode(id) !== "full");
   const transforms = createBodyPlayback(rate);
@@ -184,6 +186,7 @@ export function createRuntimeDisplay(params: {
     traces.advance(seconds);
     const active = fills.active() || rolls.active();
     fills.advance(seconds);
+    mechanical.advance(seconds);
     rolls.advance(seconds);
     if (active && !fills.active() && !rolls.active()) syncClock();
     if (!seconds) return;
@@ -225,6 +228,7 @@ export function createRuntimeDisplay(params: {
           styles.active() ||
           movingFlowOverlays.size > 0 ||
           rolls.active() ||
+          mechanical.active() ||
           fills.active() ||
           traces.active() ||
           transforms.active() ||
@@ -238,6 +242,7 @@ export function createRuntimeDisplay(params: {
     for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
     styles.reset();
     rolls.clear();
+    mechanical.clear();
     fills.clear();
     traces.clear();
     emphasis.clear();
@@ -281,7 +286,8 @@ export function createRuntimeDisplay(params: {
         (preview.rotation &&
           !preview.rotation.target &&
           params.nodeIdToNode.get(preview.nodeId)?.type !== "rect") ||
-        (!("rangeFill" in preview) &&
+        (!("mechanical" in preview) &&
+          !("rangeFill" in preview) &&
           !("styles" in preview) &&
           !preview.rotation?.feedback &&
           !rotationProperty(preview.rotation) &&
@@ -347,6 +353,16 @@ export function createRuntimeDisplay(params: {
         live() ? nodeBindingValues : undefined,
       );
     else fills.clear();
+    if (mode !== EditorMode.EDIT || preview)
+      mechanical.sync(
+        params.nodeIdToNode,
+        params.nodeIdToRender,
+        params.getUiMessages(),
+        preview,
+        live() ? nodeBindingValues : undefined,
+        feedbackIssues,
+      );
+    else mechanical.clear();
     movingFlowOverlays.clear();
 
     let budget = 512;
@@ -583,6 +599,7 @@ export function createRuntimeDisplay(params: {
     clock.setRunning(false);
     styles.reset();
     rolls.clear();
+    mechanical.clear();
     fills.clear();
     traces.clear();
     emphasis.clear();

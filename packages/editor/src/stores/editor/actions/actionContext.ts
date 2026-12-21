@@ -35,6 +35,7 @@ import {
   createSetBodyTransformCommand,
   createSetEmphasisCommand,
   createSetTraceCommand,
+  createSetMechanicalCommand,
   createSetRangeFillCommand,
   type BodyTransform,
   createSetRotationRuleCommand,
@@ -164,6 +165,8 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetEmphasisCommand(id, rule)),
     setTrace: (id: string, rule: import("@ek-aiot/2d-editor-core").PathTrace | null) =>
       execute(context, () => createSetTraceCommand(id, rule)),
+    setMechanical: (id: string, rule: import("@ek-aiot/2d-editor-core").Mechanical | null) =>
+      execute(context, () => createSetMechanicalCommand(id, rule)),
     setRangeFill: (id: string, rule: import("@ek-aiot/2d-editor-core").RangeFill | null) =>
       execute(context, () => createSetRangeFillCommand(id, rule)),
     setBodyTransform: (id: string, rule: BodyTransform | null) =>

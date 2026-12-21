@@ -2,6 +2,7 @@ import type {
   StyleRule,
   Emphasis,
   PathTrace,
+  Mechanical,
   RangeFill,
   CanvasPurpose,
   BodyTransform,
@@ -114,6 +115,22 @@ export function createSetRangeFillCommand(
       if (!node) return {};
       if (intent.rangeFill === null) removeEffect(node, "rangeFill");
       else node.motion = { ...node.motion, rangeFill: { ...intent.rangeFill } };
+      return {};
+    },
+  );
+}
+export function createSetMechanicalCommand(
+  nodeId: string,
+  mechanical: Mechanical | null,
+): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.motion.set-mechanical" },
+    { nodeId, mechanical },
+    (draft, intent) => {
+      const node = draft.nodes.find((item) => item.id === intent.nodeId);
+      if (!node) return {};
+      if (intent.mechanical === null) removeEffect(node, "mechanical");
+      else node.motion = { ...node.motion, mechanical: { ...intent.mechanical } };
       return {};
     },
   );

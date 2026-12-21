@@ -523,6 +523,18 @@ export function createRotationEditor(
       } else if (transformPreview?.transform && transformPreview.nodeId === nodeId)
         showTransform(null);
     },
+    previewMechanical(nodeId: string, mechanical: import("../types/schema").Mechanical | null) {
+      if (draft) return;
+      if (mechanical) {
+        quickPreview = false;
+        showTransform({ nodeId, mechanical, scope: "rule", rate: 1, paused: false }, true);
+      } else if (
+        transformPreview &&
+        "mechanical" in transformPreview &&
+        transformPreview.nodeId === nodeId
+      )
+        showTransform(null);
+    },
     previewFill(
       nodeId: string,
       rangeFill: import("../types/schema").RangeFill | null,

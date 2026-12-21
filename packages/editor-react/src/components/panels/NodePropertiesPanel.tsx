@@ -1,5 +1,6 @@
 import { RangeFillPanel } from "./node/RangeFillPanel";
-import { fillKinds, supportsTrace } from "@ek-aiot/2d-editor-core";
+import { MechanicalPanel } from "./node/MechanicalPanel";
+import { mechanicalKinds, fillKinds, supportsTrace } from "@ek-aiot/2d-editor-core";
 import { EmphasisPanel } from "./node/EmphasisPanel";
 import { PathEffectPanel } from "./node/PathEffectPanel";
 import { MotionPicker } from "./MotionPicker";
@@ -136,6 +137,18 @@ function NodeTabs({
             <PipeDataPanel {...common} />
           ) : (
             <RotationPanel key={JSON.stringify([editable, node.motion?.rotation])} {...common} />
+          )}
+          {mechanicalKinds(node.type).length > 0 && (
+            <MechanicalPanel
+              key={JSON.stringify([
+                "mechanical",
+                node.id,
+                node.type,
+                node.motion?.mechanical,
+                editable,
+              ])}
+              {...common}
+            />
           )}
           {fillKinds(node.type).length > 0 && (
             <RangeFillPanel

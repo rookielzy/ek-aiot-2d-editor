@@ -104,6 +104,7 @@ export {
   createSetBodyTransformCommand,
   createSetEmphasisCommand,
   createSetTraceCommand,
+  createSetMechanicalCommand,
   createSetRangeFillCommand,
   type StyleRule,
   type BodyTransform,

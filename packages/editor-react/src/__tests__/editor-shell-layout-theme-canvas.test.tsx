@@ -5,6 +5,7 @@ import {
   verifyRotation,
   feedbackFixture,
   verifyFeedback,
+  verifyMechanical,
   verifyRangeFill,
   presetCases,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
@@ -184,6 +185,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
   });
   it.each([
     ["feedback", verifyFeedback],
+    ["mechanical", verifyMechanical],
     ["range fill", verifyRangeFill],
   ] as const)(
     "authors current-device %s and switches from simulation to live data",
