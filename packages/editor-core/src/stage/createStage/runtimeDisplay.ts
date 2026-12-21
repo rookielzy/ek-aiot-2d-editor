@@ -1,3 +1,4 @@
+import { createEmphasisPlayback } from "./emphasis";
 import { createTransitions } from "./meter";
 import { createFillPlayback } from "./rangeFill";
 import { createTracePlayback } from "./pathTrace";
@@ -30,6 +31,7 @@ import type {
   CreateStageOptions,
   StageHandle,
   EditBindingOverlaysPayload,
+  HostAlarms,
   MotionViewer,
   MotionPreview,
 } from "./publicTypes";
@@ -119,6 +121,7 @@ export function createRuntimeDisplay(params: {
   let nodeEnumLabels: NodeBindingEnumLabels | undefined;
   let pipeBindingValues: PipeBindingValues | undefined;
 
+  let hostAlarms: HostAlarms = {};
   let viewer: MotionViewer = {};
   let mode = params.getMode();
   const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -144,9 +147,10 @@ export function createRuntimeDisplay(params: {
   function live() {
     return usesLiveInput(mode, viewer.previewSource);
   }
-  function setMotionViewer(next: MotionViewer) {
+  function setMotionViewer(next: MotionViewer, alarms?: HostAlarms) {
     if (destroyed || params.getMode() === EditorMode.EDIT) return;
     const wasLive = live();
+    if (alarms) hostAlarms = alarms;
     viewer = next;
     if (wasLive !== live()) clearPreview();
     syncMotionState();
@@ -157,6 +161,7 @@ export function createRuntimeDisplay(params: {
     { binding: PipeDataFieldBinding; direction: number }
   >();
   const movingFlowOverlays = new Map<Konva.Line, number>();
+  const emphasis = createEmphasisPlayback(rate);
   const styles = createStylePlayback(rate, params);
   const configureFlow = createFlowPainter();
   const rolls = createTransitions();
@@ -171,6 +176,7 @@ export function createRuntimeDisplay(params: {
   );
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
+    if (emphasis.advance(delta)) syncClock();
     styles.advance(seconds);
     transforms.advance(seconds);
     if (rotation.advance(seconds)) syncClock();
@@ -214,7 +220,8 @@ export function createRuntimeDisplay(params: {
   function syncClock(): void {
     clock.setRunning(
       !(preview?.paused ?? paused) &&
-        (styles.active() ||
+        (emphasis.active() ||
+          styles.active() ||
           movingFlowOverlays.size > 0 ||
           rolls.active() ||
           fills.active() ||
@@ -232,6 +239,7 @@ export function createRuntimeDisplay(params: {
     rolls.clear();
     fills.clear();
     traces.clear();
+    emphasis.clear();
     transforms.clear();
     rotation.clear();
     preview = null;
@@ -261,6 +269,7 @@ export function createRuntimeDisplay(params: {
     if (mode !== params.getMode()) {
       clearPreview();
       mode = params.getMode();
+      hostAlarms = {};
       viewer = {};
       paused = false;
     }
@@ -302,6 +311,15 @@ export function createRuntimeDisplay(params: {
         transforms.replacesRotation,
         live() ? { values: nodeBindingValues, issues: feedbackIssues } : undefined,
       );
+    if (mode !== EditorMode.EDIT || preview?.scope === "canvas")
+      emphasis.sync(
+        params.nodeIdToNode,
+        params.nodeIdToRender,
+        params.getUiMessages(),
+        params.getCanvas().motion?.purpose === "process",
+        live() ? hostAlarms : undefined,
+      );
+    else emphasis.clear();
     traces.advance(0);
     syncStylesAndPipeFlow(true);
   }
@@ -566,6 +584,7 @@ export function createRuntimeDisplay(params: {
     rolls.clear();
     fills.clear();
     traces.clear();
+    emphasis.clear();
     transforms.clear();
     rotation.clear();
     movingFlowOverlays.clear();

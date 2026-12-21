@@ -4,6 +4,7 @@ import {
   viewerPreference,
   changeViewer,
   MOTION_PREVIEW_RATES,
+  type HostAlarms,
   type MotionViewer,
   type MotionPreference,
 } from "@ek-aiot/2d-editor-core";
@@ -124,6 +125,7 @@ const props = withDefaults(
     panels?: EditorShellPanels;
     mode?: EditorModeValue;
     motionPaused?: boolean;
+    hostAlarms?: HostAlarms;
     motionViewer?: MotionViewer;
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
@@ -150,6 +152,7 @@ const props = withDefaults(
     toolbarActions: () => [],
     panels: undefined,
     mode: EditorMode.EDIT,
+    hostAlarms: undefined,
     motionViewer: undefined,
     layout: null,
     hotkeys: true,
@@ -965,6 +968,7 @@ defineExpose({
               class="h-full w-full"
               :mode="props.mode"
               :motion-paused="props.motionPaused"
+              :host-alarms="props.hostAlarms"
               :motion-viewer="effectiveViewer"
               :edit-binding-overlays="editBindingOverlays"
               :selected-binding="selectedBinding"

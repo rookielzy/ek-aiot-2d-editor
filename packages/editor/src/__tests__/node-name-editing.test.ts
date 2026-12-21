@@ -289,3 +289,31 @@ it.each([true, false])(
     expect(saved.topologicalConnections).toEqual(buildTopologyDocument().topologicalConnections);
   },
 );
+
+it.each([true, false])("edits local emphasis (editable %s)", async (editable) => {
+  const { container, store } = mountEditor({
+    document: buildTopologyDocument(),
+    selectedNodeId: "source",
+    editable,
+  });
+  const click = async (el: HTMLElement) => {
+    el.click();
+    await nextTick();
+  };
+  const tab = (title: string) =>
+    [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
+      (t) => t.textContent?.trim() === title,
+    )!;
+  await click(tab("动效"));
+  const select = container.querySelector<HTMLSelectElement>("[name=emphasis]")!;
+  expect(select.disabled).toBe(!editable);
+  const change = () => {
+    select.value = "blink";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  change();
+  await nextTick();
+  expect(store.exportDocument().nodes[0]?.motion?.emphasis?.kind).toBe(
+    editable ? "blink" : undefined,
+  );
+});

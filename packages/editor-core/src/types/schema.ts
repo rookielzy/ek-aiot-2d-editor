@@ -106,6 +106,11 @@ export type RangeFill =
       amplitude: number;
       speed: number;
     };
+export type Emphasis = { color: string; frequency: number; count: number } & (
+  | { kind: "glow"; radius: number; intensity: number }
+  | { kind: "blink"; mode: "visibility" | "color" }
+  | { kind: "shake"; amplitude: number; direction: "horizontal" | "vertical" | "random" }
+);
 export type PathTrace = {
   color: string;
   width: number;
@@ -464,6 +469,7 @@ export interface DataBindingItem {
 export interface NodeInstance {
   motion?: {
     rangeFill?: RangeFill;
+    emphasis?: Emphasis;
     trace?: PathTrace;
     styles?: StyleRule[];
     rotation?: RotationRule;

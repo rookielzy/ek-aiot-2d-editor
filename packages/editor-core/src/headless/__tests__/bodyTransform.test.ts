@@ -5,9 +5,10 @@ import {
   createHeadlessEditor,
   createSetBodyTransformCommand,
   createSetTraceCommand,
+  createSetEmphasisCommand,
   createSetRotationRuleCommand,
 } from "../../headless";
-import { device } from "../../__tests__/pipePlaybackFixture";
+import { playbackDocument, device } from "../../__tests__/pipePlaybackFixture";
 import { parseEditorDocumentJson } from "../../utils/editorDocumentCodec";
 
 const fade = {
@@ -184,4 +185,37 @@ it("round trips a standalone contour and rejects out-of-range progress", () => {
   expect(editor.execute(createSetTraceCommand("device", { ...trace, progress: 101 })).status).toBe(
     "failed",
   );
+});
+
+it("round trips local emphasis and rejects unsafe or ambiguous parameters", () => {
+  const doc = playbackDocument(createHeadlessEditor().exportDocument());
+  const blink = { kind: "blink", frequency: 1, count: 3, color: "#ff9900", mode: "visibility" };
+  const parse = (emphasis: object) =>
+    parseEditorDocumentJson(
+      JSON.stringify({ ...doc, nodes: [{ ...doc.nodes[0], motion: { emphasis } }] }),
+    );
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const rule = {
+    kind: "glow",
+    color: "#ff9900",
+    frequency: 1,
+    count: 3,
+    radius: 10,
+    intensity: 0.5,
+  } as const;
+  expect(editor.execute(createSetEmphasisCommand("device", rule)).status).toBe("changed");
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion?.emphasis).toBeUndefined();
+  editor.redo();
+  expect(editor.exportDocument().nodes[0]?.motion?.emphasis).toEqual(rule);
+  const result = parse(blink);
+  expect(result.ok && result.value.nodes[0]?.motion?.emphasis).toEqual(blink);
+  for (const patch of [
+    { count: 0 },
+    { count: 1.5 },
+    { frequency: 3 },
+    { color: "invalid" },
+    { extra: true },
+  ])
+    expect(parse({ ...blink, ...patch }).ok).toBe(false);
 });

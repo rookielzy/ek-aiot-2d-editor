@@ -1,4 +1,5 @@
 import { isRangeFill } from "../runtime/rangeFill";
+import { isEmphasis } from "../runtime/emphasis";
 import { isFlowStyle, isPathTrace, supportsTrace } from "../runtime/pathEffects";
 import { parseSignedFlow } from "../runtime/signedFlow";
 import { hasStateOutput, styleProperties } from "../runtime/styleRules";
@@ -1627,7 +1628,7 @@ function parseRotationTarget(value: JsonValue, path: string): RotationRule["targ
   return { kind, partId: id("partId"), version: id("version") };
 }
 
-const motionKeys = ["rotation", "transform", "styles", "trace", "rangeFill"];
+const motionKeys = ["rotation", "transform", "styles", "trace", "emphasis", "rangeFill"];
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
   const motion = motionObject(value, path, motionKeys);
   const base = pathKey(path, "rotation");
@@ -1747,9 +1748,11 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
         const fields = motionObject(motion, field, motionKeys);
         const transform = getField(fields, "transform");
         const fill = getField(fields, "rangeFill");
+        const emphasis = getField(fields, "emphasis");
         const trace = getField(fields, "trace");
         result.motion =
           (fill === undefined &&
+            emphasis === undefined &&
             trace === undefined &&
             transform === undefined &&
             getField(fields, "styles") === undefined) ||
@@ -1760,6 +1763,11 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           if (!isRangeFill(result.type, fill))
             invalidValue(pathKey(field, "rangeFill"), "valid range and compatible shape");
           result.motion.rangeFill = { ...fill };
+        }
+        if (emphasis !== undefined) {
+          if (!supportsBodyTransform(result.type) || !isEmphasis(emphasis))
+            invalidValue(pathKey(field, "emphasis"), "valid local emphasis");
+          result.motion.emphasis = { ...emphasis };
         }
         if (trace !== undefined) {
           if (!supportsTrace(result.type) || !isPathTrace(trace))

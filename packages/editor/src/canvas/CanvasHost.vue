@@ -31,6 +31,7 @@ import { classifyStageVisualPatches, syncStage, type StageSyncAppliedState } fro
 const props = defineProps<{
   mode: EditorModeValue;
   motionPaused?: boolean;
+  hostAlarms?: import("@ek-aiot/2d-editor-core").HostAlarms;
   motionViewer?: import("@ek-aiot/2d-editor-core").MotionViewer;
   bindingValues: BindingValues;
   nodeBindingValues?: NodeBindingValues;
@@ -379,11 +380,15 @@ watch(
 );
 
 function syncMotionPaused(): void {
-  if (props.mode !== EditorMode.EDIT) stageHandle?.setMotionViewer(props.motionViewer ?? {});
+  if (props.mode !== EditorMode.EDIT)
+    stageHandle?.setMotionViewer(props.motionViewer ?? {}, props.hostAlarms ?? {});
   if (props.mode === EditorMode.DISPLAY) stageHandle?.setMotionPaused(props.motionPaused === true);
 }
 
-watch([() => props.mode, () => props.motionPaused, () => props.motionViewer], syncMotionPaused);
+watch(
+  [() => props.mode, () => props.motionPaused, () => props.motionViewer, () => props.hostAlarms],
+  syncMotionPaused,
+);
 
 watch(
   () => props.connectionPortEditTarget,

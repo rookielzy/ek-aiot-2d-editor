@@ -1,5 +1,6 @@
 import type {
   StyleRule,
+  Emphasis,
   PathTrace,
   RangeFill,
   CanvasPurpose,
@@ -81,6 +82,22 @@ export function createSetTraceCommand(nodeId: string, trace: PathTrace | null): 
       if (!node) return {};
       if (intent.trace === null) removeEffect(node, "trace");
       else node.motion = { ...node.motion, trace: { ...intent.trace } };
+      return {};
+    },
+  );
+}
+export function createSetEmphasisCommand(
+  nodeId: string,
+  emphasis: Emphasis | null,
+): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.motion.set-emphasis" },
+    { nodeId, emphasis },
+    (draft, intent) => {
+      const node = draft.nodes.find((item) => item.id === intent.nodeId);
+      if (!node) return {};
+      if (intent.emphasis === null) removeEffect(node, "emphasis");
+      else node.motion = { ...node.motion, emphasis: { ...intent.emphasis } };
       return {};
     },
   );

@@ -636,3 +636,35 @@ it.each([true, false])(
     expect(saved.topologicalConnections).toEqual(createTopologyDocument().topologicalConnections);
   },
 );
+
+it.each([true, false])("edits local emphasis (editable %s)", async (editable) => {
+  const controller = createEditorController({
+    initialDocument: createTopologyDocument(),
+    initialSession: { selectedNodeIds: ["source"], materials: createBuiltinMaterials() },
+  });
+  const { container } = await render(
+    <EditorControllerProvider controller={controller}>
+      <RotationEditorContext.Provider value={createRotationEditor(() => {})}>
+        <NodePropertiesPanel editable={editable} messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </RotationEditorContext.Provider>
+    </EditorControllerProvider>,
+  );
+  const click = async (el: HTMLElement) => {
+    await act(async () => el.click());
+  };
+  const tab = (title: string) =>
+    [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
+      (t) => t.textContent?.trim() === title,
+    )!;
+  await click(tab("动效"));
+  const select = container.querySelector<HTMLSelectElement>("[name=emphasis]")!;
+  expect(select.disabled).toBe(!editable);
+  const change = () => {
+    select.value = "blink";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  await act(async () => change());
+  expect(controller.exportDocument().nodes[0]?.motion?.emphasis?.kind).toBe(
+    editable ? "blink" : undefined,
+  );
+});

@@ -34,6 +34,7 @@ export type MotionChoice =
   | "meter"
   | "rangeFill"
   | "pressure"
+  | "emphasis"
   | "trace"
   | "flow";
 export type MotionRequest = { nodeId: string; propertyId?: string };
@@ -85,6 +86,7 @@ export function motionChoices(
             ? "pressure"
             : "rangeFill",
       );
+    effects.push("emphasis");
     if (supportsTrace(type)) effects.push("trace");
     if (styles) effects.push("styles");
     group(labels.individual, ...effects);
@@ -182,6 +184,7 @@ export function createMotionPicker(
       }
       if (choice === "meter" || choice === "rangeFill" || choice === "pressure")
         return '[name="fillKind"]';
+      if (choice === "emphasis") return '[name="emphasis"]';
       if (choice === "trace") return '[name="pathTrace"]';
       if (choice === "flow") return '[name="flowEnabled"]';
       if (choice === "styles" || choice === "blank") {

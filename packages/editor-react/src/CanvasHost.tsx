@@ -37,6 +37,7 @@ import { syncStageFromControllerSnapshot, type StageSyncAppliedState } from "./u
 
 export type CanvasHostProps = {
   motionPaused?: boolean;
+  hostAlarms?: import("@ek-aiot/2d-editor-core").HostAlarms;
   motionViewer?: import("@ek-aiot/2d-editor-core").MotionViewer;
   className?: string;
   style?: CSSProperties;
@@ -410,12 +411,13 @@ export function CanvasHost(props: CanvasHostProps) {
 
   useEffect(() => {
     if (snapshot.mode !== EditorMode.EDIT)
-      stageRef.current?.setMotionViewer(props.motionViewer ?? {});
+      stageRef.current?.setMotionViewer(props.motionViewer ?? {}, props.hostAlarms ?? {});
     if (snapshot.mode === EditorMode.DISPLAY) {
       stageRef.current?.setMotionPaused(props.motionPaused === true);
     }
   }, [
     snapshot.mode,
+    props.hostAlarms,
     props.motionViewer,
     props.motionPaused,
     controller,

@@ -4,6 +4,7 @@ import {
   viewerPreference,
   changeViewer,
   MOTION_PREVIEW_RATES,
+  type HostAlarms,
   type MotionViewer,
   type MotionPreference,
 } from "@ek-aiot/2d-editor-core";
@@ -156,6 +157,7 @@ export type ReactEditorShellProps = {
   initialMaterials?: MaterialItem[];
   mode?: EditorMode;
   motionPaused?: boolean;
+  hostAlarms?: HostAlarms;
   motionViewer?: MotionViewer;
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
@@ -192,6 +194,7 @@ type ReactEditorShellContentProps = Pick<
   | "theme"
   | "mode"
   | "motionPaused"
+  | "hostAlarms"
   | "motionViewer"
   | "locale"
   | "accentColor"
@@ -235,6 +238,7 @@ function ReactEditorShellContent({
   theme = "system",
   mode,
   motionPaused,
+  hostAlarms,
   motionViewer,
   locale,
   accentColor,
@@ -1098,6 +1102,7 @@ function ReactEditorShellContent({
                   resolveUnderlaySrc={resolveUnderlaySrc}
                   onStageHandleChange={setStageHandle}
                   motionPaused={motionPaused}
+                  hostAlarms={hostAlarms}
                   motionViewer={effectiveViewer}
                   editBindingOverlays={editBindingOverlays}
                   selectedBinding={selectedBinding}
@@ -1467,6 +1472,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         theme={props.theme}
         mode={props.mode}
         motionPaused={props.motionPaused}
+        hostAlarms={props.hostAlarms}
         motionViewer={props.motionViewer}
         locale={props.locale}
         accentColor={props.accentColor}

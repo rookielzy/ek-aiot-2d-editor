@@ -33,6 +33,7 @@ import {
   createSetStyleRulesCommand,
   type StyleRule,
   createSetBodyTransformCommand,
+  createSetEmphasisCommand,
   createSetTraceCommand,
   createSetRangeFillCommand,
   type BodyTransform,
@@ -159,6 +160,8 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetCanvasPurposeCommand(purpose)),
     setStyleRules: (id: string, rules: StyleRule[]) =>
       execute(context, () => createSetStyleRulesCommand(id, rules)),
+    setEmphasis: (id: string, rule: import("@ek-aiot/2d-editor-core").Emphasis | null) =>
+      execute(context, () => createSetEmphasisCommand(id, rule)),
     setTrace: (id: string, rule: import("@ek-aiot/2d-editor-core").PathTrace | null) =>
       execute(context, () => createSetTraceCommand(id, rule)),
     setRangeFill: (id: string, rule: import("@ek-aiot/2d-editor-core").RangeFill | null) =>

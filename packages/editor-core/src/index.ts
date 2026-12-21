@@ -103,6 +103,7 @@ export type {
   StyleRule,
   BodyTransform,
   FlowStyle,
+  Emphasis,
   PathTrace,
   MeterRule,
   RangeFill,
@@ -236,6 +237,7 @@ export type {
   SelectedBindingTarget,
   EditBindingOverlaysPayload,
   MotionPreview,
+  HostAlarms,
   MotionViewer,
   MotionPreference,
   ExportPngOptions,
@@ -461,3 +463,4 @@ export {
 
 export * from "./runtime/pathEffects";
 export * from "./runtime/rangeFill";
+export * from "./runtime/emphasis";

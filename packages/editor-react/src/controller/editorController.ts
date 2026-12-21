@@ -35,6 +35,7 @@ import {
   createSetStyleRulesCommand,
   type StyleRule,
   createSetBodyTransformCommand,
+  createSetEmphasisCommand,
   createSetTraceCommand,
   createSetRangeFillCommand,
   type BodyTransform,
@@ -229,6 +230,10 @@ export type EditorControllerActions = {
   setCanvasBackgroundColor: (color: string) => CommandResult;
   setCanvasPurpose: (purpose: CanvasPurpose) => CommandResult;
   setStyleRules: (id: string, rules: StyleRule[]) => CommandResult;
+  setEmphasis: (
+    id: string,
+    rule: import("@ek-aiot/2d-editor-core").Emphasis | null,
+  ) => CommandResult;
   setTrace: (id: string, rule: import("@ek-aiot/2d-editor-core").PathTrace | null) => CommandResult;
   setRangeFill: (
     id: string,
@@ -939,6 +944,7 @@ export function createEditorController(
       executeCreatedCommand(() => createSetCanvasPurposeCommand(purpose)),
     setStyleRules: (id, rules) =>
       executeCreatedCommand(() => createSetStyleRulesCommand(id, rules)),
+    setEmphasis: (id, rule) => executeCreatedCommand(() => createSetEmphasisCommand(id, rule)),
     setTrace: (id, rule) => executeCreatedCommand(() => createSetTraceCommand(id, rule)),
     setRangeFill: (id, rule) => executeCreatedCommand(() => createSetRangeFillCommand(id, rule)),
     setBodyTransform: (id, rule) =>

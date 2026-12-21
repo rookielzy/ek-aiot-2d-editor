@@ -2640,3 +2640,122 @@ it.each([
   expect(handle.stage.findOne<Konva.Text>(".range-feedback")?.text()).toBe(text);
   expect(handle.stage.findOne(".meter-needle")?.rotation()).toBeCloseTo(angle);
 });
+
+it("limits emphasis across the scene and keeps active host alarms independent of playback", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const node = {
+    ...device(),
+    motion: {
+      emphasis: {
+        kind: "shake",
+        color: "#ffaa00",
+        frequency: 1,
+        count: 1,
+        amplitude: 4,
+        direction: "horizontal",
+      } as const,
+    },
+  };
+  const marker = () => handle.stage.findOne<Konva.Text>(".emphasis")!;
+  const alarm = () => handle.stage.findOne<Konva.Text>(".host-alarm")!;
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  expect(marker().x()).toBe(0);
+  expect(pending.size).toBe(0);
+  handle.setMotionViewer({}, { device: { active: true, acknowledged: false } });
+  expect(alarm().text()).toContain("未确认");
+  handle.setMotionPaused(true);
+  handle.setMotionViewer({}, { device: { active: true, acknowledged: true } });
+  expect(alarm().text()).toContain("已确认");
+  handle.setMotionPaused(false);
+  expect(alarm().text()).toContain("已确认");
+  handle.setMotionViewer({ mode: "static" });
+  expect(alarm().text()).toContain("已确认");
+  handle.setMotionViewer({}, {});
+  expect(alarm()).toBeUndefined();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([node, { ...node, id: "second" }]);
+  expect(pending.size).toBe(0);
+  handle.setNodes([node]);
+  frame(0);
+  frame(100);
+  expect(marker().x()).toBeGreaterThan(0);
+  handle.setMotionViewer({ mode: "reduced" });
+  expect(marker().x()).toBe(0);
+  expect(pending.size).toBe(0);
+  handle.setMotionViewer({});
+  for (let i = 2; i <= 15; i++) frame(i * 100);
+  expect(marker()).toBeUndefined();
+  expect(pending.size).toBe(0);
+  handle.setMotionViewer({ paused: true });
+  expect(marker()).toBeUndefined();
+});
+
+it("caps blink speed and replaces active blink and glow on system motion changes", () => {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => media);
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const base = { frequency: 1, count: 1, color: "#ff9900" };
+  const marker = () => handle.stage.findOne<Konva.Text>(".emphasis")!;
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([
+    { ...device(), motion: { emphasis: { ...base, kind: "blink", mode: "visibility" } } },
+  ]);
+  handle.setMode(EditorMode.PREVIEW);
+  handle.setMotionViewer({ rate: 2 });
+  frame(0);
+  frame(300);
+  expect(marker().visible()).toBe(true);
+  frame(500);
+  expect(marker().visible()).toBe(false);
+  media.matches = true;
+  media.dispatchEvent(new Event("change"));
+  expect(marker().visible()).toBe(true);
+  expect(pending.size).toBe(0);
+  handle.setNodes([
+    { ...device(), motion: { emphasis: { ...base, kind: "glow", radius: 14, intensity: 0.8 } } },
+  ]);
+  media.matches = false;
+  media.dispatchEvent(new Event("change"));
+  frame(600);
+  frame(1100);
+  expect(marker().shadowBlur()).toBe(14);
+  expect(marker().shadowOpacity()).toBeCloseTo(0.8);
+  frame(1600);
+  expect(marker()).toBeUndefined();
+  expect(pending.size).toBe(0);
+  handle.destroy();
+});
+
+it("keeps a blink static when another object cycles opacity", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([
+    {
+      ...device(),
+      motion: {
+        emphasis: { kind: "blink", frequency: 1, count: 2, color: "#ffaa00", mode: "visibility" },
+      },
+    },
+    {
+      ...device(),
+      id: "other",
+      motion: {
+        transform: {
+          kind: "breathe",
+          enabled: true,
+          periodMs: 2000,
+          target: "body",
+          alternate: true,
+        },
+      },
+    },
+  ]);
+  handle.setMode(EditorMode.PREVIEW);
+  frame(0);
+  frame(500);
+  expect(handle.stage.findOne<Konva.Text>(".emphasis")?.visible()).toBe(true);
+});

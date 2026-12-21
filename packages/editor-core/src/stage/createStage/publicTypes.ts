@@ -182,13 +182,14 @@ export interface MotionPreference {
   mode?: "full" | "reduced" | "static";
   rate?: MotionPreview["rate"];
 }
+export type HostAlarms = Readonly<Record<string, { active: boolean; acknowledged: boolean }>>;
 export interface MotionViewer extends MotionPreference {
   previewSource?: "none" | "live";
   objects?: Readonly<Record<string, MotionPreference>>;
 }
 export interface StageHandle {
-  /** Replace temporary playback preferences for this preview or display. */
-  setMotionViewer: (viewer: MotionViewer) => void;
+  /** Omit alarms to retain the last host snapshot, pass {} to clear it. */
+  setMotionViewer: (viewer: MotionViewer, alarms?: HostAlarms) => void;
   stage: Konva.Stage;
   setMode: (mode: EditorModeValue) => void;
   /** Pause motion for this display session only. Telemetry continues to update. */

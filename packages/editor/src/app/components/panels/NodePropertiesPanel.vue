@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmphasisPanel from "./node/EmphasisPanel.vue";
 import PathEffectPanel from "./node/PathEffectPanel.vue";
 import RangeFillPanel from "./node/RangeFillPanel.vue";
 import { fillKinds, supportsBodyTransform, supportsTrace } from "@ek-aiot/2d-editor-core";
@@ -234,6 +235,11 @@ const selectedMaterialWarning = computed(() => {
                 editable,
               ])
             "
+            :node="selectedNode"
+            :editable="editable"
+          />
+          <EmphasisPanel
+            v-if="activeTab === 'motion' && supportsBodyTransform(selectedNode.type)"
             :node="selectedNode"
             :editable="editable"
           />

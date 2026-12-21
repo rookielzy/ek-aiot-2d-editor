@@ -1,5 +1,6 @@
 import { RangeFillPanel } from "./node/RangeFillPanel";
 import { fillKinds, supportsTrace } from "@ek-aiot/2d-editor-core";
+import { EmphasisPanel } from "./node/EmphasisPanel";
 import { PathEffectPanel } from "./node/PathEffectPanel";
 import { MotionPicker } from "./MotionPicker";
 import { supportsBodyTransform } from "@ek-aiot/2d-editor-core";
@@ -142,6 +143,7 @@ function NodeTabs({
               {...common}
             />
           )}
+          {supportsBodyTransform(node.type) && <EmphasisPanel {...common} />}
           {supportsTrace(node.type) && <PathEffectPanel {...common} trace />}
         </TabsContent>
       )}

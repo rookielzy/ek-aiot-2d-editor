@@ -18,6 +18,7 @@ export type {
 export {
   createSetStyleRulesCommand,
   createSetBodyTransformCommand,
+  createSetEmphasisCommand,
   createSetTraceCommand,
   createSetRangeFillCommand,
   createSetCanvasPurposeCommand,
