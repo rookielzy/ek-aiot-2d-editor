@@ -1539,6 +1539,7 @@ function parseStyle(value: JsonValue, path: string, type: string): StyleRule {
     "name",
     "enabled",
     "device",
+    "fallback",
     "propertyId",
     "priority",
     "equals",
@@ -1586,6 +1587,12 @@ function parseStyle(value: JsonValue, path: string, type: string): StyleRule {
     if (rule.min >= rule.max || !Number.isFinite(rule.max - rule.min))
       invalidValue(path, "increasing range");
   }
+  if (has("fallback"))
+    rule.fallback = parseInputFallback(
+      field("fallback"),
+      pathKey(path, "fallback"),
+      rule.equals ?? 0,
+    );
   for (const key of ["fill", "stroke", "gradientTo", "alternateWith"] as const) {
     if (!has(key)) continue;
     const color = requireString(field(key), pathKey(path, key));
@@ -1682,6 +1689,25 @@ const motionKeys = [
   "mechanical",
   "rangeFill",
 ];
+function parseInputFallback(raw: JsonValue, base: string, sample?: DataParameterValue) {
+  const entries = motionObject(raw, base, [...fallbackReasons]);
+  const policies: NonNullable<RotationFallback["feedback"]> = {};
+  for (const reason of fallbackReasons) {
+    const action = getField(entries, reason);
+    if (action === undefined) continue;
+    if (action === "stop" || action === "restore" || action === "hold" || action === "alert")
+      policies[reason] = action;
+    else {
+      const key = pathKey(base, reason);
+      const obj = motionObject(action, key, ["substitute"]);
+      const substitute = requireControlValue(requireField(obj, "substitute", key), key);
+      if (sample !== undefined && typeof sample !== typeof substitute)
+        invalidValue(key, "matching input type");
+      policies[reason] = { substitute };
+    }
+  }
+  return policies;
+}
 function parseFallback(value: JsonValue, path: string, feedback?: RotationFeedback) {
   const fields = motionObject(value, path, ["feedback", "parameter"]);
   const result: RotationFallback = {};
@@ -1689,27 +1715,7 @@ function parseFallback(value: JsonValue, path: string, feedback?: RotationFeedba
     const raw = getField(fields, slot);
     if (raw === undefined) continue;
     const base = pathKey(path, slot);
-    const entries = motionObject(raw, base, [...fallbackReasons]);
-    const policies: NonNullable<RotationFallback[typeof slot]> = {};
-    for (const reason of fallbackReasons) {
-      const action = getField(entries, reason);
-      if (action === undefined) continue;
-      if (action === "stop" || action === "restore" || action === "hold" || action === "alert")
-        policies[reason] = action;
-      else {
-        const key = pathKey(base, reason);
-        const obj = motionObject(action, key, ["substitute"]);
-        const substitute = requireControlValue(requireField(obj, "substitute", key), key);
-        if (
-          slot === "parameter"
-            ? typeof substitute !== "number"
-            : feedback?.running !== undefined && typeof substitute !== typeof feedback.running
-        )
-          invalidValue(key, "matching input type");
-        policies[reason] = { substitute };
-      }
-    }
-    result[slot] = policies;
+    result[slot] = parseInputFallback(raw, base, slot === "parameter" ? 0 : feedback?.running);
   }
   return result;
 }
@@ -1871,11 +1877,21 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           const obj = requireObject(fill, pathKey(field, "rangeFill"));
           const rest = { ...obj };
           delete rest.device;
+          delete rest.fallback;
           if (!isRangeFill(result.type, rest))
             invalidValue(pathKey(field, "rangeFill"), "valid range and compatible shape");
           result.motion.rangeFill = {
             ...rest,
             ...parseMotionDevice(obj, pathKey(field, "rangeFill")),
+            ...(obj.fallback === undefined
+              ? {}
+              : {
+                  fallback: parseInputFallback(
+                    obj.fallback,
+                    pathKey(field, "rangeFill.fallback"),
+                    0,
+                  ),
+                }),
           };
         }
         if (emphasis !== undefined) {

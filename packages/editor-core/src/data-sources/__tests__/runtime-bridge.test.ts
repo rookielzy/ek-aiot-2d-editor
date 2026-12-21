@@ -1,3 +1,4 @@
+import { rotationParameterIssueKey } from "../../types/schema";
 import { describe, expect, it } from "vitest";
 import {
   createCoreDataService,
@@ -334,7 +335,8 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
       north: { run: true },
       south: { run: true, temp: 44 },
     });
-    expect(result.feedbackIssues).toEqual({ north: "ambiguous" });
+    expect(result.feedbackIssues.north).toBeUndefined();
+    expect(result.feedbackIssues[rotationParameterIssueKey("north")]).toBe("ambiguous");
   });
 
   it("distinguishes a failed first read from waiting and isolates same-name feedback without text", () => {

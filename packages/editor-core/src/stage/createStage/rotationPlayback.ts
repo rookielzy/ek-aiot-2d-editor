@@ -88,20 +88,20 @@ function readParameter(inputs: LiveInputs, id: string, rule?: RotationRule) {
   const key = numericKey(rule);
   if (!rule?.feedback) return read(inputs, id, key);
   const issue = inputs.issues[rotationParameterIssueKey(id)];
+  if (issue) return { value: undefined, issue };
   const result = read({ ...inputs, issues: {} }, id, key);
+  if (
+    result.value !== undefined ||
+    rule.feedback.device ||
+    rule.parameter?.source === "constant" ||
+    rule.parameter?.device ||
+    !key
+  )
+    return result;
+  const feedback = read(inputs, id, rotationFeedbackProperty(rule));
   return {
-    value: result.value,
-    issue:
-      issue ??
-      (result.value === undefined
-        ? (inputs.issues[id] ??
-          (!rule.feedback.device &&
-          rule.parameter?.source !== "constant" &&
-          !rule.parameter?.device &&
-          read(inputs, id, rotationFeedbackProperty(rule)).value !== undefined
-            ? "missingField"
-            : undefined))
-        : undefined),
+    value: undefined,
+    issue: feedback.issue ?? (feedback.value !== undefined ? ("missingField" as const) : undefined),
   };
 }
 function read(inputs: LiveInputs, id: string, key?: string) {
@@ -263,7 +263,7 @@ export function createRotationPlayback(
           if (!reason && !error && raw !== undefined) (target.last ??= {})[slot] = raw;
           return effective;
         }
-        if (reason === "wrongType" && slot === "feedback") notes.push(labels.typeMismatch);
+
         const prefix = (slot === "feedback" ? labels.feedbackInput : labels.parameterInput) + " · ";
         const last = target.last?.[slot];
         if (typeof action === "object") {
@@ -276,7 +276,9 @@ export function createRotationPlayback(
         notes.push(
           prefix +
             (action === "hold"
-              ? labels.holdLast + (last === undefined ? "" : " " + JSON.stringify(last))
+              ? last === undefined
+                ? labels.unknownSignal
+                : labels.holdLast + " " + JSON.stringify(last)
               : action === "alert"
                 ? "⚠ " + labels.abnormal
                 : action === "restore"
@@ -295,7 +297,11 @@ export function createRotationPlayback(
             : evaluateRotationFeedback(rule.feedback, value);
         const text =
           state === "unmatched"
-            ? labels.unmatched + " " + JSON.stringify(value).slice(0, 48)
+            ? (resolveRotationInput(rule, "feedback", value).reason === "wrongType"
+                ? labels.typeMismatch
+                : labels.unmatched) +
+              " " +
+              JSON.stringify(value).slice(0, 48)
             : labels[state];
         parts.push(text);
       }
@@ -445,7 +451,12 @@ export function createRotationPlayback(
       if (value !== undefined) target.received = true;
       const previous = bodies.get(node);
       apply(node, node, target.render, previous);
-      if (target.numericId || node.motion?.rotation?.timing || !!previous !== bodies.has(node))
+      if (
+        target.numericId ||
+        node.motion?.rotation?.timing ||
+        node.motion?.rotation?.fallback ||
+        !!previous !== bodies.has(node)
+      )
         changed = true;
     }
     if (changed) {

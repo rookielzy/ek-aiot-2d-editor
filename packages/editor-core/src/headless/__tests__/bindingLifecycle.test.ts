@@ -279,8 +279,10 @@ it("loads independent style and level inputs without a device or text", () => {
   delete node.motion!.rotation;
   const device = { connectionId: "station", deviceId: "gauge" };
   node.motion!.styles![0]!.device = device;
+  node.motion!.styles![0]!.fallback = { expired: "alert" };
   node.motion!.rangeFill = {
     device,
+    fallback: { empty: { substitute: 12 } },
     enabled: true,
     kind: "level",
     min: 0,
@@ -291,6 +293,10 @@ it("loads independent style and level inputs without a device or text", () => {
     propertyId: "pressure",
   };
   const saved = createHeadlessEditor({ initialDocument: doc }).exportDocument();
+  expect(saved.nodes[0]?.motion).toMatchObject({
+    rangeFill: { fallback: { empty: { substitute: 12 } } },
+    styles: [{ fallback: { expired: "alert" } }],
+  });
   expect(collectRequiredBindingSources(saved)).toEqual(
     expect.arrayContaining([
       { ...device, propertyId: "pressure" },

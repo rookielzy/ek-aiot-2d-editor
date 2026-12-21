@@ -1,3 +1,4 @@
+import { PolicyFields } from "./panels/node/PolicyFields";
 import { SourcePicker, DataFieldPicker } from "./panels/node/DataFieldPicker";
 import { useDeviceEndpoint } from "../hooks/useDataSourcesService";
 import { useDataSourcesContext } from "../dataSources/DataSourcesContext";
@@ -250,41 +251,11 @@ export function RotationDrawer({
           <div className="ek-rotation-fields">
             {renderFields(fields.controls)}
             {numeric && !fields.limitSamples && source("parameter")}
-            {fields.policy.rows.length > 0 && (
-              <details className="ek-motion-advanced">
-                <summary>{msg.rotationFeedback.fallback}</summary>
-                {fields.policy.rows.map((row) => (
-                  <div key={row.name} className="grid min-w-0 gap-1">
-                    <label>
-                      {row.label}
-                      <select
-                        name={row.name}
-                        className="ek-editor-react__input"
-                        value={row.choice}
-                        onChange={(event) => editor.changePolicy(row, event.target.value)}
-                      >
-                        {row.choices.map(([key, label]) => (
-                          <option key={key} value={key}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {row.choice === "substitute" && (
-                      <input
-                        aria-label={row.label + " · " + msg.rotationFeedback.substitute}
-                        name={row.name + "-value"}
-                        className="ek-editor-react__input"
-                        value={row.text}
-                        onChange={(event) =>
-                          editor.changePolicy(row, row.choice, event.target.value)
-                        }
-                      />
-                    )}
-                  </div>
-                ))}
-              </details>
-            )}
+            <PolicyFields
+              rows={fields.policy.rows}
+              labels={msg.rotationFeedback}
+              change={editor.changePolicy}
+            />
             {fields.advanced.length > 0 && (
               <details className="ek-motion-advanced">
                 <summary>

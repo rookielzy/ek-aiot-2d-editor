@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PolicyFields from "./panels/node/PolicyFields.vue";
 import MotionFieldPicker from "./panels/node/MotionFieldPicker.vue";
 import { useDeviceEndpoint } from "../composables/useDeviceEndpoint";
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
@@ -251,34 +252,11 @@ function resume() {
               fill="none"
             /></svg
         ></component>
-        <details v-if="fields.policy.rows.length" class="ek-motion-advanced">
-          <summary>{{ msg.rotationFeedback.fallback }}</summary>
-          <div v-for="row in fields.policy.rows" :key="row.name" class="grid min-w-0 gap-1">
-            <label
-              >{{ row.label
-              }}<select
-                :name="row.name"
-                :class="ui.input"
-                :value="row.choice"
-                @change="editor.changePolicy(row, ($event.target as HTMLSelectElement).value)"
-              >
-                <option v-for="[key, label] in row.choices" :key="key" :value="key">
-                  {{ label }}
-                </option>
-              </select></label
-            >
-            <input
-              v-if="row.choice === 'substitute'"
-              :aria-label="row.label + ' · ' + msg.rotationFeedback.substitute"
-              :name="row.name + '-value'"
-              :class="ui.input"
-              :value="row.text"
-              @input="
-                editor.changePolicy(row, row.choice, ($event.target as HTMLInputElement).value)
-              "
-            />
-          </div>
-        </details>
+        <PolicyFields
+          :rows="fields.policy.rows"
+          :labels="msg.rotationFeedback"
+          :change="editor.changePolicy"
+        />
         <MotionFieldPicker
           v-if="numeric && !fields.limitSamples"
           :title="msg.rotationFeedback.independentParameter"

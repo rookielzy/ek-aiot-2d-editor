@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PolicyFields from "./PolicyFields.vue";
+import { updatePolicy, numericPolicy } from "@ek-aiot/2d-editor-core";
 import MotionFieldPicker from "./MotionFieldPicker.vue";
 import { computed, inject, reactive, onBeforeUnmount, watch } from "vue";
 import {
@@ -59,6 +61,15 @@ function save(remove = false) {
     <label v-if="draft.kind === 'level' || draft.kind === 'volume'" :class="ui.rowCard"
       >{{ labels.flowReverse }}<input v-model="draft.reverse" type="checkbox"
     /></label>
+    <PolicyFields
+      prefix="fill"
+      :rows="numericPolicy(draft.policies, labels).rows"
+      :labels="labels"
+      :change="
+        (entry, choice, text) =>
+          (draft.policies = updatePolicy(draft.policies, entry, choice, text))
+      "
+    />
     <MotionFieldPicker
       :title="labels.independentParameter"
       motion-slot="parameter"

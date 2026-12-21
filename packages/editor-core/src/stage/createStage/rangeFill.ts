@@ -1,3 +1,4 @@
+import { createInputFallback } from "../../runtime/inputFallback";
 import { motionFieldKey } from "../../types/schema";
 import { alignLocalOverlay } from "./localOverlay";
 import { createMeters, meterText } from "./meter";
@@ -52,6 +53,7 @@ function liquid(group: Konva.Group, w: number, h: number, ratio: number, reverse
 export function createFillPlayback(rate: (id: string) => number, still: (id: string) => boolean) {
   const meters = createMeters();
   const layers = new Set<Konva.Group>();
+  const resolve = createInputFallback();
   const phases = new Map<string, number>();
   const follow = new Map<Konva.Group, Konva.Rect>();
   const waves = new Map<string, (seconds: number) => void>();
@@ -68,6 +70,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
     messages: StageUiMessages,
     preview: MotionPreview | null,
     live?: NodeBindingValues,
+    issues: import("../../types/runtime").FeedbackIssues = {},
   ) {
     reset();
     for (const id of phases.keys()) if (!nodes.has(id)) phases.delete(id);
@@ -79,14 +82,14 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       if (!rule?.enabled || !render || render.materialWarningFrame || !node.visual.visible)
         continue;
       const values = live && Object.prototype.hasOwnProperty.call(live, id) ? live[id] : undefined;
-      const reading = evaluateRangeFill(
-        rule,
-        preview
-          ? preview.sample
-          : values && Object.prototype.hasOwnProperty.call(values, motionFieldKey(rule))
-            ? values[motionFieldKey(rule)]
-            : undefined,
-      );
+      const raw = preview
+        ? preview.sample
+        : values && Object.prototype.hasOwnProperty.call(values, motionFieldKey(rule))
+          ? values[motionFieldKey(rule)]
+          : undefined;
+      const fallback =
+        rule.fallback && !preview ? resolve(id, rule, raw, issues, labels) : undefined;
+      const reading = evaluateRangeFill(rule, fallback ? fallback.value : raw);
       const { width, height } = node.visual;
       const circle = node.type === "circle";
       const w = circle ? Math.min(width, height) : width;
@@ -96,7 +99,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       render.primaryShape.getParent()!.add(layer);
       layer.zIndex(render.primaryShape.zIndex() + 1);
       const text = [
-        preview ? labels.simulated : "",
+        preview ? labels.simulated : fallback?.note,
         ...(rule.kind === "meter"
           ? [meterText(node.type, rule, reading, labels)]
           : [
@@ -111,7 +114,16 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       const maxWidth = Math.max(96, width);
       if (marker.width() > maxWidth) marker.width(maxWidth);
       if (rule.kind === "meter") {
-        meters.draw(id, rule, reading, layer, w, h, rate(id), still(id));
+        meters.draw(
+          id,
+          rule,
+          reading,
+          layer,
+          w,
+          h,
+          fallback?.held ? 0 : rate(id),
+          still(id) || !!fallback?.held,
+        );
         continue;
       }
       if (!reading) continue;
@@ -177,7 +189,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       }
       const paint = liquid(group, w, h, ratio, rule.reverse);
       const amplitude = Math.min(rule.amplitude / 100, ratio, 1 - ratio);
-      const speed = rate(id) * rule.speed;
+      const speed = fallback?.held ? 0 : rate(id) * rule.speed;
       paint(phases.get(id) ?? 0, rule.speed && !still(id) ? amplitude : 0);
       if (speed && amplitude)
         waves.set(id, (seconds) => {

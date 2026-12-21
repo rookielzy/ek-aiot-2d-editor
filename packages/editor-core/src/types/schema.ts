@@ -73,7 +73,9 @@ export interface PipeGeometryData extends PathStyle {
   arrowEnd: boolean;
 }
 
+export type InputFallback = Partial<Record<FallbackReason, FallbackAction>>;
 export type MeterRule = {
+  fallback?: InputFallback;
   device?: MotionDevice;
   kind: "meter";
   enabled: boolean;
@@ -120,6 +122,7 @@ export type RangeFill =
   | MeterRule
   | {
       device?: MotionDevice;
+      fallback?: InputFallback;
       reverse?: boolean;
       kind: "level" | "volume" | "horizontal" | "vertical" | "ring" | "segmented" | "pressure";
       enabled: boolean;
@@ -253,6 +256,9 @@ export type RotationParameter =
         }
     ));
 
+export function motionIssueKey(id: string, input: { device?: MotionDevice; propertyId: string }) {
+  return "\0motion.issue" + JSON.stringify([id, motionFieldKey(input)]);
+}
 export function rotationParameterIssueKey(id: string) {
   return "\0rotation.parameter:" + id;
 }
@@ -420,6 +426,7 @@ export function supportsBodyTransform(type: string) {
 }
 
 export type StyleRule = {
+  fallback?: InputFallback;
   device?: MotionDevice;
   lamp?: string;
   signalText?: string;
@@ -476,9 +483,7 @@ export type FallbackAction =
   | "hold"
   | "alert"
   | { substitute: DataParameterValue };
-export type RotationFallback = Partial<
-  Record<"feedback" | "parameter", Partial<Record<FallbackReason, FallbackAction>>>
->;
+export type RotationFallback = Partial<Record<"feedback" | "parameter", InputFallback>>;
 export type RotationRule = {
   fallback?: RotationFallback;
   parameterPending?: true;

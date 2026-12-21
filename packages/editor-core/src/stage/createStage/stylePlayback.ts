@@ -1,3 +1,5 @@
+import { createInputFallback } from "../../runtime/inputFallback";
+import { motionFieldKey } from "../../types/schema";
 import { mountDeviceStates, type StateAssets } from "./deviceStates";
 import type { FeedbackIssues } from "../../types/runtime";
 import type { NodeInstance, StyleRule } from "../../types/schema";
@@ -15,6 +17,7 @@ function makeTrack(
   values: Readonly<BindingValues>,
   messages: StageUiMessages,
   simulated: boolean,
+  notes: string[],
 ) {
   const shape = render.primaryShape;
   const base = {
@@ -31,6 +34,7 @@ function makeTrack(
     shape.setAttrs({ ...base, ...result.style });
     const text = [
       ...(simulated ? [labels.simulated] : []),
+      ...notes,
       ...result.names,
       ...result.missing.map((id) => "! " + rules.find((rule) => rule.id === id)!.propertyId),
     ].join(" · ");
@@ -48,6 +52,7 @@ function makeTrack(
 }
 
 export function createStylePlayback(rate: (id: string) => number, assets: StateAssets) {
+  const resolve = createInputFallback();
   const tracks: Array<ReturnType<typeof makeTrack>> = [];
   const animated = new Map<string, ReturnType<typeof makeTrack>>();
   const elapsed = new Map<string, number>();
@@ -77,23 +82,58 @@ export function createStylePlayback(rate: (id: string) => number, assets: StateA
       )
         continue;
       if (preview && (!("styles" in preview) || preview.nodeId !== id)) continue;
-      const rules = preview && "styles" in preview ? preview.styles : node.motion?.styles;
+      let rules = preview && "styles" in preview ? preview.styles : node.motion?.styles;
       if (!rules?.some((rule) => rule.enabled)) continue;
-      const values =
+      let values =
         preview && "styles" in preview
           ? preview.styleValues
           : live && Object.prototype.hasOwnProperty.call(live, id)
             ? live[id]
             : undefined;
+      const notes: string[] = [];
+      if (!preview && rules.some((r) => r.enabled && r.fallback)) {
+        const projected = { ...values };
+        const labels = messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
+        rules = rules.map((rule) => {
+          if (!rule.enabled || !rule.fallback) return rule;
+          const key = motionFieldKey(rule);
+          const raw = Object.prototype.hasOwnProperty.call(projected, key)
+            ? projected[key]
+            : undefined;
+          const result = resolve(id, rule, raw, issues, labels, rule.equals ?? 0);
+          if (!result.note) return rule;
+          notes.push(rule.name + " · " + result.note);
+          if (result.value === undefined) return { ...rule, enabled: false };
+          const propertyId = "\0motion.policy." + rule.id;
+          projected[propertyId] = result.value;
+          return {
+            ...rule,
+            propertyId,
+            device: undefined,
+            ...(result.held ? { alternateWith: undefined } : {}),
+          };
+        });
+        values = projected;
+      }
       if (supportsDeviceStates(node.type)) {
         const issue =
           !preview && Object.prototype.hasOwnProperty.call(issues, id) ? issues[id] : undefined;
         tracks.push(
-          mountDeviceStates(render, node, rules, values ?? {}, messages, !!preview, issue, assets),
+          mountDeviceStates(
+            render,
+            node,
+            rules,
+            values ?? {},
+            messages,
+            !!preview,
+            issue,
+            assets,
+            notes,
+          ),
         );
         continue;
       }
-      const track = makeTrack(render, rules, values ?? {}, messages, !!preview);
+      const track = makeTrack(render, rules, values ?? {}, messages, !!preview, notes);
       tracks.push(track);
       if (track.paint(animate ? (elapsed.get(id) ?? 0) : 0) && animate && rate(id))
         animated.set(id, track);

@@ -220,6 +220,7 @@ it("displays live feedback independently of text, pauses and gaps in playback", 
       pivotX: 50,
       pivotY: 50,
       feedback: { propertyId: "run", running: 42, offline: 17 },
+      fallback: { feedback: { wrongType: "hold" } },
     },
   };
   handle.setNodes([node]);
@@ -238,7 +239,13 @@ it("displays live feedback independently of text, pauses and gaps in playback", 
   frame(2000);
   expect(angle()).toBe(180);
   send("42");
-  expect(marker()).toContain('未匹配 "42"');
+  expect(marker()).toContain('类型不符 "42"');
+  expect(marker()).toContain("末态");
+  expect(angle()).toBe(180);
+  expect(pending.size).toBe(0);
+  send(42);
+  expect(pending.size).toBe(1);
+  send("42");
   expect(pending.size).toBe(0);
   send(null);
   expect(marker()).toContain("空值");
@@ -1502,7 +1509,7 @@ it.each(["cycle", "decelerate"] as const)(
     handle.setBindingValues({}, { device: { run: false, hot: true } });
     frame(500);
     handle.setBindingValues({}, { device: { run: false, hot: true } }, undefined, undefined, {
-      device: "interrupted",
+      device: stop === "decelerate" ? "bad" : "interrupted",
     });
     expect(angle()).toBe(0);
     expect(onRotationEnd.mock.calls).toEqual([["device", "interrupted"]]);
@@ -3063,6 +3070,10 @@ it("drives an unbound shape from two stations with identical keys and retains va
       pivotX: 50,
       pivotY: 50,
       feedback: { device: run, propertyId: "v", running: true },
+      fallback: {
+        feedback: { expired: { substitute: true } },
+        parameter: { expired: { substitute: 75 } },
+      },
       parameter: { device: speed, source: "direct", target: "angle", propertyId: "v", followMs: 0 },
     },
   };
@@ -3081,6 +3092,9 @@ it("drives an unbound shape from two stations with identical keys and retains va
         ],
       }),
     );
+  handle.setBindingValues({}, {}, undefined, undefined, { device: "expired" });
+  expect(group.findOne<Konva.Rect>("Rect")!.rotation()).toBe(0);
+  expect(group.findOne<Konva.Text>(".rotation-feedback")?.text()).toContain("等待首包");
   send(35);
   expect(group.findOne<Konva.Rect>("Rect")!.rotation()).toBe(35);
   send();
@@ -3144,5 +3158,47 @@ it("keeps fallback local to the failed input and never simulates a disconnect", 
   expect(label()).toContain("实测");
   send(30, 0);
   expect(label()).toContain("离线");
+  expect(pending.size).toBe(0);
+});
+
+it("isolates fallback for styles and level even on the same field", () => {
+  const { handle } = setup();
+  const { pending } = manualFrames();
+  handle.setNodes([
+    {
+      ...device(),
+      motion: {
+        rangeFill: {
+          kind: "volume",
+          enabled: true,
+          propertyId: "v",
+          unit: "%",
+          min: 0,
+          max: 100,
+          amplitude: 3,
+          speed: 1,
+          fallback: { empty: "hold" },
+        },
+        styles: [
+          {
+            id: "hot",
+            name: "Hot",
+            enabled: true,
+            priority: 1,
+            propertyId: "v",
+            min: 75,
+            max: 100,
+            fill: "#ff0000",
+            fallback: { empty: { substitute: 80 } },
+          },
+        ],
+      },
+    },
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { v: 35 } });
+  handle.setBindingValues({}, { device: { v: null } });
+  expect(handle.stage.findOne<Konva.Text>(".range-feedback")!.text()).toMatch(/末态.*35/);
+  expect(handle.stage.findOne<Konva.Text>(".style-feedback")!.text()).toMatch(/替代值.*80.*Hot/);
   expect(pending.size).toBe(0);
 });

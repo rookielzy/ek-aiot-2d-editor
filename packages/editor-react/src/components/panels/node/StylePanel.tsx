@@ -1,3 +1,5 @@
+import { PolicyFields } from "./PolicyFields";
+import { updatePolicy, stylePolicy } from "@ek-aiot/2d-editor-core";
 import { SourcePicker, DataFieldPicker } from "./DataFieldPicker";
 import { useContext, useState, useSyncExternalStore, useLayoutEffect, useRef } from "react";
 import {
@@ -135,6 +137,20 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
               <summary className="cursor-pointer text-xs">
                 {l.condition} · {row.propertyId}
               </summary>
+              <PolicyFields
+                prefix={"style-" + i}
+                rows={stylePolicy(row, l).rows}
+                labels={l}
+                change={(entry, choice, text) =>
+                  update(
+                    rows.map((item, index) =>
+                      index === i
+                        ? { ...item, policies: updatePolicy(item.policies, entry, choice, text) }
+                        : item,
+                    ),
+                  )
+                }
+              />
               <SourcePicker selected={!!row.device} title={l.independentCondition}>
                 <DataFieldPicker
                   editable={editable}

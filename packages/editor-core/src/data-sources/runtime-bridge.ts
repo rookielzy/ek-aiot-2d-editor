@@ -21,6 +21,7 @@ import {
   motionInputs,
   motionFieldKey,
   rotationReadingKey,
+  motionIssueKey,
   rotationParameterIssueKey,
 } from "../types/schema";
 import type { DataBindingItem, NodeInstance, PipeDataFieldBinding } from "../types/schema";
@@ -550,7 +551,17 @@ function projectSnapshot(
             );
         }
         // A missing external parameter must not invalidate a separate run signal.
-        if (input.slot === "style" || input.slot === "rangeFill" || presentValue) continue;
+        if (presentValue) continue;
+        const visual = input.slot === "style" || input.slot === "rangeFill";
+        if (
+          visual &&
+          !(
+            input.slot === "style"
+              ? node.motion?.styles?.find((r) => r.id === input.id)
+              : node.motion?.rangeFill
+          )?.fallback
+        )
+          continue;
 
         const diagnostic = selected.get(fieldId({ ...source, propertyId: property }));
         if (!diagnostic) continue;
@@ -565,9 +576,11 @@ function projectSnapshot(
         if (status !== "ok" && status !== "empty")
           defineSafeProperty(
             feedbackIssues,
-            input.slot === "parameter" && rotation?.feedback
-              ? rotationParameterIssueKey(node.id)
-              : node.id,
+            visual
+              ? motionIssueKey(node.id, { device: input.device, propertyId: property })
+              : input.slot === "parameter" && rotation?.feedback
+                ? rotationParameterIssueKey(node.id)
+                : node.id,
             status,
           );
       }

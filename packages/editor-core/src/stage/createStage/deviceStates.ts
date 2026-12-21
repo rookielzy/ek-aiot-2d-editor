@@ -29,6 +29,7 @@ export function mountDeviceStates(
   simulated: boolean,
   issue: FeedbackIssues[string] | undefined,
   assets: StateAssets,
+  notes: string[] = [],
 ) {
   const labels = messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
   const lost = issue === "interrupted" || issue === "authPaused" || issue === "missingDevice";
@@ -45,6 +46,7 @@ export function mountDeviceStates(
   const source = result.stateImage ?? (hidePanel ? "chiller" : undefined);
   const parts = [
     ...(simulated ? [labels.simulated] : []),
+    ...notes,
     ...result.signals.map((s) => [s.icon, s.text].filter(Boolean).join(" ")),
   ];
   const missing = new Set(

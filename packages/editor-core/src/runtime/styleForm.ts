@@ -1,3 +1,4 @@
+import { policyDraft, policyFields } from "./policyForm";
 import { motionFieldKey, supportsDeviceStates } from "../types/schema";
 import { createUuid } from "@ek-aiot/uuid";
 import type { StyleRule } from "../types/schema";
@@ -22,6 +23,7 @@ function styleFields(rule?: StyleRule) {
     name: rule?.name ?? "",
     priority: String(rule?.priority ?? 50),
     device: rule?.device,
+    policies: policyDraft({ feedback: rule?.fallback }),
     propertyId: rule?.propertyId ?? "run",
     styleEnabled: rule?.enabled === false ? "no" : "yes",
     condition: range ? "range" : "equals",
@@ -95,6 +97,17 @@ function scalar(text: string) {
   return raw || null;
 }
 
+export function stylePolicy(row: StyleFields, labels?: Labels) {
+  return policyFields(
+    {
+      condition: true,
+      policies: row.policies,
+      parameterSource: "constant",
+      feedback: { running: row.condition === "range" ? 0 : (scalar(row.equals) ?? undefined) },
+    },
+    labels,
+  );
+}
 function decode(row: StyleFields, device: boolean): StyleRule | null {
   const name = row.name.trim(),
     propertyId = row.propertyId.trim(),
@@ -130,6 +143,9 @@ function decode(row: StyleFields, device: boolean): StyleRule | null {
     if (value === null) return null;
     rule.equals = value;
   }
+  const policy = stylePolicy(row);
+  if (policy.invalid) return null;
+  if (policy.fallback?.feedback) rule.fallback = policy.fallback.feedback;
   if (device) {
     if (row.signalSlot) rule.signalSlot = row.signalSlot;
     if (row.lamp) rule.lamp = row.lamp;

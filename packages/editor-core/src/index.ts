@@ -26,6 +26,8 @@ export { editStyle, styleRows, styleForm, moveStyle, type StyleFields } from "./
 export { deviceStates, chillerStates, evaluateStyleRules } from "./runtime/styleRules";
 export { evaluateBodyTransform, transformEffects } from "./runtime/bodyTransform";
 export { createStage } from "./createStage";
+export { stylePolicy } from "./runtime/styleForm";
+export { type PolicyRow, updatePolicy, numericPolicy } from "./runtime/policyForm";
 export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage/publicTypes";
 export {
   DEFAULT_ROTATION,
@@ -117,6 +119,7 @@ export type {
   RotationTiming,
   RotationParameter,
   RotationFeedback,
+  InputFallback,
   RotationFallback,
   FallbackReason,
   FallbackAction,

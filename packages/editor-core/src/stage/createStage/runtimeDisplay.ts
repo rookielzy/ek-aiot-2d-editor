@@ -351,6 +351,7 @@ export function createRuntimeDisplay(params: {
         params.getUiMessages(),
         preview,
         live() ? nodeBindingValues : undefined,
+        feedbackIssues,
       );
     else fills.clear();
     if (!refreshIllustrations) {

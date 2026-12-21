@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PolicyFields from "./PolicyFields.vue";
+import { updatePolicy, stylePolicy } from "@ek-aiot/2d-editor-core";
 import MotionFieldPicker from "./MotionFieldPicker.vue";
 import { shallowRef, computed, inject, onBeforeUnmount } from "vue";
 import {
@@ -127,6 +129,21 @@ function save() {
       </div>
       <details open>
         <summary class="cursor-pointer text-xs">{{ l.condition }} · {{ row.propertyId }}</summary>
+        <PolicyFields
+          :prefix="'style-' + i"
+          :rows="stylePolicy(row, l).rows"
+          :labels="l"
+          :change="
+            (entry, choice, text) =>
+              update(
+                rows.map((item, index) =>
+                  index === i
+                    ? { ...item, policies: updatePolicy(item.policies, entry, choice, text) }
+                    : item,
+                ),
+              )
+          "
+        />
         <MotionFieldPicker
           :title="l.independentCondition"
           motion-slot="style"

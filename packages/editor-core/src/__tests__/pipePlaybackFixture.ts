@@ -970,6 +970,7 @@ async function verifyMeter(
   await set("fill-endAngle", "135");
   expect(control("fillApply").disabled).toBe(true);
   await set("fill-endAngle", "-135");
+  await set("fill-empty", "hold");
   await click("fillPreview");
   const stage = Konva.stages.find((s) => container.contains(s.container()))!;
   expect(stage.findOne(".meter-needle")?.rotation()).toBe(0);
@@ -977,6 +978,7 @@ async function verifyMeter(
   expect(read().nodes[0]?.motion?.rangeFill).toMatchObject({
     kind: "meter",
     endAngle: -135,
+    fallback: { empty: "hold" },
     unit: "MPa",
   });
 }
@@ -993,13 +995,14 @@ async function verifySignals(...[container, tabName, run, read]: Parameters<type
   expect(["power", "run", "hot"]).toContain(first);
   expect(container.querySelector('[name="style-panelVisible-0"]')).toBeNull();
   await set("style-propertyId-0", "feedback");
+  await set("style-0-expired", "alert");
   await set("style-styleEnabled-1", "no");
   await click("previewStyles");
   const stage = Konva.stages.find((s) => container.contains(s.container()))!;
   expect(stage.find(".signal-lamp")).toHaveLength(1);
   await click("applyStyles");
   expect(read().nodes[0]?.motion?.styles).toMatchObject([
-    { propertyId: "feedback" },
+    { propertyId: "feedback", fallback: { expired: "alert" } },
     { enabled: false },
   ]);
   await click("restoreStates");

@@ -1,3 +1,5 @@
+import { PolicyFields } from "./PolicyFields";
+import { updatePolicy, numericPolicy } from "@ek-aiot/2d-editor-core";
 import { SourcePicker, DataFieldPicker } from "./DataFieldPicker";
 import { useState, useContext, useEffect } from "react";
 import {
@@ -68,6 +70,14 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
           />
         </label>
       )}
+      <PolicyFields
+        prefix="fill"
+        rows={numericPolicy(draft.policies, labels).rows}
+        labels={labels}
+        change={(entry, choice, text) =>
+          setDraft({ ...draft, policies: updatePolicy(draft.policies, entry, choice, text) })
+        }
+      />
       <SourcePicker selected={!!draft.device} title={labels.independentParameter}>
         <DataFieldPicker
           editable={editable}

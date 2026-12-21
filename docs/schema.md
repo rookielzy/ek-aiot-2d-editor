@@ -21,7 +21,7 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 
 ### 水泵运行与运行标记
 
-**输入失效策略**　在旋转抽屉展开「失效策略」，分别为运行反馈和动态数值参数配置，点击应用后可以一次撤销。v6 的 `rotation.fallback.feedback` 和 `rotation.fallback.parameter` 以 `missingDevice`、`missingField`、`empty`、`wrongType`、`expired` 为键。运行反馈还支持 `unmatched`（同类型但未映射）。不适用于开关阀的成对到位信号。
+**输入失效策略**　在旋转抽屉展开「失效策略」，分别为运行反馈和动态数值参数配置，点击应用后可以一次撤销。v6 的 `rotation.fallback.feedback` 和 `rotation.fallback.parameter` 以 `missingDevice`、`missingField`、`empty`、`wrongType`、`expired` 为键。运行反馈还支持 `unmatched`（同类型但未映射）。状态样式、液位、压力和仪表面板也可按输入设置，分别保存到 `styles[].fallback` 和 `rangeFill.fallback`。样式条件不成立属于正常结果。开关阀成对到位信号继续按阀位冲突规则处理。
 
 每项可选 `stop`（冻结运动）、`restore`（恢复设计外观）、`hold`（冻结并标出最后有效读数）、`alert`（异常标记）或 `{"substitute":15}`（带标记的同类型替代值）。例如 `{"parameter":{"empty":"hold","expired":"restore"}}` 可在空值时保留末态、超时时恢复原样。省略时沿用默认保护。等待首包、通信中断、认证暂停和来源歧义不会触发缺字段替代。末态仅存在于当前播放实例，替代值不写入测点。无画布时可用 `resolveRotationInput(rule, slot, raw, issue)` 获取原因、策略与有效输入。
 
