@@ -1,0 +1,81 @@
+<script setup lang="ts">
+import { computed, inject, reactive, onBeforeUnmount, watch } from "vue";
+import {
+  fillDraft,
+  fillKinds,
+  fillInputs,
+  decodeFill,
+  getNodeDeviceBinding,
+  type NodeInstance,
+} from "@ek-aiot/2d-editor-core";
+import { rotationEditorKey } from "../../../rotationEditor";
+import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
+import { Button } from "../../../../components/ui/button";
+import { editorUiClassNames as ui } from "../../../editorUiClassNames";
+import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
+const props = defineProps<{ node: NodeInstance; editable: boolean }>();
+const store = useEditorScopedStore();
+const runtime = useEditorUiRuntime();
+const labels = computed(() => runtime.messages.sidebar.rotationFeedback);
+const editor = inject(rotationEditorKey)!;
+const draft = reactive(fillDraft(props.node.type, props.node.motion?.rangeFill));
+const rule = computed(() => decodeFill(props.node.type, draft));
+const ready = computed(
+  () =>
+    !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id) &&
+    !!draft.propertyId.trim(),
+);
+const stop = () => editor.previewFill(props.node.id, null);
+watch(draft, stop);
+onBeforeUnmount(stop);
+function save(remove = false) {
+  if (!props.editable || (!remove && (!rule.value || !ready.value))) return;
+  stop();
+  store.setRangeFill(props.node.id, remove ? null : rule.value);
+}
+</script>
+<template>
+  <fieldset :disabled="!editable" :class="[ui.card, 'ek-property-stack min-w-0']">
+    <label :class="ui.fieldLabel"
+      >{{ node.type === "air_receiver_tank" ? labels.pressure : labels.rangeFill }}
+      <select :class="ui.select" name="fillKind" v-model="draft.kind">
+        <option v-for="k in fillKinds(node.type)" :key="k" :value="k">{{ labels[k] }}</option>
+      </select></label
+    >
+    <div class="grid grid-cols-2 gap-2">
+      <label v-for="f in fillInputs(draft.kind)" :key="f.key" :class="[ui.fieldLabel, 'min-w-0']"
+        >{{ labels[f.label] }}
+        <input
+          :class="ui.input"
+          :name="'fill-' + f.key"
+          :type="f.type"
+          :step="f.type === 'number' ? 'any' : undefined"
+          :value="draft[f.key]"
+          @input="draft[f.key] = ($event.target as HTMLInputElement).value"
+      /></label>
+    </div>
+    <p v-if="!rule || !ready" :class="ui.helperText">
+      {{ !rule ? labels.invalidNumber : labels.fillPending }}
+    </p>
+    <div class="flex flex-wrap gap-2">
+      <Button
+        type="button"
+        name="fillPreview"
+        :disabled="!rule"
+        @click="
+          editable &&
+          rule &&
+          editor.previewFill(node.id, rule, draft.sample ? Number(draft.sample) : null)
+        "
+        >{{ labels.fillPreview }}</Button
+      >
+      <Button type="button" @click="stop">{{ labels.fillStop }}</Button>
+      <Button type="button" name="fillApply" :disabled="!rule || !ready" @click="save()">{{
+        labels.fillApply
+      }}</Button>
+      <Button v-if="node.motion?.rangeFill" type="button" name="fillRemove" @click="save(true)">{{
+        labels.remove
+      }}</Button>
+    </div>
+  </fieldset>
+</template>

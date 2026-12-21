@@ -2303,3 +2303,122 @@ it("keeps a rotating contour on its body and renders the static arrow above a wi
     path.findOne(".path-trace")!.zIndex(),
   );
 });
+
+it("clips the wave to the local vessel and keeps static readings distinct from empty", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const rangeFill = {
+    kind: "volume" as const,
+    enabled: true,
+    propertyId: "v",
+    unit: "%",
+    min: 0,
+    max: 100,
+    amplitude: 3,
+    speed: 1,
+  };
+  handle.setNodes([{ ...device(), motion: { rangeFill } }]);
+  handle.setMode(EditorMode.DISPLAY);
+  const read = () => handle.stage.findOne<Konva.Text>(".range-feedback")!.text();
+  const wave = () => handle.stage.findOne<Konva.Line>(".liquid-wave");
+  const set = (v: number | null) => handle.setBindingValues({}, { device: { v } });
+  set(null);
+  expect(read()).toContain("未知");
+  expect(wave()).toBeUndefined();
+  set(50);
+  expect(read()).toContain("体积");
+  expect(wave()!.getParent()!.clipFunc()).toBeTypeOf("function");
+  const start = wave()!.points();
+  frame(0);
+  frame(100);
+  expect(wave()!.points()).not.toEqual(start);
+  const frozen = wave()!.points();
+  handle.setMotionViewer({ paused: true });
+  expect(wave()!.points()).toEqual(frozen);
+  handle.setMotionViewer({ mode: "static" });
+  expect(wave()!.points()[1]).toBe(30);
+  set(0);
+  expect(wave()!.points()[1]).toBe(60);
+  set(100);
+  expect(wave()!.points()[1]).toBe(0);
+  set(120);
+  expect(read()).toContain("120");
+  expect(read()).toContain("越界");
+  expect(pending.size).toBe(0);
+});
+
+it("renders half-scale bars, ring, segments and static receiver pressure without liquid", () => {
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: type,
+    thumbnail: "",
+    category: "hvac",
+    defaultVisual: { renderType: "image", width: 100, height: 60, src: type + ".svg" },
+  }));
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionViewer({ mode: "static" });
+  for (const kind of ["horizontal", "vertical", "ring", "segmented", "pressure"] as const) {
+    handle.setNodes([
+      {
+        ...device(),
+        type: kind === "pressure" ? "air_receiver_tank" : "rect",
+        motion: {
+          rangeFill: {
+            kind,
+            enabled: true,
+            propertyId: "p",
+            unit: "MPa",
+            min: 0,
+            max: 2,
+            amplitude: 3,
+            speed: 1,
+          },
+        },
+      },
+    ]);
+    handle.setBindingValues({}, { device: { p: 1 } });
+    expect(handle.stage.findOne(".liquid-wave")).toBeUndefined();
+    if (kind === "ring") expect(handle.stage.findOne<Konva.Arc>(".range-ring")!.angle()).toBe(180);
+    else if (kind === "segmented") expect(handle.stage.find(".range-segment")).toHaveLength(5);
+    else if (kind === "vertical") expect(handle.stage.findOne(".range-bar")!.height()).toBe(30);
+    else expect(handle.stage.findOne(".range-bar")!.width()).toBe(50);
+    if (kind === "pressure")
+      expect(handle.stage.findOne<Konva.Text>(".range-feedback")!.text()).toContain("压力 · 1 MPa");
+  }
+});
+
+it("recomputes the local circular mask after changing target and reopening", () => {
+  const { handle } = setup();
+  const node = device();
+  const rangeFill = {
+    kind: "level" as const,
+    enabled: true,
+    propertyId: "h",
+    unit: "m",
+    min: 0,
+    max: 10,
+    amplitude: 0,
+    speed: 0,
+  };
+  handle.setNodes([{ ...node, motion: { rangeFill } }]);
+  handle.setMode(EditorMode.DISPLAY);
+  const next = {
+    ...node,
+    type: "circle",
+    id: "round",
+    visual: { ...node.visual, width: 80, height: 80 },
+    motion: { rangeFill },
+  };
+  handle.setNodes([]);
+  handle.setNodes([structuredClone(next)]);
+  handle.setBindingValues({}, { round: { h: 5 } });
+  const wave = handle.stage.findOne<Konva.Line>(".liquid-wave")!;
+  expect(wave.points()[1]).toBe(40);
+  expect(wave.findAncestor("#round")).toBeTruthy();
+  const arc = vi.fn();
+  const mask = wave.getParent()!;
+  mask
+    .clipFunc()
+    .call(mask, Object.assign(document.createElement("canvas").getContext("2d")!, { arc }), mask);
+  expect(arc).toHaveBeenCalledWith(40, 40, 40, 0, Math.PI * 2);
+});

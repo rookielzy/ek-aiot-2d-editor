@@ -580,3 +580,24 @@ v6 的矩形、圆、多边形、单行和多行文本支持有序的 `nodes[].m
 - `panelVisible` 控制面板灯组显隐。隐藏时使用图片物料的 `defaultVisual.panelOffSrc`，内置 SVG 通过 `#panel-off` 隐藏屏幕和灯组。`stateImage` 指向宿主物料目录中的图片物料 type，使用其 defaultVisual.src。两项分别按优先级选取，解除后恢复。缺图时显示占位及物料 ID。
 
 停用动画仍显示反馈。通信中断清除旧状态并标出原因，缺少单个字段时其余信号继续显示。模拟读数和图片内容不写入文档。
+
+### 液位、进度与储气罐压力
+
+Schema v6 的可选字段 `node.motion.rangeFill` 跟随当前节点绑定的设备。使用 `createSetRangeFillCommand(nodeId, rule)` 设置，传入 `null` 删除。解绑或换到不兼容设备会停用配置。示例将 0 至 2 米映射为从底部向上填充的液位。
+
+```json
+{
+  "kind": "level",
+  "enabled": true,
+  "propertyId": "waterHeight",
+  "min": 0,
+  "max": 2,
+  "unit": "m",
+  "amplitude": 3,
+  "speed": 1
+}
+```
+
+矩形和圆形支持液位 `level`、体积比例示意 `volume`、水平 `horizontal`、垂直 `vertical`、环形 `ring` 和十段进度 `segmented`。局部遮罩随目标尺寸重建。波幅为容器高度的 0–20%，频率为 0–5 Hz。波幅或频率为零时液面静止。储气罐 `air_receiver_tank` 仅支持 `pressure`，单位必填。单位仅用于显示，输入值和量程须使用相同单位。
+
+在“动效”页选择类型，填写当前设备的数值属性 ID、上下限和单位。输入模拟值后点“模拟试播”，留空可验证未知状态。试播无需绑定，模拟值只用于本次预览。绑定设备后点“应用量程”保存。显示模式接收按节点提供的数值，缺失或非数值显示未知。越界保留原读数并提示限位。静态观看保留读数，暂停仅冻结波浪，测量值仍更新。无画布时可用 `evaluateRangeFill(rule, value)` 取得原值、限位后的比例和越界标志，未知返回 `null`。

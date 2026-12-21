@@ -103,6 +103,7 @@ export {
   createSetStyleRulesCommand,
   createSetBodyTransformCommand,
   createSetTraceCommand,
+  createSetRangeFillCommand,
   type StyleRule,
   type BodyTransform,
   createSetRotationRuleCommand,

@@ -104,6 +104,7 @@ export type {
   BodyTransform,
   FlowStyle,
   PathTrace,
+  RangeFill,
   RotationRule,
   RotationTiming,
   RotationParameter,
@@ -458,3 +459,4 @@ export {
 } from "./runtime/motionViewer";
 
 export * from "./runtime/pathEffects";
+export * from "./runtime/rangeFill";

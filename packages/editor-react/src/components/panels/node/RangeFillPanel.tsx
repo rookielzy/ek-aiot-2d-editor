@@ -1,0 +1,93 @@
+import { useState, useContext, useEffect } from "react";
+import {
+  fillDraft,
+  fillKinds,
+  fillInputs,
+  decodeFill,
+  getNodeDeviceBinding,
+} from "@ek-aiot/2d-editor-core";
+import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
+import { RotationEditorContext } from "../../RotationDrawer";
+import { Button } from "../../ui/button";
+import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
+export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelProps) {
+  const { actions } = useEditorController();
+  const { document } = useEditorSnapshot();
+  const editor = useContext(RotationEditorContext)!;
+  const labels = messages.sidebar.rotationFeedback;
+  const [draft, setDraft] = useState(() => fillDraft(node.type, node.motion?.rangeFill));
+  const rule = decodeFill(node.type, draft);
+  const ready = !!getNodeDeviceBinding(document, node.id) && !!draft.propertyId.trim();
+  useEffect(() => () => editor.previewFill(node.id, null), [editor, node.id, draft]);
+  function save(remove = false) {
+    if (!editable || (!remove && (!rule || !ready))) return;
+    editor.previewFill(node.id, null);
+    actions.setRangeFill(node.id, remove ? null : rule);
+  }
+  return (
+    <fieldset
+      disabled={!editable}
+      className="ek-editor-react__panel-card ek-property-stack min-w-0"
+    >
+      <label className="ek-editor-react__field">
+        {node.type === "air_receiver_tank" ? labels.pressure : labels.rangeFill}
+        <select
+          className="ek-editor-react__select"
+          name="fillKind"
+          value={draft.kind}
+          onChange={(e) => {
+            const kind = fillKinds(node.type).find((k) => k === e.target.value);
+            if (kind) setDraft({ ...draft, kind });
+          }}
+        >
+          {fillKinds(node.type).map((k) => (
+            <option key={k} value={k}>
+              {labels[k]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        {fillInputs(draft.kind).map((f) => (
+          <label className="ek-editor-react__field min-w-0" key={f.key}>
+            {labels[f.label]}
+            <input
+              className="ek-editor-react__input"
+              name={"fill-" + f.key}
+              type={f.type}
+              step={f.type === "number" ? "any" : undefined}
+              value={draft[f.key]}
+              onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
+      {(!rule || !ready) && <p>{!rule ? labels.invalidNumber : labels.fillPending}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          name="fillPreview"
+          disabled={!rule}
+          onClick={() =>
+            editable &&
+            rule &&
+            editor.previewFill(node.id, rule, draft.sample ? Number(draft.sample) : null)
+          }
+        >
+          {labels.fillPreview}
+        </Button>
+        <Button type="button" onClick={() => editor.previewFill(node.id, null)}>
+          {labels.fillStop}
+        </Button>
+        <Button type="button" name="fillApply" disabled={!rule || !ready} onClick={() => save()}>
+          {labels.fillApply}
+        </Button>
+        {node.motion?.rangeFill && (
+          <Button type="button" name="fillRemove" onClick={() => save(true)}>
+            {labels.remove}
+          </Button>
+        )}
+      </div>
+    </fieldset>
+  );
+}

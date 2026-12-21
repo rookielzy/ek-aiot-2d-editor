@@ -73,6 +73,16 @@ export interface PipeGeometryData extends PathStyle {
   arrowEnd: boolean;
 }
 
+export type RangeFill = {
+  kind: "level" | "volume" | "horizontal" | "vertical" | "ring" | "segmented" | "pressure";
+  enabled: boolean;
+  propertyId: string;
+  min: number;
+  max: number;
+  unit: string;
+  amplitude: number;
+  speed: number;
+};
 export type PathTrace = {
   color: string;
   width: number;
@@ -430,6 +440,7 @@ export interface DataBindingItem {
 
 export interface NodeInstance {
   motion?: {
+    rangeFill?: RangeFill;
     trace?: PathTrace;
     styles?: StyleRule[];
     rotation?: RotationRule;

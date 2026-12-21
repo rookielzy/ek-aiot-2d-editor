@@ -678,6 +678,8 @@ export function createSetNodeDeviceBindingCommand(
             ? proof.compatible
             : [],
         );
+        const fill = targetNode.motion?.rangeFill;
+        if (fill && !compatible.has(fill.propertyId)) fill.enabled = false;
         for (const rule of targetNode.motion?.styles ?? [])
           if (!compatible.has(rule.propertyId)) rule.enabled = false;
         const rotation = targetNode.motion?.rotation;
@@ -724,6 +726,7 @@ export function createClearNodeDeviceBindingCommand(
 
       const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
       const targetNode = draft.nodes[nodeIndex];
+      if (targetNode?.motion?.rangeFill) targetNode.motion.rangeFill.enabled = false;
       for (const rule of targetNode?.motion?.styles ?? []) rule.enabled = false;
       const rotation = targetNode?.motion?.rotation;
       if (rotation && (rotation.feedback || rotationProperty(rotation))) rotation.enabled = false;

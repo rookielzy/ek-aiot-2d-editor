@@ -28,6 +28,13 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
         ? bindings[node.id]
         : undefined;
     if (device) {
+      const fill = node.motion?.rangeFill;
+      if (fill?.enabled)
+        add({
+          connectionId: device.connectionId,
+          deviceId: device.deviceId,
+          propertyId: fill.propertyId,
+        });
       for (const rule of node.motion?.styles ?? [])
         if (rule.enabled)
           add({

@@ -34,6 +34,7 @@ import {
   type StyleRule,
   createSetBodyTransformCommand,
   createSetTraceCommand,
+  createSetRangeFillCommand,
   type BodyTransform,
   createSetRotationRuleCommand,
   type CanvasPurpose,
@@ -160,6 +161,8 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetStyleRulesCommand(id, rules)),
     setTrace: (id: string, rule: import("@ek-aiot/2d-editor-core").PathTrace | null) =>
       execute(context, () => createSetTraceCommand(id, rule)),
+    setRangeFill: (id: string, rule: import("@ek-aiot/2d-editor-core").RangeFill | null) =>
+      execute(context, () => createSetRangeFillCommand(id, rule)),
     setBodyTransform: (id: string, rule: BodyTransform | null) =>
       execute(context, () => createSetBodyTransformCommand(id, rule)),
     setRotationRule: (id: string, rule: RotationRule | null) =>

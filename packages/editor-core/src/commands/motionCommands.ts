@@ -1,6 +1,7 @@
 import type {
   StyleRule,
   PathTrace,
+  RangeFill,
   CanvasPurpose,
   BodyTransform,
   RotationRule,
@@ -80,6 +81,22 @@ export function createSetTraceCommand(nodeId: string, trace: PathTrace | null): 
       if (!node) return {};
       if (intent.trace === null) removeEffect(node, "trace");
       else node.motion = { ...node.motion, trace: { ...intent.trace } };
+      return {};
+    },
+  );
+}
+export function createSetRangeFillCommand(
+  nodeId: string,
+  rangeFill: RangeFill | null,
+): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.motion.set-range-fill" },
+    { nodeId, rangeFill },
+    (draft, intent) => {
+      const node = draft.nodes.find((item) => item.id === intent.nodeId);
+      if (!node) return {};
+      if (intent.rangeFill === null) removeEffect(node, "rangeFill");
+      else node.motion = { ...node.motion, rangeFill: { ...intent.rangeFill } };
       return {};
     },
   );

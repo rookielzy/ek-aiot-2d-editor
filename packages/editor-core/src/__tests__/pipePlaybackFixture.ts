@@ -685,6 +685,41 @@ export async function verifyPump(
   expect(read().nodes[0]?.motion?.rotation?.target).toEqual({ kind: "marker" });
 }
 
+export async function verifyRangeFill(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+  display: () => Promise<void>,
+  executor: ReturnType<typeof feedbackFixture>["executor"],
+) {
+  const { control, click, set } = rotationControls(container, run);
+  await vi.waitFor(() => expect(control("pointMotion-active:low")).toBeTruthy());
+  await click("pointMotion-active:low");
+  await click("motion-rangeFill");
+  await set("fillKind", "ring");
+  await set("fill-propertyId", "opening");
+  await set("fill-sample", "25");
+  await click("fillPreview");
+  const fillStage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(fillStage.findOne<Konva.Arc>(".range-ring")?.angle()).toBe(90);
+  expect(read().nodes[0]?.motion?.rangeFill).toBeUndefined();
+  await click("fillApply");
+  expect(read().nodes[0]?.motion?.rangeFill).toMatchObject({ kind: "ring", propertyId: "opening" });
+  expect(fillStage.findOne(".range-ring")).toBeUndefined();
+
+  const saved = JSON.stringify(read());
+  const before = executor.mock.calls.length;
+  await display();
+  await vi.waitFor(() =>
+    expect(fillStage.findOne<Konva.Text>(".range-feedback")?.text()).toContain(
+      tabName === "动效" ? "环形进度 · 63 %" : "Ring progress · 63 %",
+    ),
+  );
+  expect(executor.mock.calls.length).toBe(before + 1);
+  expect(JSON.stringify(read())).toBe(saved);
+}
+
 export async function verifyFeedback(
   container: HTMLElement,
   tabName: string,

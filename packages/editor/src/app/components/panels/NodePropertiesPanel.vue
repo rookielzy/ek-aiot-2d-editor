@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PathEffectPanel from "./node/PathEffectPanel.vue";
-import { supportsBodyTransform, supportsTrace } from "@ek-aiot/2d-editor-core";
+import RangeFillPanel from "./node/RangeFillPanel.vue";
+import { fillKinds, supportsBodyTransform, supportsTrace } from "@ek-aiot/2d-editor-core";
 import { motionNavigationKey } from "../../rotationEditor";
 import { nextTick, inject, computed, ref, watch } from "vue";
 
@@ -220,6 +221,19 @@ const selectedMaterialWarning = computed(() => {
           <RotationPanel
             v-else-if="activeTab === 'motion'"
             :key="selectedNode.id"
+            :node="selectedNode"
+            :editable="editable"
+          />
+          <RangeFillPanel
+            v-if="activeTab === 'motion' && fillKinds(selectedNode.type).length"
+            :key="
+              JSON.stringify([
+                selectedNode.id,
+                selectedNode.type,
+                selectedNode.motion?.rangeFill,
+                editable,
+              ])
+            "
             :node="selectedNode"
             :editable="editable"
           />

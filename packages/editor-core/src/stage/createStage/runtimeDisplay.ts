@@ -1,3 +1,4 @@
+import { createFillPlayback } from "./rangeFill";
 import { createTracePlayback } from "./pathTrace";
 import { createFlowPainter } from "./flowPaint";
 import type { ConnectionRouteCrossingRendererHandle } from "./connectionRouteCrossings";
@@ -153,6 +154,7 @@ export function createRuntimeDisplay(params: {
   const movingFlowOverlays = new Map<Konva.Line, number>();
   const styles = createStylePlayback(rate, params);
   const configureFlow = createFlowPainter();
+  const fills = createFillPlayback(rate, (id) => motionMode(id) !== "full");
   const traces = createTracePlayback(rate, (id) => motionMode(id) !== "full");
   const transforms = createBodyPlayback(rate);
   const rotation = createRotationPlayback(
@@ -167,6 +169,7 @@ export function createRuntimeDisplay(params: {
     transforms.advance(seconds);
     if (rotation.advance(seconds)) syncClock();
     traces.advance(seconds);
+    fills.advance(seconds);
     if (!seconds) return;
     for (const [overlay, velocity] of movingFlowOverlays) {
       // Konva moves the dash pattern forward for a decreasing offset.
@@ -204,6 +207,7 @@ export function createRuntimeDisplay(params: {
       !(preview?.paused ?? paused) &&
         (styles.active() ||
           movingFlowOverlays.size > 0 ||
+          fills.active() ||
           traces.active() ||
           transforms.active() ||
           rotation.isMoving()),
@@ -215,6 +219,7 @@ export function createRuntimeDisplay(params: {
     clock.setRunning(false);
     for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
     styles.reset();
+    fills.clear();
     traces.clear();
     transforms.clear();
     rotation.clear();
@@ -253,7 +258,8 @@ export function createRuntimeDisplay(params: {
         (preview.rotation &&
           !preview.rotation.target &&
           params.nodeIdToNode.get(preview.nodeId)?.type !== "rect") ||
-        (!("styles" in preview) &&
+        (!("rangeFill" in preview) &&
+          !("styles" in preview) &&
           !preview.rotation?.feedback &&
           !rotationProperty(preview.rotation) &&
           params.getCanvas().motion?.purpose !== "process"))
@@ -300,6 +306,15 @@ export function createRuntimeDisplay(params: {
         feedbackIssues,
       );
     else styles.reset();
+    if (mode !== EditorMode.EDIT || preview)
+      fills.sync(
+        params.nodeIdToNode,
+        params.nodeIdToRender,
+        params.getUiMessages(),
+        preview,
+        live() ? nodeBindingValues : undefined,
+      );
+    else fills.clear();
     movingFlowOverlays.clear();
 
     let budget = 512;
@@ -483,6 +498,7 @@ export function createRuntimeDisplay(params: {
     illustrations.clear();
     clock.setRunning(false);
     styles.reset();
+    fills.clear();
     traces.clear();
     transforms.clear();
     rotation.clear();

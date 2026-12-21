@@ -148,6 +148,8 @@ export function motionBindingFields(
     const parameter = rotationProperty(rotation);
     if (parameter) fields.add(parameter);
   }
+  const fill = node.motion?.rangeFill;
+  if (fill && (!disabledOnly || !fill.enabled)) fields.add(fill.propertyId);
   for (const rule of node.motion?.styles ?? [])
     if (!disabledOnly || !rule.enabled) fields.add(rule.propertyId);
   return [...fields];

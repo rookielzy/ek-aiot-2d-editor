@@ -5,6 +5,7 @@ import {
   verifyRotation,
   feedbackFixture,
   verifyFeedback,
+  verifyRangeFill,
   presetCases,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { act, useLayoutEffect } from "react";
@@ -181,42 +182,48 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       await act(async () => root.unmount());
     }
   });
-  it("authors current-device feedback and switches from simulation to live data", async () => {
-    stubCanvas();
-    const core =
-      await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
-    vi.mocked(createStage).mockImplementation(core.createStage);
-    const { initialDocument, executor } = feedbackFixture(createDoc());
-    const controller = createEditorController({ initialDocument });
-    controller.actions.setSelectedNodeIds(["device"]);
-    const shell = (mode: "edit" | "display") => (
-      <ReactEditorShell
-        mode={mode}
-        controller={controller}
-        locale="en-US"
-        dataRequestExecutor={executor}
-      />
-    );
-    const { root, container } = await render(shell("edit"));
-    try {
-      await verifyFeedback(
-        container,
-        "Motion",
-        async (action) => {
-          await act(async () => {
-            action();
-          });
-        },
-        () => controller.getSnapshot().document,
-        async () => {
-          await act(async () => root.render(shell("display")));
-        },
-        executor,
+  it.each([
+    ["feedback", verifyFeedback],
+    ["range fill", verifyRangeFill],
+  ] as const)(
+    "authors current-device %s and switches from simulation to live data",
+    async (_name, verify) => {
+      stubCanvas();
+      const core =
+        await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
+      vi.mocked(createStage).mockImplementation(core.createStage);
+      const { initialDocument, executor } = feedbackFixture(createDoc());
+      const controller = createEditorController({ initialDocument });
+      controller.actions.setSelectedNodeIds(["device"]);
+      const shell = (mode: "edit" | "display") => (
+        <ReactEditorShell
+          mode={mode}
+          controller={controller}
+          locale="en-US"
+          dataRequestExecutor={executor}
+        />
       );
-    } finally {
-      await act(async () => root.unmount());
-    }
-  });
+      const { root, container } = await render(shell("edit"));
+      try {
+        await verify(
+          container,
+          "Motion",
+          async (action) => {
+            await act(async () => {
+              action();
+            });
+          },
+          () => controller.getSnapshot().document,
+          async () => {
+            await act(async () => root.render(shell("display")));
+          },
+          executor,
+        );
+      } finally {
+        await act(async () => root.unmount());
+      }
+    },
+  );
 
   it("authors and plays an illustrative rotation", async () => {
     stubCanvas();

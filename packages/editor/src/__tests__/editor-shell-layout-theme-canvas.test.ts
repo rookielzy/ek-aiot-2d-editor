@@ -5,6 +5,7 @@ import {
   verifyRotation,
   feedbackFixture,
   verifyFeedback,
+  verifyRangeFill,
   presetCases,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import { createUuid } from "@ek-aiot/uuid";
@@ -1559,33 +1560,39 @@ it.each(presetCases)("authors and previews a %s preset", async (type, verify) =>
     ui.dispose();
   }
 });
-it("authors current-device feedback and switches from simulation to live data", async () => {
-  stubCanvas();
-  createStageMock.mockImplementationOnce(createStage);
-  const { initialDocument, executor } = feedbackFixture(createDocument());
-  const ui = await mountDatasetShell({ dataRequestExecutor: executor });
-  try {
-    ui.store.resetDocument(initialDocument, "test");
-    ui.store.setSelectedNodeIds(["device"]);
-    await nextTick();
-    await verifyFeedback(
-      ui.container,
-      "动效",
-      async (action) => {
-        action();
-        await nextTick();
-      },
-      () => ui.store.exportDocument(),
-      async () => {
-        ui.state.mode = EditorMode.DISPLAY;
-        await nextTick();
-      },
-      executor,
-    );
-  } finally {
-    ui.dispose();
-  }
-});
+it.each([
+  ["feedback", verifyFeedback],
+  ["range fill", verifyRangeFill],
+] as const)(
+  "authors current-device %s and switches from simulation to live data",
+  async (_name, verify) => {
+    stubCanvas();
+    createStageMock.mockImplementationOnce(createStage);
+    const { initialDocument, executor } = feedbackFixture(createDocument());
+    const ui = await mountDatasetShell({ dataRequestExecutor: executor });
+    try {
+      ui.store.resetDocument(initialDocument, "test");
+      ui.store.setSelectedNodeIds(["device"]);
+      await nextTick();
+      await verify(
+        ui.container,
+        "动效",
+        async (action) => {
+          action();
+          await nextTick();
+        },
+        () => ui.store.exportDocument(),
+        async () => {
+          ui.state.mode = EditorMode.DISPLAY;
+          await nextTick();
+        },
+        executor,
+      );
+    } finally {
+      ui.dispose();
+    }
+  },
+);
 
 it("authors and plays an illustrative rotation", async () => {
   stubCanvas();

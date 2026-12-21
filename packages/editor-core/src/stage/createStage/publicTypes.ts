@@ -153,6 +153,7 @@ export const MOTION_PREVIEW_SCOPES = ["rule", "object", "canvas"] as const;
 export const MOTION_PREVIEW_RATES = [0.5, 1, 2] as const;
 
 export type MotionPreview = (
+  | { rotation?: never; transform?: never; rangeFill: import("../../types/schema").RangeFill }
   | {
       rotation?: never;
       transform?: never;

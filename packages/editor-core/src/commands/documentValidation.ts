@@ -1,3 +1,4 @@
+import { isRangeFill } from "../runtime/rangeFill";
 import { isFlowStyle, isPathTrace, supportsTrace } from "../runtime/pathEffects";
 import { parseSignedFlow } from "../runtime/signedFlow";
 import { hasStateOutput, styleProperties } from "../runtime/styleRules";
@@ -1627,7 +1628,13 @@ function parseRotationTarget(value: JsonValue, path: string): RotationRule["targ
 }
 
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
-  const motion = motionObject(value, path, ["rotation", "transform", "styles", "trace"]);
+  const motion = motionObject(value, path, [
+    "rotation",
+    "transform",
+    "styles",
+    "trace",
+    "rangeFill",
+  ]);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
     "target",
@@ -1742,16 +1749,29 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const motion = hasMotion && isJsonObject(node) ? getField(node, "motion") : undefined;
       if (motion !== undefined) {
         const field = pathKey(path, "motion");
-        const fields = motionObject(motion, field, ["rotation", "transform", "styles", "trace"]);
+        const fields = motionObject(motion, field, [
+          "rotation",
+          "transform",
+          "styles",
+          "trace",
+          "rangeFill",
+        ]);
         const transform = getField(fields, "transform");
+        const fill = getField(fields, "rangeFill");
         const trace = getField(fields, "trace");
         result.motion =
-          (trace === undefined &&
+          (fill === undefined &&
+            trace === undefined &&
             transform === undefined &&
             getField(fields, "styles") === undefined) ||
           getField(fields, "rotation") !== undefined
             ? parseRotation(motion, field)
             : {};
+        if (fill !== undefined) {
+          if (!isRangeFill(result.type, fill))
+            invalidValue(pathKey(field, "rangeFill"), "valid range and compatible shape");
+          result.motion.rangeFill = { ...fill };
+        }
         if (trace !== undefined) {
           if (!supportsTrace(result.type) || !isPathTrace(trace))
             invalidValue(pathKey(field, "trace"), "valid path trace on a shape or path");
@@ -1803,6 +1823,11 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
         !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
       )
         invalidValue(`nodes[${index}].motion.styles`, "bound device");
+      if (
+        node.motion?.rangeFill?.enabled &&
+        !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
+      )
+        invalidValue(`nodes[${index}].motion.rangeFill`, "bound device");
       const rule = node.motion?.rotation;
       if (!rule?.enabled) return;
       if (

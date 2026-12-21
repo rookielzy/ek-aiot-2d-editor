@@ -523,6 +523,22 @@ export function createRotationEditor(
       } else if (transformPreview?.transform && transformPreview.nodeId === nodeId)
         showTransform(null);
     },
+    previewFill(
+      nodeId: string,
+      rangeFill: import("../types/schema").RangeFill | null,
+      sample: number | null = null,
+    ) {
+      if (draft) return;
+      if (rangeFill) {
+        quickPreview = false;
+        showTransform({ nodeId, rangeFill, sample, scope: "rule", rate: 1, paused: false }, true);
+      } else if (
+        transformPreview &&
+        "rangeFill" in transformPreview &&
+        transformPreview.nodeId === nodeId
+      )
+        showTransform(null);
+    },
     previewStyles(
       next: Extract<
         MotionPreview,

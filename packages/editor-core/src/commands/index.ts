@@ -19,6 +19,7 @@ export {
   createSetStyleRulesCommand,
   createSetBodyTransformCommand,
   createSetTraceCommand,
+  createSetRangeFillCommand,
   createSetCanvasPurposeCommand,
   createSetRotationRuleCommand,
 } from "./motionCommands";
