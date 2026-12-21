@@ -72,8 +72,8 @@ it("shows a single unambiguous chiller state alongside independent load", () => 
     [stationFrames.offline, "OFFLINE"],
   ] as const) {
     const result = evaluateStyleRules(rules, {
-      run: frame.values["chiller:run"],
-      load: frame.values["chiller:load"],
+      run: frame.values["chiller:run"] ?? null,
+      load: frame.values["chiller:load"] ?? null,
     });
     expect(result.missing).toEqual(label === "OFFLINE" ? ["load"] : []);
     expect(result.signals[0]?.text).toBe(label);
