@@ -1,31 +1,19 @@
-import type {
-  DeepReadonly,
-  NodeInstance,
-  PipeGeometryData,
-  PipeStylePatch,
-} from "@ek-aiot/2d-editor-core";
+import type { DeepReadonly, NodeInstance, PipeStylePatch } from "@ek-aiot/2d-editor-core";
 
 import type { ControlDraftCommitResult } from "../controller/controlDraftCoordinator";
 import { formatNumberForInput, parseFiniteNumber } from "../utils/numberInput";
 import { useControlDraftSession } from "./useControlDraftSession";
 
 type ReadonlyNode = DeepReadonly<NodeInstance>;
-type ReadonlyPipeGeometry = DeepReadonly<PipeGeometryData>;
 
 const NO_OP_RESULT: ControlDraftCommitResult = Object.freeze({ status: "no-op" });
-
-function resolvePipeGeometry(node: ReadonlyNode | null): ReadonlyPipeGeometry | null {
-  const geometry = node?.geometryData;
-  if (!geometry || geometry.kind !== "pipe_path") return null;
-  return geometry;
-}
 
 export function usePipeStyleDraft(params: {
   node: ReadonlyNode | null;
   editable: boolean;
   patchPipeGeometryStyle: (nodeId: string, patch: PipeStylePatch) => ControlDraftCommitResult;
 }) {
-  const geometry = resolvePipeGeometry(params.node);
+  const geometry = params.node?.geometryData;
   const flowEnabled = geometry?.flowEnabled ?? false;
   const flowConfigEnabled = Boolean(geometry) && flowEnabled && params.editable;
   const speedMode = geometry?.flowSpeedMode ?? "fixed";

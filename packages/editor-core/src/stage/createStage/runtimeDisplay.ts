@@ -288,13 +288,13 @@ export function createRuntimeDisplay(params: {
 
       render.flowArrow?.visible(false);
       const node = params.nodeIdToNode.get(id);
-      if (!node || node.type !== "pipe_path") {
+      if (!node?.geometryData) {
         overlay.visible(false);
         continue;
       }
 
       const geometry = node.geometryData;
-      const enabled = geometry?.kind === "pipe_path" && geometry.flowEnabled === true;
+      const enabled = geometry.flowEnabled === true;
       const trial =
         (preview?.scope === "canvas" || mode === EditorMode.PREVIEW) &&
         enabled &&

@@ -138,27 +138,10 @@ export function createNodeRenderer(params: {
       bindings: node.businessData.dataBindings,
     });
 
-    if (node.type === "connection_route") {
-      const geometry = node.geometryData;
-      if (!geometry || geometry.kind !== "connection_route") return null;
-      const points = geometry.points.flatMap((point) => [point.x, point.y]);
-      const line = new Konva.Line({
-        x: 0,
-        y: 0,
-        points,
-        stroke: node.visual.stroke,
-        strokeWidth: node.visual.strokeWidth,
-        lineJoin: "round",
-        lineCap: "round",
-        listening: true,
-        hitStrokeWidth: Math.max(16, node.visual.strokeWidth),
-      });
-      group.add(line);
-      group.add(selectionOutline);
-      return { group, primaryShape: line, selectionOutline, bindingTextRefs };
-    }
-
-    const renderType = params.resolveRenderTypeForNodeType(node.type);
+    const renderType =
+      node.type === "connection_route"
+        ? "pipe_path"
+        : params.resolveRenderTypeForNodeType(node.type);
     if (renderType === null) {
       const warningFrame = new Konva.Rect({
         x: 0,
@@ -200,13 +183,13 @@ export function createNodeRenderer(params: {
 
     if (renderType === "pipe_path") {
       const geometry = node.geometryData;
-      if (!geometry || geometry.kind !== "pipe_path") return null;
+      if (!geometry || geometry.kind !== node.type) return null;
 
       const points: number[] = [];
       for (const point of geometry.points) points.push(point.x, point.y);
 
       const strokeWidth = node.visual.strokeWidth;
-      const rounded = geometry.cornerRadius === 0;
+      const rounded = geometry.kind === "connection_route" || geometry.cornerRadius === 0;
       const arrowSize = resolvePipeArrowSize(strokeWidth);
 
       const line = new Konva.Arrow({
@@ -218,15 +201,20 @@ export function createNodeRenderer(params: {
         strokeWidth,
         lineJoin: rounded ? "round" : "miter",
         lineCap: rounded ? "round" : "butt",
-        dash: geometry.dashed ? [12, 12] : [],
-        pointerAtBeginning: geometry.arrowStart,
-        pointerAtEnding: geometry.arrowEnd,
+        dash: geometry.kind === "pipe_path" && geometry.dashed ? [12, 12] : [],
+        pointerAtBeginning: !!geometry.arrowStart,
+        pointerAtEnding: !!geometry.arrowEnd,
         pointerLength: arrowSize.pointerLength,
         pointerWidth: arrowSize.pointerWidth,
         listening: true,
         hitStrokeWidth: Math.max(16, strokeWidth),
       });
 
+      group.add(line);
+      if (geometry.kind === "connection_route" && !geometry.flowEnabled) {
+        group.add(selectionOutline);
+        return { group, primaryShape: line, selectionOutline, bindingTextRefs };
+      }
       const flowOverlay = new Konva.Line({
         x: 0,
         y: 0,
@@ -242,7 +230,6 @@ export function createNodeRenderer(params: {
         opacity: params.pipeFlowOverlayOpacity,
       });
 
-      group.add(line);
       group.add(flowOverlay);
       const flowArrow = new Konva.Arrow({
         points: [],

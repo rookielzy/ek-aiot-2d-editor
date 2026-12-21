@@ -426,15 +426,17 @@ export function resolveNodesWithUpdatedPipeStyle(
   if (intent.operations.length === 0) return undefined;
   const index = nodes.findIndex((node) => node.id === intent.id);
   const node = nodes[index];
-  if (!node || node.type !== "pipe_path") return undefined;
-  const geometry = node.geometryData;
-  if (!geometry || geometry.kind !== "pipe_path") return undefined;
-
-  const nextGeometry: PipeGeometryData = { ...geometry };
+  if (!node?.geometryData || node.type !== node.geometryData.kind) return undefined;
+  const nextGeometry = { ...node.geometryData };
   let changed = false;
   for (const operation of intent.operations) {
     switch (operation.field) {
       case "dashed":
+        if (nextGeometry.kind === "pipe_path" && nextGeometry.dashed !== operation.value) {
+          nextGeometry.dashed = operation.value;
+          changed = true;
+        }
+        break;
       case "arrowStart":
       case "arrowEnd":
       case "flowEnabled":
@@ -444,7 +446,7 @@ export function resolveNodesWithUpdatedPipeStyle(
         }
         break;
       case "cornerRadius":
-        if (nextGeometry.cornerRadius !== operation.value) {
+        if (nextGeometry.kind === "pipe_path" && nextGeometry.cornerRadius !== operation.value) {
           nextGeometry.cornerRadius = operation.value;
           changed = true;
         }

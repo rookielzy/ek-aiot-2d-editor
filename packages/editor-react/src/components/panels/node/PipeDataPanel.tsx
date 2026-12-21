@@ -20,7 +20,7 @@ export function PipeDataPanel({ node, editable, messages }: PipeStylePanelProps)
     editable,
     patchPipeGeometryStyle: (id, patch) => controller.actions.patchPipeGeometryStyle({ id, patch }),
   });
-  if (geometry?.kind !== "pipe_path") return null;
+  if (!geometry) return null;
   function patch(patch: PipeStylePatch) {
     if (editable) controller.actions.patchPipeGeometryStyle({ id: node.id, patch });
   }

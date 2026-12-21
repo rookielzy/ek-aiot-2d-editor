@@ -17,9 +17,7 @@ const props = defineProps<{ node: NodeInstance; editable: boolean }>();
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.pipeStyle);
-const geometry = computed(() =>
-  props.node.geometryData?.kind === "pipe_path" ? props.node.geometryData : null,
-);
+const geometry = computed(() => props.node.geometryData);
 const flowConfigEnabled = computed(() => props.editable && !!geometry.value?.flowEnabled);
 const signed = computed(() => geometry.value?.flowSpeedMode === "signed");
 const follow = computed(() => signed.value || geometry.value?.flowSpeedMode === "value");

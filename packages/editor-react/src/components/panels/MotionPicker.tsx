@@ -103,8 +103,8 @@ export function MotionPicker({
           {!material?.impeller &&
             !material?.valveHandle &&
             node.type !== "rect" &&
-            node.type !== "pipe_path" && <small>{labels.missingPart}</small>}
-          {!bound && node.type !== "pipe_path" && (
+            !node.geometryData && <small>{labels.missingPart}</small>}
+          {!bound && !node.geometryData && (
             <button type="button" name="motionBind" onClick={onBind}>
               {labels.bindMotion}
             </button>

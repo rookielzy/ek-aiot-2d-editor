@@ -1,5 +1,7 @@
+import { RotationEditorContext } from "../components/RotationDrawer";
 import {
   CanvasSizeMode,
+  createRotationEditor,
   EditorSchemaVersion,
   createDefaultCanvasConfig,
   createEmptyDataSources,
@@ -568,3 +570,60 @@ describe("panel control draft lifecycle", () => {
     ).toHaveLength(0);
   });
 });
+
+it.each([true, false])(
+  "offers route flow without changing the ports (editable %s)",
+  async (editable) => {
+    const controller = createEditorController({
+      initialDocument: createTopologyDocument(),
+      initialSession: { selectedNodeIds: ["route"], materials: createBuiltinMaterials() },
+    });
+    const { container } = await render(
+      <EditorControllerProvider controller={controller}>
+        <RotationEditorContext.Provider value={createRotationEditor(() => {})}>
+          <NodePropertiesPanel editable={editable} messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+        </RotationEditorContext.Provider>
+      </EditorControllerProvider>,
+    );
+    const click = async (el: HTMLElement) => {
+      await act(async () => el.click());
+    };
+    const tab = (title: string) =>
+      [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
+        (t) => t.textContent?.trim() === title,
+      )!;
+    await click(tab("动效"));
+    const toggle = () =>
+      container.querySelector<HTMLInputElement>(
+        "[role=tabpanel]:not([hidden]) input[type=checkbox]",
+      )!;
+    expect(toggle().disabled).toBe(!editable);
+    if (editable) {
+      await click(container.querySelector<HTMLElement>("[name=addMotion]")!);
+      expect(container.querySelectorAll("[name^=motion-]")).toHaveLength(1);
+      await click(container.querySelector<HTMLElement>("[name=motion-flow]")!);
+      await click(toggle());
+      const speed = container.querySelector<HTMLInputElement>(
+        "[role=tabpanel]:not([hidden]) input[type=number]",
+      )!;
+      await act(async () => speed.focus());
+      await act(async () => {
+        setNativeValue(speed, "65");
+        speed.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        speed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+
+      await click(tab("数据"));
+      expect(toggle().checked).toBe(true);
+    }
+    const saved = controller.exportDocument();
+    if (editable)
+      expect(saved.nodes.find((n) => n.id === "route")?.geometryData?.flowSpeed).toBe(65);
+    expect(saved.nodes.find((n) => n.id === "route")?.geometryData?.flowEnabled ?? false).toBe(
+      editable,
+    );
+    expect(saved.topologicalConnections).toEqual(createTopologyDocument().topologicalConnections);
+  },
+);

@@ -82,5 +82,20 @@ function reroute(): void {
       <RefreshCw :size="14" aria-hidden="true" />
       <span>{{ messages.reroute }}</span>
     </button>
+    <label v-for="field in ['arrowStart', 'arrowEnd'] as const" :key="field" :class="ui.rowCard">
+      <span>{{ uiRuntime.messages.pipeStyle[field] }}</span>
+      <input
+        type="checkbox"
+        :disabled="!editable"
+        :checked="!!geometry[field]"
+        @change="
+          editable &&
+          store.patchPipeGeometryStyle({
+            id: node.id,
+            patch: { [field]: ($event.target as HTMLInputElement).checked },
+          })
+        "
+      />
+    </label>
   </section>
 </template>

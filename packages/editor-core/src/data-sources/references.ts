@@ -102,7 +102,7 @@ export function buildDataConnectionReferenceModel(
   const sortedNodes = [...snapshot.nodes].sort((left, right) => left.id.localeCompare(right.id));
   for (const node of sortedNodes) {
     const geometry = node.geometryData;
-    if (!geometry || geometry.kind !== "pipe_path") continue;
+    if (!geometry) continue;
     if (geometry.flowBinding?.connectionId === connectionId) {
       pipeBindings.push({
         nodeId: node.id,

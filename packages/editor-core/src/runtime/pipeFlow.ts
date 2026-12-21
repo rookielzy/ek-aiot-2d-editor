@@ -1,11 +1,11 @@
 import { DEFAULT_SIGNED_FLOW } from "./signedFlow";
 import type { DeepReadonly } from "../commands/types";
 import type { PipeRuntimeValues } from "../types/runtime";
-import type { PipeGeometryData } from "../types/schema";
+import type { NodeGeometryData } from "../types/schema";
 
 /** Signed canvas px/s. Use resolvePipeFlowState for successive readings with hysteresis. */
 export function resolvePipeFlowVelocity(
-  geometry: DeepReadonly<PipeGeometryData>,
+  geometry: DeepReadonly<NodeGeometryData>,
   inputs: PipeRuntimeValues,
   previousDirection = 0,
 ): number {
@@ -16,7 +16,7 @@ const stopped = { direction: 0, velocity: 0 } as const;
 
 /** Feed direction back on the next sample, even at a zero-speed interpolation knot. */
 export function resolvePipeFlowState(
-  geometry: DeepReadonly<PipeGeometryData>,
+  geometry: DeepReadonly<NodeGeometryData>,
   inputs: PipeRuntimeValues,
   previousDirection = 0,
 ) {
@@ -46,7 +46,7 @@ export function resolvePipeFlowState(
 }
 
 function interpolateSpeed(
-  { fullScale, segments }: DeepReadonly<NonNullable<PipeGeometryData["signedFlow"]>>,
+  { fullScale, segments }: DeepReadonly<NonNullable<NodeGeometryData["signedFlow"]>>,
   magnitude: number,
   limit: number,
 ) {
@@ -62,7 +62,7 @@ function interpolateSpeed(
 }
 
 function legacyVelocity(
-  geometry: DeepReadonly<PipeGeometryData>,
+  geometry: DeepReadonly<NodeGeometryData>,
   { flow, speed }: PipeRuntimeValues,
   velocity: number,
 ) {

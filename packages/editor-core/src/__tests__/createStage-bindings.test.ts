@@ -1252,7 +1252,10 @@ it("ignores a direct transform preview targeting a connection route", () => {
     },
   });
   expect(
-    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Line>("Line")!.getAbsoluteOpacity(),
+    handle.stage
+      .findOne<Konva.Group>("#device")!
+      .findOne<Konva.Arrow>("Arrow")!
+      .getAbsoluteOpacity(),
   ).toBe(1);
   expect(pending.size).toBe(0);
 });
@@ -2034,4 +2037,62 @@ it("switches chiller artwork and independent static signals, isolating stale ima
   await Promise.resolve();
   expect(group.findOne<Konva.Text>(".style-feedback")?.text()).toContain("加载失败 · broken");
   expect(base.visible()).toBe(false);
+});
+
+it("plays route and pipe independently, follows new bends and releases the route clock", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const route = (y: number) => ({
+    ...pipe("route"),
+    type: "connection_route",
+    geometryData: {
+      kind: "connection_route" as const,
+      connectionId: "link",
+      mode: "free" as const,
+      waypoints: [],
+      clearance: 8,
+      leadLength: 16,
+      points: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y },
+      ],
+      flowEnabled: true,
+      arrowStart: true,
+      flowBinding: { connectionId: "station", deviceId: "pump", propertyId: "state" },
+      flowActiveValues: [1],
+      flowReverseValues: [2],
+      flowSpeed: 40,
+    },
+  });
+  handle.setNodes([measuredPipe, route(40)]);
+  handle.setMode(EditorMode.DISPLAY);
+  const update = (flow: number) =>
+    handle.setBindingValues({}, undefined, undefined, {
+      measured: { flow: 1, speed: 40 },
+      route: { flow },
+    });
+  update(2);
+  frame(0);
+  frame(100);
+  expect(overlay(handle.stage, "measured").dashOffset()).toBeCloseTo(20);
+  const line = overlay(handle.stage, "route");
+  expect(line.dashOffset()).toBeCloseTo(4);
+  handle.setNodes([measuredPipe, route(160)]);
+  expect(overlay(handle.stage, "route").points()).toEqual([0, 0, 100, 0, 100, 160]);
+  expect(overlay(handle.stage, "route").dashOffset()).toBeCloseTo(4);
+  handle.setMotionViewer({ mode: "static" });
+  const group = handle.stage.findOne<Konva.Group>("#route")!;
+  const arrow = group.findOne<Konva.Arrow>(".pipe-runtime-arrow")!;
+  expect(arrow.points()).toEqual([100, 90, 100, 70]);
+  expect(arrow.visible()).toBe(true);
+  update(1);
+  expect(arrow.points()).toEqual([100, 70, 100, 90]);
+  expect(group.findOne<Konva.Arrow>("Arrow")!.pointerAtBeginning()).toBe(true);
+  handle.setMotionViewer({});
+  handle.setNodes([]);
+  expect(pending.size).toBe(0);
+  handle.setNodes([route(160)]);
+  expect(overlay(handle.stage, "route").visible()).toBe(true);
+  expect(pending.size).toBe(1);
 });

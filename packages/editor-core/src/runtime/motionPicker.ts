@@ -38,6 +38,7 @@ type MotionStart =
 export function motionAvailable(type: string, materials: readonly { type: string }[]) {
   return (
     type === "pipe_path" ||
+    type === "connection_route" ||
     (supportsBodyTransform(type) &&
       (!!fallbackRenderTypeForNodeType(type) || materials.some((m) => m.type === type)))
   );
@@ -59,7 +60,7 @@ export function motionChoices(
     );
     if (matches.length) groups.push({ title, items: matches });
   }
-  if (type === "pipe_path") group(labels.individual, "flow");
+  if (type === "pipe_path" || type === "connection_route") group(labels.individual, "flow");
   else if (supportsBodyTransform(type)) {
     const styles = supportsStyleRules(type);
     if (type === "rect") group(labels.recommended, "indicator", "pulse");

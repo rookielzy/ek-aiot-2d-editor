@@ -1,7 +1,11 @@
+import { playbackDocument } from "../../__tests__/pipePlaybackFixture";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   createDeleteNodesCommand,
+  createUpdatePipeStyleCommand,
+  collectRequiredBindingSources,
+  resolvePipeFlowVelocity,
   createHeadlessEditor,
   createMoveNodesCommand,
   createNudgeNodesCommand,
@@ -1236,4 +1240,55 @@ describe("topology connection through HeadlessEditor", () => {
 
     expect(parsed).toMatchObject({ ok: false, error: expect.stringContaining(expectedMessage) });
   });
+});
+
+it("keeps one route flow through rerouting, rollback, deletion and reopen", () => {
+  const initialDocument = buildConnectedDocument();
+  initialDocument.dataSources.connections =
+    playbackDocument(initialDocument).dataSources.connections;
+  const editor = createHeadlessEditor({ initialDocument });
+  const { id: connectionId, routeNodeId: id } = initialDocument.topologicalConnections[0]!;
+  const flowSpeedBinding = { connectionId: "station", deviceId: "pump", propertyId: "speed" };
+  const patch = {
+    flowEnabled: true,
+    arrowEnd: true,
+    flowSpeedMode: "signed" as const,
+    flowSpeedBinding,
+    signedFlow: { fullScale: 100, start: 2, stop: 1 },
+  };
+  expect(editor.execute(createUpdatePipeStyleCommand({ id, patch })).status).toBe("changed");
+  expect(editor.execute(createMoveNodesCommand([{ id: "tank", patch: { x: 200 } }])).status).toBe(
+    "changed",
+  );
+  expect(
+    editor.execute(
+      createRerouteConnectionCommand({
+        connectionId,
+        waypoints: [{ id: "a", position: { x: 100, y: 80 } }],
+      }),
+    ).status,
+  ).toBe("changed");
+  const saved = editor.exportDocument();
+  expect(saved.topologicalConnections).toEqual(initialDocument.topologicalConnections);
+  expect(
+    editor.execute(
+      createRerouteConnectionCommand({
+        connectionId,
+        waypoints: [{ id: "blocked", position: { x: 20, y: 20 } }],
+      }),
+    ).status,
+  ).toBe("failed");
+  expect(editor.exportDocument()).toEqual(saved);
+  editor.execute(createDeleteNodesCommand({ targetIds: [id] }));
+  expect(collectRequiredBindingSources(editor.exportDocument())).toEqual([]);
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(saved);
+  const reopened = parseEditorDocumentJson(JSON.stringify(saved));
+  if (!reopened.ok) throw Error(reopened.error);
+  const geometry = reopened.value.nodes.find((n) => n.id === id)!.geometryData!;
+  expect(geometry).toMatchObject({ ...patch, kind: "connection_route", connectionId });
+  expect(collectRequiredBindingSources(reopened.value)).toEqual([flowSpeedBinding]);
+  expect(resolvePipeFlowVelocity(geometry, { speed: -25 })).toBe(-30);
+  editor.redo();
+  expect(editor.exportDocument().topologicalConnections).toEqual([]);
 });

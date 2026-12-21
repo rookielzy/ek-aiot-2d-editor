@@ -1,9 +1,11 @@
+import { rotationEditorKey } from "../app/rotationEditor";
 import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
-import { createApp, defineComponent, h, nextTick } from "vue";
+import { createApp, defineComponent, h, nextTick, provide } from "vue";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  createRotationEditor,
   EditorSchemaVersion,
   type EditorDocument,
   type NodeInstance,
@@ -133,6 +135,10 @@ function mountEditor(
   const themeTokens = resolveEditorUiThemeTokens("light");
   const root = defineComponent({
     setup() {
+      provide(
+        rotationEditorKey,
+        createRotationEditor(() => {}),
+      );
       provideEditorStore(store);
       provideEditorOwner({});
       provideEditorUiRuntime({
@@ -225,3 +231,53 @@ describe("node name editing", () => {
     ).toBe("连接路径一");
   });
 });
+
+it.each([true, false])(
+  "offers route flow without changing the ports (editable %s)",
+  async (editable) => {
+    const { container, store } = mountEditor({
+      document: buildTopologyDocument(),
+      selectedNodeId: "route",
+      editable,
+    });
+    const click = async (el: HTMLElement) => {
+      el.click();
+      await nextTick();
+    };
+    const tab = (title: string) =>
+      [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
+        (t) => t.textContent?.trim() === title,
+      )!;
+    await click(tab("动效"));
+    const toggle = () =>
+      container.querySelector<HTMLInputElement>(
+        "[role=tabpanel]:not([hidden]) input[type=checkbox]",
+      )!;
+    expect(toggle().disabled).toBe(!editable);
+    if (editable) {
+      await click(container.querySelector<HTMLElement>("[name=addMotion]")!);
+      expect(container.querySelectorAll("[name^=motion-]")).toHaveLength(1);
+      await click(container.querySelector<HTMLElement>("[name=motion-flow]")!);
+      await click(toggle());
+      const speed = container.querySelector<HTMLInputElement>(
+        "[role=tabpanel]:not([hidden]) input[type=number]",
+      )!;
+      speed.focus();
+      speed.value = "65";
+      speed.dispatchEvent(new Event("input", { bubbles: true }));
+      await nextTick();
+      speed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await nextTick();
+
+      await click(tab("数据"));
+      expect(toggle().checked).toBe(true);
+    }
+    const saved = store.exportDocument();
+    if (editable)
+      expect(saved.nodes.find((n) => n.id === "route")?.geometryData?.flowSpeed).toBe(65);
+    expect(saved.nodes.find((n) => n.id === "route")?.geometryData?.flowEnabled ?? false).toBe(
+      editable,
+    );
+    expect(saved.topologicalConnections).toEqual(buildTopologyDocument().topologicalConnections);
+  },
+);

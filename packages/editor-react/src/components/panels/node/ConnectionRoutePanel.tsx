@@ -80,6 +80,23 @@ export function ConnectionRoutePanel({ node, editable, messages }: ConnectionRou
       >
         {msg.reroute}
       </button>
+      {(["arrowStart", "arrowEnd"] as const).map((field) => (
+        <label key={field} className="flex items-center justify-between">
+          {messages.pipeStyle[field]}
+          <input
+            type="checkbox"
+            disabled={!editable}
+            checked={!!geometry[field]}
+            onChange={(event) =>
+              editable &&
+              controller.actions.patchPipeGeometryStyle({
+                id: node.id,
+                patch: { [field]: event.currentTarget.checked },
+              })
+            }
+          />
+        </label>
+      ))}
     </section>
   );
 }

@@ -398,7 +398,7 @@ export function createPasteNodesCommand(
       for (const pastedNode of draft.nodes) {
         if (!pastedNodeIdSet.has(pastedNode.id)) continue;
         const geometry = pastedNode.geometryData;
-        if (!geometry || geometry.kind !== "pipe_path") continue;
+        if (!geometry) continue;
         if (
           geometry.flowBinding &&
           Object.prototype.hasOwnProperty.call(

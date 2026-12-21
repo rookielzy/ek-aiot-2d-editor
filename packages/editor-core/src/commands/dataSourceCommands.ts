@@ -468,7 +468,7 @@ export function createDeleteDataConnectionCommand(
       let pipeBindingCount = 0;
       for (const node of draft.nodes) {
         const geometry = node.geometryData;
-        if (!geometry || geometry.kind !== "pipe_path") continue;
+        if (!geometry) continue;
         let matched = false;
         if (geometry.flowBinding?.connectionId === frozenIntent.connectionId) {
           pipeBindingCount += 1;

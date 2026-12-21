@@ -138,23 +138,23 @@ export function createNodeRenderUpdate(params: {
     if (!(render.primaryShape instanceof Konva.Arrow)) return false;
 
     const geometry = node.geometryData;
-    if (!geometry || geometry.kind !== "pipe_path") return false;
+    if (!geometry || geometry.kind !== node.type) return false;
 
     const points: number[] = [];
     for (const point of geometry.points) points.push(point.x, point.y);
 
-    const rounded = geometry.cornerRadius === 0;
+    const rounded = geometry.kind === "connection_route" || geometry.cornerRadius === 0;
     const strokeWidth = node.visual.strokeWidth;
     const arrowSize = resolvePipeArrowSize(strokeWidth);
     render.primaryShape.points(points);
     render.primaryShape.stroke(node.visual.stroke);
     render.primaryShape.fill(node.visual.stroke);
     render.primaryShape.strokeWidth(strokeWidth);
-    render.primaryShape.dash(geometry.dashed ? [12, 12] : []);
+    render.primaryShape.dash(geometry.kind === "pipe_path" && geometry.dashed ? [12, 12] : []);
     render.primaryShape.lineJoin(rounded ? "round" : "miter");
     render.primaryShape.lineCap(rounded ? "round" : "butt");
-    render.primaryShape.pointerAtBeginning(geometry.arrowStart);
-    render.primaryShape.pointerAtEnding(geometry.arrowEnd);
+    render.primaryShape.pointerAtBeginning(!!geometry.arrowStart);
+    render.primaryShape.pointerAtEnding(!!geometry.arrowEnd);
     render.primaryShape.pointerLength(arrowSize.pointerLength);
     render.primaryShape.pointerWidth(arrowSize.pointerWidth);
     render.primaryShape.hitStrokeWidth(Math.max(16, strokeWidth));
@@ -172,19 +172,8 @@ export function createNodeRenderUpdate(params: {
     return true;
   }
 
-  function updateConnectionRouteRender(render: NodeRenderRef, node: NodeInstance): boolean {
-    if (!(render.primaryShape instanceof Konva.Line)) return false;
-    const geometry = node.geometryData;
-    if (!geometry || geometry.kind !== "connection_route") return false;
-    render.primaryShape.points(geometry.points.flatMap((point) => [point.x, point.y]));
-    render.primaryShape.stroke(node.visual.stroke);
-    render.primaryShape.strokeWidth(node.visual.strokeWidth);
-    render.primaryShape.hitStrokeWidth(Math.max(16, node.visual.strokeWidth));
-    return true;
-  }
-
   function updatePrimaryShape(render: NodeRenderRef, node: NodeInstance): boolean {
-    if (node.type === "connection_route") return updateConnectionRouteRender(render, node);
+    if (node.type === "connection_route") return updatePipeNodeRender(render, node);
     const renderType = params.resolveRenderTypeForNodeType(node.type);
     if (renderType === null) return updateMissingMaterialNodeRender(render, node);
     if (renderType === "rect") return updateRectNodeRender(render, node);
@@ -233,7 +222,8 @@ export function createNodeRenderUpdate(params: {
     if (prev.type === "connection_route") {
       return (
         prev.geometryData?.kind !== "connection_route" ||
-        next.geometryData?.kind !== "connection_route"
+        next.geometryData?.kind !== "connection_route" ||
+        !!prev.geometryData.flowEnabled !== !!next.geometryData.flowEnabled
       );
     }
 

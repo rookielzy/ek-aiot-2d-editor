@@ -64,13 +64,18 @@ export interface PipeDataFieldBinding {
   propertyId: string;
 }
 
-export interface PipeGeometryData {
+export interface PipeGeometryData extends PathStyle {
   kind: "pipe_path";
   points: PipePoint[];
   cornerRadius: number;
   dashed: boolean;
   arrowStart: boolean;
   arrowEnd: boolean;
+}
+
+export interface PathStyle {
+  arrowStart?: boolean;
+  arrowEnd?: boolean;
   flowEnabled?: boolean;
   flowBinding?: PipeDataFieldBinding;
   flowActiveValues?: PipeFlowControlValue[];
@@ -91,7 +96,7 @@ export interface ConnectionRouteWaypointData {
   position: PipePoint;
 }
 
-export interface ConnectionRouteGeometryData {
+export interface ConnectionRouteGeometryData extends PathStyle {
   kind: "connection_route";
   connectionId: string;
   mode: "orthogonal" | "free";

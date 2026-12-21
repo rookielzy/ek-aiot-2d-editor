@@ -62,8 +62,10 @@ function NodeTabs({
   renderType: MaterialRenderType | null;
 }) {
   const snapshot = useEditorSnapshot();
+  const isRoute = node.type === "connection_route";
   const [activeTab, setActiveTab] = useState(() => {
     if (selectedBinding?.nodeId === node.id) return "data";
+    if (isRoute) return "style";
     const geometry = node.geometryData;
     if (node.type === "pipe_path")
       return geometry?.kind === "pipe_path" &&
@@ -97,7 +99,7 @@ function NodeTabs({
     }
   }, [request]);
   const showMotionTab =
-    renderType && (renderType === "pipe_path" || supportsBodyTransform(node.type));
+    isRoute || (renderType && (renderType === "pipe_path" || supportsBodyTransform(node.type)));
   const common = { node, editable, messages };
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="ek-node-tabs">
@@ -126,7 +128,7 @@ function NodeTabs({
               }}
             />
           )}
-          {renderType === "pipe_path" ? (
+          {isRoute || renderType === "pipe_path" ? (
             <PipeDataPanel {...common} />
           ) : (
             <RotationPanel key={JSON.stringify([editable, node.motion?.rotation])} {...common} />
@@ -134,7 +136,7 @@ function NodeTabs({
         </TabsContent>
       )}
       <TabsContent value="data" className="ek-property-stack">
-        {renderType === "pipe_path" ? (
+        {isRoute || renderType === "pipe_path" ? (
           <PipeDataPanel {...common} />
         ) : (
           <div ref={bindingRef} tabIndex={-1}>
@@ -143,18 +145,24 @@ function NodeTabs({
         )}
       </TabsContent>
       <TabsContent value="style" className="ek-property-stack">
-        {renderType === "pipe_path" ? <PipeStylePanel {...common} /> : null}
-        {node.type === "pipe_path" ? <VisualConnectionPromotionPanel {...common} /> : null}
-        <NodeAppearancePanel {...common} renderType={renderType} />
-        <NodeGeometryPanel {...common} renderType={renderType} />
-        {renderType !== "pipe_path" ? (
-          <ConnectionPortsPanel
-            {...common}
-            connectionPortCatalog={connectionPortCatalog}
-            editTarget={connectionPortEditTarget}
-            onEditTargetChange={onConnectionPortEditTargetChange}
-          />
-        ) : null}
+        {isRoute ? (
+          <ConnectionRoutePanel {...common} />
+        ) : (
+          <>
+            {renderType === "pipe_path" ? <PipeStylePanel {...common} /> : null}
+            {node.type === "pipe_path" ? <VisualConnectionPromotionPanel {...common} /> : null}
+            <NodeAppearancePanel {...common} renderType={renderType} />
+            <NodeGeometryPanel {...common} renderType={renderType} />
+            {renderType !== "pipe_path" ? (
+              <ConnectionPortsPanel
+                {...common}
+                connectionPortCatalog={connectionPortCatalog}
+                editTarget={connectionPortEditTarget}
+                onEditTargetChange={onConnectionPortEditTargetChange}
+              />
+            ) : null}
+          </>
+        )}
       </TabsContent>
     </Tabs>
   );
@@ -200,21 +208,12 @@ export function NodePropertiesPanel(props: NodePropertiesPanelProps) {
               </PanelCard>
             ) : null}
 
-            {selectedNode.type === "connection_route" ? (
-              <ConnectionRoutePanel
-                key={selectedNode.id}
-                node={selectedNode}
-                editable={editable}
-                messages={messages}
-              />
-            ) : (
-              <NodeTabs
-                key={selectedNode.id}
-                {...props}
-                node={selectedNode}
-                renderType={renderType}
-              />
-            )}
+            <NodeTabs
+              key={selectedNode.id}
+              {...props}
+              node={selectedNode}
+              renderType={renderType}
+            />
           </>
         ) : null}
       </div>

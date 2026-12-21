@@ -105,7 +105,7 @@ export function countDataConnectionReferences(
   if (nodes) {
     for (const node of nodes) {
       const geometry = node.geometryData;
-      if (!geometry || geometry.kind !== "pipe_path") continue;
+      if (!geometry) continue;
       if (geometry.flowBinding?.connectionId === connectionId) pipeBindingCount += 1;
       if (geometry.flowSpeedBinding?.connectionId === connectionId) pipeBindingCount += 1;
     }

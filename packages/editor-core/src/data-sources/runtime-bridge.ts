@@ -335,7 +335,7 @@ export function projectDataSourceRuntimeValues(
         }
       }
       const geometry = node.geometryData;
-      if (!geometry || geometry.kind !== "pipe_path") continue;
+      if (!geometry) continue;
       if (!geometry.flowBinding && !geometry.flowSpeedBinding) continue;
 
       const entry: { flow?: BindingRuntimeValue; speed?: BindingRuntimeValue } = {};

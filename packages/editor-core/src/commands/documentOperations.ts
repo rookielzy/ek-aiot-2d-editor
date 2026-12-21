@@ -20,6 +20,7 @@ import type {
   NodeInstance,
   PipeDataFieldBinding,
   PipeGeometryData,
+  PathStyle,
 } from "../types/schema";
 import { isTextNodeType } from "../utils/nodeTypes";
 import type { DeepReadonly } from "./types";
@@ -350,10 +351,17 @@ function clonePipeGeometryData(geometry: DeepReadonly<PipeGeometryData>): PipeGe
     points: geometry.points.map((point) => ({ x: point.x, y: point.y })),
     cornerRadius: geometry.cornerRadius,
     dashed: geometry.dashed,
+    ...clonePathStyle(geometry),
     arrowStart: geometry.arrowStart,
     arrowEnd: geometry.arrowEnd,
   };
 
+  return next;
+}
+function clonePathStyle(geometry: DeepReadonly<PathStyle>): PathStyle {
+  const next: PathStyle = {};
+  if (typeof geometry.arrowStart === "boolean") next.arrowStart = geometry.arrowStart;
+  if (typeof geometry.arrowEnd === "boolean") next.arrowEnd = geometry.arrowEnd;
   if (typeof geometry.flowEnabled === "boolean") next.flowEnabled = geometry.flowEnabled;
   if (geometry.flowBinding) next.flowBinding = clonePipeDataFieldBinding(geometry.flowBinding);
   if (Array.isArray(geometry.flowActiveValues)) {
@@ -479,6 +487,7 @@ function cloneConnectionRouteGeometryData(
   geometry: DeepReadonly<ConnectionRouteGeometryData>,
 ): ConnectionRouteGeometryData {
   return {
+    ...clonePathStyle(geometry),
     kind: "connection_route",
     connectionId: geometry.connectionId,
     mode: geometry.mode,

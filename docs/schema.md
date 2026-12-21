@@ -280,6 +280,8 @@ material 定义变化不会修改、补全或重新解释已保存节点的端�
 - `points`：至少两个有限的 node-local canonical 路径点
 - `clearance`：非负安全间距；首版默认 `8`
 - `leadLength`：正数端口引出长度；首版默认 `16`
+- `arrowStart?`、`arrowEnd?` 为布尔值，分别控制源端和目标端的设计箭头，默认关闭。
+- 可选的 `flowEnabled`、`flowBinding`、`flowActiveValues`、`flowReverseValues`、`flowSpeedMode`、`flowSpeed`、`flowSpeedBinding`、`signedFlow` 与上文自由管道字段同义。通过 `createUpdatePipeStyleCommand` 传入路径节点 ID 更新。流动配置只存于路径节点，绑定中的 `connectionId` 指数据源连接，外层 `connectionId` 指拓扑连接。
 
 连接路径节点的 `visual.x/y/width/height` 由路由器返回的世界路径投影得到。自动拐点保存在
 `points` 中并可重新生成；只有 `waypoints`、mode 和路由参数属于持久路线约束。

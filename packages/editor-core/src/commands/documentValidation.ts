@@ -813,6 +813,77 @@ function parseFinitePoint(value: JsonValue, path: string): { x: number; y: numbe
   };
 }
 
+function parsePathStyle(geometryObj: JsonObject, geometryDataPath: string) {
+  const arrowStartPath = pathKey(geometryDataPath, "arrowStart");
+  const arrowStartValue = getField(geometryObj, "arrowStart");
+  const arrowStart =
+    arrowStartValue === undefined ? undefined : requireBoolean(arrowStartValue, arrowStartPath);
+
+  const arrowEndPath = pathKey(geometryDataPath, "arrowEnd");
+  const arrowEndValue = getField(geometryObj, "arrowEnd");
+  const arrowEnd =
+    arrowEndValue === undefined ? undefined : requireBoolean(arrowEndValue, arrowEndPath);
+
+  const flowEnabledPath = pathKey(geometryDataPath, "flowEnabled");
+  const flowEnabledValue = getField(geometryObj, "flowEnabled");
+  const flowEnabled =
+    flowEnabledValue === undefined ? undefined : requireBoolean(flowEnabledValue, flowEnabledPath);
+
+  const flowBindingPath = pathKey(geometryDataPath, "flowBinding");
+  const flowBindingValue = getField(geometryObj, "flowBinding");
+  const flowBinding =
+    flowBindingValue === undefined
+      ? undefined
+      : parsePipeDataFieldBinding(flowBindingValue, flowBindingPath);
+
+  const flowActiveValues = parsePipeFlowValueList(
+    geometryObj,
+    "flowActiveValues",
+    geometryDataPath,
+  );
+  const flowReverseValues = parsePipeFlowValueList(
+    geometryObj,
+    "flowReverseValues",
+    geometryDataPath,
+  );
+
+  const flowSpeedModePath = pathKey(geometryDataPath, "flowSpeedMode");
+  const flowSpeedModeValue = getField(geometryObj, "flowSpeedMode");
+  const flowSpeedMode =
+    flowSpeedModeValue === undefined
+      ? undefined
+      : requirePipeFlowSpeedMode(flowSpeedModeValue, flowSpeedModePath);
+
+  const rawSigned = getField(geometryObj, "signedFlow");
+  const signedFlow = rawSigned === undefined ? undefined : parseSignedFlow(rawSigned);
+  if (signedFlow === null)
+    invalidValue(pathKey(geometryDataPath, "signedFlow"), "valid signed flow mapping");
+  const flowSpeedPath = pathKey(geometryDataPath, "flowSpeed");
+  const flowSpeedValue = getField(geometryObj, "flowSpeed");
+  const flowSpeed =
+    flowSpeedValue === undefined ? undefined : requireFiniteNumber(flowSpeedValue, flowSpeedPath);
+  if (flowSpeed !== undefined && flowSpeed < 0) outOfRange(flowSpeedPath, ">= 0");
+
+  const flowSpeedBindingPath = pathKey(geometryDataPath, "flowSpeedBinding");
+  const flowSpeedBindingValue = getField(geometryObj, "flowSpeedBinding");
+  const flowSpeedBinding =
+    flowSpeedBindingValue === undefined
+      ? undefined
+      : parsePipeDataFieldBinding(flowSpeedBindingValue, flowSpeedBindingPath);
+
+  return {
+    arrowStart,
+    arrowEnd,
+    flowEnabled,
+    ...(flowBinding ? { flowBinding } : {}),
+    flowActiveValues,
+    flowReverseValues,
+    flowSpeedMode,
+    ...(signedFlow ? { signedFlow } : {}),
+    flowSpeed,
+    ...(flowSpeedBinding ? { flowSpeedBinding } : {}),
+  };
+}
 function parseConnectionRouteGeometry(
   value: JsonValue,
   path: string,
@@ -868,7 +939,16 @@ function parseConnectionRouteGeometry(
   );
   if (leadLength <= 0) outOfRange(leadLengthPath, "> 0");
 
-  return { kind: "connection_route", connectionId, mode, waypoints, points, clearance, leadLength };
+  return {
+    ...parsePathStyle(geometry, path),
+    kind: "connection_route",
+    connectionId,
+    mode,
+    waypoints,
+    points,
+    clearance,
+    leadLength,
+  };
 }
 
 function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean): NodeInstance {
@@ -930,80 +1010,15 @@ function parseNodeInstance(value: JsonValue, path: string, parsePorts: boolean):
     const dashedValue = getField(geometryObj, "dashed");
     const dashed = dashedValue === undefined ? false : requireBoolean(dashedValue, dashedPath);
 
-    const arrowStartPath = pathKey(geometryDataPath, "arrowStart");
-    const arrowStartValue = getField(geometryObj, "arrowStart");
-    const arrowStart =
-      arrowStartValue === undefined ? false : requireBoolean(arrowStartValue, arrowStartPath);
-
-    const arrowEndPath = pathKey(geometryDataPath, "arrowEnd");
-    const arrowEndValue = getField(geometryObj, "arrowEnd");
-    const arrowEnd =
-      arrowEndValue === undefined ? false : requireBoolean(arrowEndValue, arrowEndPath);
-
-    const flowEnabledPath = pathKey(geometryDataPath, "flowEnabled");
-    const flowEnabledValue = getField(geometryObj, "flowEnabled");
-    const flowEnabled =
-      flowEnabledValue === undefined
-        ? undefined
-        : requireBoolean(flowEnabledValue, flowEnabledPath);
-
-    const flowBindingPath = pathKey(geometryDataPath, "flowBinding");
-    const flowBindingValue = getField(geometryObj, "flowBinding");
-    const flowBinding =
-      flowBindingValue === undefined
-        ? undefined
-        : parsePipeDataFieldBinding(flowBindingValue, flowBindingPath);
-
-    const flowActiveValues = parsePipeFlowValueList(
-      geometryObj,
-      "flowActiveValues",
-      geometryDataPath,
-    );
-    const flowReverseValues = parsePipeFlowValueList(
-      geometryObj,
-      "flowReverseValues",
-      geometryDataPath,
-    );
-
-    const flowSpeedModePath = pathKey(geometryDataPath, "flowSpeedMode");
-    const flowSpeedModeValue = getField(geometryObj, "flowSpeedMode");
-    const flowSpeedMode =
-      flowSpeedModeValue === undefined
-        ? undefined
-        : requirePipeFlowSpeedMode(flowSpeedModeValue, flowSpeedModePath);
-
-    const rawSigned = getField(geometryObj, "signedFlow");
-    const signedFlow = rawSigned === undefined ? undefined : parseSignedFlow(rawSigned);
-    if (signedFlow === null)
-      invalidValue(pathKey(geometryDataPath, "signedFlow"), "valid signed flow mapping");
-    const flowSpeedPath = pathKey(geometryDataPath, "flowSpeed");
-    const flowSpeedValue = getField(geometryObj, "flowSpeed");
-    const flowSpeed =
-      flowSpeedValue === undefined ? undefined : requireFiniteNumber(flowSpeedValue, flowSpeedPath);
-    if (flowSpeed !== undefined && flowSpeed < 0) outOfRange(flowSpeedPath, ">= 0");
-
-    const flowSpeedBindingPath = pathKey(geometryDataPath, "flowSpeedBinding");
-    const flowSpeedBindingValue = getField(geometryObj, "flowSpeedBinding");
-    const flowSpeedBinding =
-      flowSpeedBindingValue === undefined
-        ? undefined
-        : parsePipeDataFieldBinding(flowSpeedBindingValue, flowSpeedBindingPath);
-
+    const style = parsePathStyle(geometryObj, geometryDataPath);
     geometryData = {
       kind: "pipe_path",
       points,
       cornerRadius,
       dashed,
-      arrowStart,
-      arrowEnd,
-      flowEnabled,
-      ...(flowBinding ? { flowBinding } : {}),
-      flowActiveValues,
-      flowReverseValues,
-      flowSpeedMode,
-      ...(signedFlow ? { signedFlow } : {}),
-      flowSpeed,
-      ...(flowSpeedBinding ? { flowSpeedBinding } : {}),
+      ...style,
+      arrowStart: style.arrowStart ?? false,
+      arrowEnd: style.arrowEnd ?? false,
     };
   } else if (type === "pipe_path" || type === "connection_route") {
     missingField(geometryDataPath);
@@ -1248,7 +1263,7 @@ function validatePipeDataBindings(
 ): void {
   nodes.forEach((node, index) => {
     const geometry = node.geometryData;
-    if (!geometry || geometry.kind !== "pipe_path") return;
+    if (!geometry) return;
     const geometryPath = pathKey(pathIndex("nodes", index), "geometryData");
     if (
       geometry.flowBinding &&

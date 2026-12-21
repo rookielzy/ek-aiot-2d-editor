@@ -1,6 +1,6 @@
 import type { PipeStylePatch } from "../commands/pipeCommands";
 import type { DeepReadonly } from "../commands/types";
-import type { PipeFlowControlValue, PipeGeometryData, PipeDataFieldBinding } from "../types/schema";
+import type { PipeFlowControlValue, NodeGeometryData, PipeDataFieldBinding } from "../types/schema";
 import type { DiscoveredDeviceRealtimeProperty } from "./runtime-bridge";
 import type { DataConnection, DataParameterType } from "./types";
 import { hasStandardDeviceEndpoints } from "./device-realtime";
@@ -47,7 +47,7 @@ export function parsePipeFlowValues(raw: string, type?: DataParameterType): Pipe
 }
 
 export function projectPipeFlowConditions(
-  geometry: DeepReadonly<PipeGeometryData>,
+  geometry: DeepReadonly<NodeGeometryData>,
   field: DiscoveredDeviceRealtimeProperty | undefined,
   labels: { yes: string; no: string; forwardValues: string; reverseValues: string },
   offline: boolean,

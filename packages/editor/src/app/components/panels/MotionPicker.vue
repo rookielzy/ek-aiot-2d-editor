@@ -97,12 +97,12 @@ function choose(choice: MotionChoice) {
           !material?.impeller &&
           !material?.valveHandle &&
           node.type !== 'rect' &&
-          node.type !== 'pipe_path'
+          !node.geometryData
         "
         >{{ labels.missingPart }}</small
       >
       <button
-        v-if="!bound && node.type !== 'pipe_path'"
+        v-if="!bound && !node.geometryData"
         type="button"
         name="motionBind"
         @click="$emit('bind')"
