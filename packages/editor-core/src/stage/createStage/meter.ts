@@ -41,10 +41,11 @@ export function createTransitions() {
     durationMs: number,
     speed: number,
     paint: (value: number, active: boolean) => void,
+    initial = target,
   ) {
     seen.add(id);
     const old = states.get(id);
-    const state = old?.key === key ? old : { key, value: target, target, remaining: 0 };
+    const state = old?.key === key ? old : { key, value: initial, target: initial, remaining: 0 };
     if (state.target !== target) {
       state.target = target;
       state.remaining = durationMs / 1000;
@@ -97,9 +98,9 @@ export function createMeters() {
     speed: number,
     still: boolean,
   ) {
-    const x = w / 2,
-      y = h / 2,
-      r = Math.min(w, h) * 0.44;
+    const x = (w * (rule.pivotX ?? 50)) / 100,
+      y = (h * (rule.pivotY ?? 50)) / 100,
+      r = Math.min(x, y, w - x, h - y) * 0.88;
     const span = rule.endAngle - rule.startAngle;
     group.add(
       new Konva.Circle({ x, y, radius: r, fill: "#0f172a" }),

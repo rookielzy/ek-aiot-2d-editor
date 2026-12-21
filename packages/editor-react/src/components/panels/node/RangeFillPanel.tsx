@@ -1,6 +1,7 @@
 import { useState, useContext, useEffect } from "react";
 import {
   fillDraft,
+  meterPointInputs,
   fillKinds,
   fillInputs,
   decodeFill,
@@ -20,7 +21,7 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
   const missing =
     !!draft.pointId && !node.businessData.dataBindings.some((b) => b.id === draft.pointId);
   const ready = !missing && !!getNodeDeviceBinding(document, node.id) && !!draft.propertyId.trim();
-  useEffect(() => () => editor.previewFill(node.id, null), [editor, node.id, draft]);
+  useEffect(() => () => editor.previewFill(node.id, null), [editor, node.id, draft, missing]);
   function save(remove = false) {
     if (!editable || (!remove && (!rule || !ready))) return;
     editor.previewFill(node.id, null);
@@ -105,6 +106,18 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
           <p>{labels.meterHint}</p>
           {draft.pointId && !missing && (
             <>
+              {meterPointInputs.map((f) => (
+                <label className="ek-editor-react__field" key={f.key}>
+                  {labels[f.label]}
+                  <input
+                    className="ek-editor-react__input"
+                    name={f.key}
+                    type={f.type}
+                    value={draft[f.key]}
+                    onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
+                  />
+                </label>
+              ))}
               <label className="flex justify-between">
                 {labels.meterBold}
                 <input
@@ -136,7 +149,7 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
           type="button"
           variant="outline"
           name="fillPreview"
-          disabled={!rule}
+          disabled={!rule || missing}
           onClick={() =>
             editable &&
             rule &&

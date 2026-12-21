@@ -61,8 +61,6 @@ it("retains the meter point identity through rename, deletion, undo and reopen",
     precision: 1,
     durationMs: 250,
     pointId: "temp",
-    bold: true,
-    rollMs: 200,
   };
   expect(editor.execute(createSetRangeFillCommand("device", rule)).status).toBe("changed");
   expect(

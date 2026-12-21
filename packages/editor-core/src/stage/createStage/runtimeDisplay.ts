@@ -483,25 +483,42 @@ export function createRuntimeDisplay(params: {
         const simulate = selected && draft && meter.propertyId === bindingRef.binding.propertyId;
         const text = formatBindingRuntimeText({
           mode,
-          binding: bindingRef.binding,
+          binding:
+            selected && meter.pointPrefix
+              ? {
+                  ...bindingRef.binding,
+                  format: { ...bindingRef.binding.format, prefix: meter.pointPrefix },
+                }
+              : bindingRef.binding,
           bindingValues,
           nodeValues: simulate ? { [meter.propertyId]: draft.sample ?? null } : nodeValues,
           nodeEnumLabels: simulate ? undefined : labels,
         });
         const shape = bindingRef.textShape;
-        shape.text(simulate ? messages.simulated + " · " + text : text);
+        const display = simulate ? messages.simulated + " · " + text : text;
+        shape.text(display);
+        const visual = bindingRef.binding.relativeVisual;
+        shape.fill(selected && meter.pointColor ? meter.pointColor : visual.fill || "#0f172a");
+        shape.fontSize(
+          selected && meter.pointSize ? meter.pointSize : Math.max(8, visual.fontSize),
+        );
         shape.fontStyle(selected && meter.bold ? "bold" : "normal");
         if (
           !selected ||
           !meter.rollMs ||
-          !live() ||
+          (!live() && !simulate) ||
           !shape.visible() ||
           motionMode(nodeId) !== "full"
         )
           continue;
         const { propertyId, format } = bindingRef.binding;
-        const value = nodeValues?.[propertyId];
-        if (typeof value !== "number" || !Number.isFinite(value) || labels?.[propertyId]) continue;
+        const value = simulate ? draft.sample : nodeValues?.[propertyId];
+        if (
+          typeof value !== "number" ||
+          !Number.isFinite(value) ||
+          (!simulate && labels?.[propertyId])
+        )
+          continue;
         rolls.follow(
           nodeId,
           JSON.stringify([meter.pointId, propertyId]),
@@ -511,9 +528,10 @@ export function createRuntimeDisplay(params: {
           (n, active) =>
             shape.text(
               active
-                ? text + "  (" + n.toFixed(format.precision) + (n < value ? " ↑)" : " ↓)")
-                : text,
+                ? display + "  (" + n.toFixed(format.precision) + (n < value ? " ↑)" : " ↓)")
+                : display,
             ),
+          simulate ? (value === meter.min ? meter.max : meter.min) : value,
         );
       }
     }

@@ -80,13 +80,18 @@ export type MeterRule = {
   min: number;
   max: number;
   unit: string;
-  pointId?: string;
-  bold?: boolean;
-  rollMs?: number;
+  pivotX?: number;
+  pivotY?: number;
   startAngle: number;
   endAngle: number;
   precision: number;
   durationMs: number;
+  pointId?: string;
+  bold?: boolean;
+  rollMs?: number;
+  pointPrefix?: string;
+  pointColor?: string;
+  pointSize?: number;
 };
 export type RangeFill =
   | MeterRule

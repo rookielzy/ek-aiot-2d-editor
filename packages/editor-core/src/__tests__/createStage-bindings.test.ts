@@ -2491,14 +2491,17 @@ it("maps both liquid directions to the circle diameter in a tall box", () => {
   }
 });
 
-it("moves the meter through the signed arc, keeping the exact reading and direction visible", () => {
-  const { handle } = setup(true, (type) => ({
+function setupMeter() {
+  return setup(true, (type) => ({
     type,
     name: type,
     category: MaterialCategory.HVAC,
     thumbnail: "",
     defaultVisual: { renderType: "image", width: 100, height: 60, src: "meter.svg" },
   }));
+}
+it("moves the meter through the signed arc, keeping the exact reading and direction visible", () => {
+  const { handle } = setupMeter();
   const { frame } = manualFrames();
   const rangeFill = {
     kind: "meter" as const,
@@ -2535,13 +2538,7 @@ it("moves the meter through the signed arc, keeping the exact reading and direct
 });
 
 it("keeps independent meter channels and rolls only the selected point alongside its current value", () => {
-  const { handle } = setup(true, (type) => ({
-    type,
-    name: type,
-    category: MaterialCategory.HVAC,
-    thumbnail: "",
-    defaultVisual: { renderType: "image", width: 100, height: 60, src: "meter.svg" },
-  }));
+  const { handle } = setupMeter();
   const { frame } = manualFrames();
   const node = device();
   node.businessData.dataBindings.push({
@@ -2573,14 +2570,30 @@ it("keeps independent meter channels and rolls only the selected point alongside
     paused: false,
     rate: 1,
     sample: 42,
-    rangeFill: { ...rangeFill, propertyId: "h" },
+    rangeFill: {
+      ...rangeFill,
+      propertyId: "h",
+      pointPrefix: "Humidity live ",
+      pointColor: "#123456",
+      pointSize: 21,
+      pivotX: 35,
+      pivotY: 40,
+    },
   });
   const previewText = () =>
     handle.stage.find<Konva.Text>("Text").find((t) => t.text().includes("Humidity"))!;
-  expect(previewText().text()).toContain("42 %");
+  expect(previewText().text()).toContain("Humidity live 42 %");
+  expect(previewText().fill()).toBe("#123456");
+  expect(previewText().fontSize()).toBe(21);
   expect(previewText().fontStyle()).toBe("bold");
+  frame(0);
+  frame(100);
+  expect(previewText().text()).toContain("21 ↑");
+  expect(handle.stage.findOne(".meter-needle")!.position()).toEqual({ x: 35, y: 24 });
   handle.setMotionPreview(null);
   expect(previewText().fontStyle()).toBe("normal");
+  expect(previewText().fill()).toBe("#222");
+  expect(previewText().fontSize()).toBe(14);
   expect(previewText().text()).not.toContain("42");
   handle.setNodes([{ ...node, type: "thermo_hygrometer", motion: { rangeFill } }]);
   handle.setMode(EditorMode.DISPLAY);
@@ -2606,13 +2619,7 @@ it.each([
   ["pressure_sensor", 120, "120.0 MPa · 超限", 405],
   ["electricity_meter", 65, "65.0 kW · 负载 65%", 310.5],
 ] as const)("retains the static meter reading on %s", (type, value, text, angle) => {
-  const { handle } = setup(true, (name) => ({
-    type: name,
-    name,
-    category: MaterialCategory.HVAC,
-    thumbnail: "",
-    defaultVisual: { renderType: "image", width: 100, height: 60, src: "meter.svg" },
-  }));
+  const { handle } = setupMeter();
   const rangeFill = {
     kind: "meter" as const,
     enabled: true,

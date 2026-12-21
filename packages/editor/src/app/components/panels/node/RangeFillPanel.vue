@@ -2,6 +2,7 @@
 import { computed, inject, reactive, onBeforeUnmount, watch } from "vue";
 import {
   fillDraft,
+  meterPointInputs,
   fillKinds,
   fillInputs,
   decodeFill,
@@ -32,6 +33,7 @@ const ready = computed(
 );
 const stop = () => editor.previewFill(props.node.id, null);
 watch(draft, stop);
+watch(missing, stop);
 onBeforeUnmount(stop);
 function save(remove = false) {
   if (!props.editable || (!remove && (!rule.value || !ready.value))) return;
@@ -82,6 +84,15 @@ function save(remove = false) {
       <p v-if="missing" role="alert">{{ labels.meterMissing }} · {{ draft.pointId }}</p>
       <p :class="ui.helperText">{{ labels.meterHint }}</p>
       <template v-if="draft.pointId && !missing">
+        <label v-for="f in meterPointInputs" :key="f.key" :class="ui.fieldLabel"
+          >{{ labels[f.label] }}
+          <input
+            :class="ui.input"
+            :type="f.type"
+            :name="f.key"
+            :value="draft[f.key]"
+            @input="draft[f.key] = ($event.target as HTMLInputElement).value"
+        /></label>
         <label :class="ui.rowCard"
           >{{ labels.meterBold }}<input v-model="draft.bold" type="checkbox" name="meterBold"
         /></label>
@@ -105,7 +116,7 @@ function save(remove = false) {
         type="button"
         variant="outline"
         name="fillPreview"
-        :disabled="!rule"
+        :disabled="!rule || missing"
         @click="
           editable &&
           rule &&

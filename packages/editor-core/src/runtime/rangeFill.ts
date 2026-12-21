@@ -8,6 +8,47 @@ export function fillKinds(type: string): RangeFill["kind"][] {
     ? ["level", "volume", "horizontal", "vertical", "ring", "segmented"]
     : [];
 }
+const meterKeys = [
+  "kind",
+  "propertyId",
+  "enabled",
+  "min",
+  "max",
+  "unit",
+  "pivotX",
+  "pivotY",
+  "startAngle",
+  "endAngle",
+  "precision",
+  "durationMs",
+];
+const pointKeys = ["pointId", "rollMs", "bold", "pointPrefix", "pointSize", "pointColor"];
+function validPoint(v: Record<string, unknown>) {
+  const hasPoint = v.pointId !== undefined;
+  if (
+    !Object.keys(v).every((key) => meterKeys.includes(key) || (hasPoint && pointKeys.includes(key)))
+  )
+    return false;
+  return (
+    !hasPoint ||
+    (typeof v.pointId === "string" &&
+      !!v.pointId.trim() &&
+      (v.bold === undefined || typeof v.bold === "boolean") &&
+      (v.rollMs === undefined ||
+        (typeof v.rollMs === "number" && v.rollMs >= 0 && v.rollMs <= 10000)) &&
+      (v.pointPrefix === undefined ||
+        (typeof v.pointPrefix === "string" && v.pointPrefix.length <= 80)) &&
+      (v.pointColor === undefined ||
+        (typeof v.pointColor === "string" && /^#[a-f0-9]{6}$/i.test(v.pointColor))) &&
+      (v.pointSize === undefined ||
+        (typeof v.pointSize === "number" && v.pointSize >= 8 && v.pointSize <= 128)))
+  );
+}
+export const meterPointInputs = [
+  { key: "pointPrefix", label: "meterPrefix", type: "text" },
+  { key: "pointColor", label: "meterColor", type: "text" },
+  { key: "pointSize", label: "meterSize", type: "number" },
+] as const;
 export function isRangeFill(type: string, v: unknown): v is RangeFill {
   return (
     isPlainRecord(v) &&
@@ -24,15 +65,10 @@ export function isRangeFill(type: string, v: unknown): v is RangeFill {
     v.unit.length <= 24 &&
     (v.kind !== "pressure" || !!v.unit.trim()) &&
     (v.kind === "meter"
-      ? (v.pointId === undefined
-          ? Object.keys(v).length === 10
-          : Object.keys(v).length === 13 &&
-            typeof v.pointId === "string" &&
-            !!v.pointId.trim() &&
-            typeof v.bold === "boolean" &&
-            typeof v.rollMs === "number" &&
-            v.rollMs >= 0 &&
-            v.rollMs <= 10000) &&
+      ? validPoint(v) &&
+        [v.pivotX, v.pivotY].every(
+          (axis) => axis === undefined || (typeof axis === "number" && axis > 0 && axis < 100),
+        ) &&
         !!v.unit.trim() &&
         typeof v.startAngle === "number" &&
         Math.abs(v.startAngle) <= 720 &&
@@ -84,9 +120,14 @@ export function fillDraft(type: string, saved?: RangeFill) {
             ? "MPa"
             : "%";
   return {
+    pointColor: meter?.pointColor ?? "",
+    pointPrefix: meter?.pointPrefix ?? "",
+    pointSize: String(meter?.pointSize ?? ""),
     pointId: meter?.pointId ?? "",
     bold: meter?.bold ?? false,
     rollMs: String(meter?.rollMs ?? 0),
+    pivotX: String(meter?.pivotX ?? 50),
+    pivotY: String(meter?.pivotY ?? 50),
     startAngle: String(meter?.startAngle ?? 135),
     endAngle: String(meter?.endAngle ?? 405),
     precision: String(meter?.precision ?? 1),
@@ -111,6 +152,8 @@ export function fillInputs(kind: RangeFill["kind"]) {
     { key: "max", label: "fillMax", type: "number" },
     ...(kind === "meter"
       ? ([
+          { key: "pivotX", label: "pivotX", type: "number" },
+          { key: "pivotY", label: "pivotY", type: "number" },
           { key: "startAngle", label: "meterStart", type: "number" },
           { key: "endAngle", label: "meterEnd", type: "number" },
           { key: "precision", label: "meterPrecision", type: "number" },
@@ -139,7 +182,18 @@ export function decodeFill(type: string, d: Draft) {
     max: numeric(d.max),
     ...(d.kind === "meter"
       ? {
-          ...(d.pointId ? { pointId: d.pointId, bold: d.bold, rollMs: numeric(d.rollMs) } : {}),
+          ...(d.pointId
+            ? {
+                pointId: d.pointId,
+                bold: d.bold,
+                rollMs: numeric(d.rollMs),
+                ...(d.pointPrefix ? { pointPrefix: d.pointPrefix } : {}),
+                ...(d.pointColor ? { pointColor: d.pointColor } : {}),
+                ...(d.pointSize ? { pointSize: numeric(d.pointSize) } : {}),
+              }
+            : {}),
+          pivotX: numeric(d.pivotX),
+          pivotY: numeric(d.pivotY),
           startAngle: numeric(d.startAngle),
           endAngle: numeric(d.endAngle),
           precision: numeric(d.precision),
