@@ -29,7 +29,9 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
   const pending =
     (saved?.target?.kind === "valve" && !rotationProperty(saved)) ||
     feedbackPending(saved?.feedback, bound) ||
-    (!!rotationProperty(saved) && !bound);
+    (!!rotationProperty(saved) &&
+      !bound &&
+      !(saved?.parameter?.source !== "constant" && saved?.parameter?.device));
   const editor = useContext(RotationEditorContext)!;
   const speed = useControlDraftSession({
     targetKey: `node:${node.id}`,

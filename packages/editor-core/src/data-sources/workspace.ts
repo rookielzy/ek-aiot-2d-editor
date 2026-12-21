@@ -1,3 +1,4 @@
+import { rotationInputs } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { NodeInstance } from "../types/schema";
 import { hasStandardDeviceEndpoints } from "./device-realtime";
@@ -98,12 +99,14 @@ export function countDataConnectionReferences(
   connectionId: string,
   nodes?: readonly DeepReadonly<NodeInstance>[],
 ): DataConnectionReferenceCounts {
-  const bindingCount = Object.values(dataSources.bindings).filter(
+  let bindingCount = Object.values(dataSources.bindings).filter(
     (binding) => binding.connectionId === connectionId,
   ).length;
   let pipeBindingCount = 0;
   if (nodes) {
     for (const node of nodes) {
+      for (const { device } of rotationInputs(node.motion?.rotation))
+        if (device?.connectionId === connectionId) bindingCount++;
       const geometry = node.geometryData;
       if (!geometry) continue;
       if (geometry.flowBinding?.connectionId === connectionId) pipeBindingCount += 1;

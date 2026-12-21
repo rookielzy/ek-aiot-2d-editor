@@ -1,3 +1,4 @@
+import { rotationInputs } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { NodeInstance } from "../types/schema";
 import { createDataConnectionId, createUniqueDataConnectionName } from "./defaults";
@@ -42,6 +43,8 @@ export function collectClipboardDataSourcesForNodes(
   if (snapshot.nodes) {
     for (const node of snapshot.nodes) {
       if (!nodeIdSet.has(node.id)) continue;
+      for (const { device } of rotationInputs(node.motion?.rotation))
+        if (device) connectionIds.add(device.connectionId);
       const geometry = node.geometryData;
       if (!geometry) continue;
       if (geometry.flowBinding) connectionIds.add(geometry.flowBinding.connectionId);

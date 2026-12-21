@@ -4,6 +4,7 @@ import {
   verifyPipePlayback,
   verifyRotation,
   feedbackFixture,
+  verifyIndependent,
   verifyFeedback,
   verifyMechanical,
   verifyRangeFill,
@@ -184,6 +185,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     }
   });
   it.each([
+    ["independent", verifyIndependent],
     ["feedback", verifyFeedback],
     ["mechanical", verifyMechanical],
     ["range fill", verifyRangeFill],
@@ -194,7 +196,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       const core =
         await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
       vi.mocked(createStage).mockImplementation(core.createStage);
-      const { initialDocument, executor } = feedbackFixture(createDoc());
+      const { initialDocument, executor } = feedbackFixture(createDoc(), _name === "independent");
       const controller = createEditorController({ initialDocument });
       controller.actions.setSelectedNodeIds(["device"]);
       const shell = (mode: "edit" | "display") => (

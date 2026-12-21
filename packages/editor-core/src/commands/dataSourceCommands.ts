@@ -1,7 +1,7 @@
 import { mechanicalProperties } from "../runtime/mechanical";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
-import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
+import { rotationInputs } from "../types/schema";
 import { isBindableDeviceNode, validateNodeDeviceBindingInput } from "../data-sources/bindings";
 import {
   createUniqueDataConnectionName,
@@ -465,6 +465,9 @@ export function createDeleteDataConnectionCommand(
         .filter((binding) => binding.connectionId === frozenIntent.connectionId)
         .map((binding) => binding.nodeId)
         .sort((left, right) => left.localeCompare(right));
+      for (const node of draft.nodes)
+        for (const { device } of rotationInputs(node.motion?.rotation))
+          if (device?.connectionId === frozenIntent.connectionId) referencingNodeIds.push(node.id);
       const referencingPipeIds: string[] = [];
       let pipeBindingCount = 0;
       for (const node of draft.nodes) {
@@ -687,12 +690,11 @@ export function createSetNodeDeviceBindingCommand(
         for (const rule of targetNode.motion?.styles ?? [])
           if (!compatible.has(rule.propertyId)) rule.enabled = false;
         const rotation = targetNode.motion?.rotation;
-        const parameter = rotationProperty(rotation);
-        const secondary = rotationFeedbackProperty(rotation);
         if (
           rotation &&
-          (((rotation.feedback || secondary) && !compatible.has(secondary ?? "")) ||
-            (parameter && !compatible.has(parameter)))
+          rotationInputs(rotation).some(
+            ({ device, propertyId }) => !device && propertyId && !compatible.has(propertyId),
+          )
         )
           rotation.enabled = false;
       }
@@ -734,7 +736,11 @@ export function createClearNodeDeviceBindingCommand(
       if (targetNode?.motion?.rangeFill) targetNode.motion.rangeFill.enabled = false;
       for (const rule of targetNode?.motion?.styles ?? []) rule.enabled = false;
       const rotation = targetNode?.motion?.rotation;
-      if (rotation && (rotation.feedback || rotationProperty(rotation))) rotation.enabled = false;
+      if (
+        rotation &&
+        rotationInputs(rotation).some(({ device, propertyId }) => !device && propertyId)
+      )
+        rotation.enabled = false;
       if (targetNode && targetNode.businessData.dataBindings.length > 0) {
         const nextNodes = [...draft.nodes];
         nextNodes.splice(nodeIndex, 1, {

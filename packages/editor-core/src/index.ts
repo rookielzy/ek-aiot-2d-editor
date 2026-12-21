@@ -38,6 +38,7 @@ export {
   canPreviewRotation,
   restoredPumpRule,
   feedbackPending,
+  rotationInputField,
   rotationFeedbackOptions,
   pivotControls,
   rotationFormFields,

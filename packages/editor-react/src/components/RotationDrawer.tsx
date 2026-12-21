@@ -1,6 +1,14 @@
+import { DataFieldPicker } from "./panels/node/DataFieldPicker";
 import { useDeviceEndpoint } from "../hooks/useDataSourcesService";
 import { useDataSourcesContext } from "../dataSources/DataSourcesContext";
-import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import {
+  useState,
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import {
   MOTION_PREVIEW_RATES,
   MOTION_PREVIEW_SCOPES,
@@ -69,9 +77,17 @@ export function RotationDrawer({
   const binding = draft && getNodeDeviceBinding(doc, draft.nodeId);
   const feedback = draft?.values.feedback;
   const numeric = !!draft && draft.values.parameterSource !== "constant";
+  const independent = feedback?.device;
+  const remote = useDeviceEndpoint(
+    service,
+    editable && independent ? doc.dataSources.connections[independent.connectionId] : undefined,
+    "deviceRealtime",
+  );
   const realtime = useDeviceEndpoint(
     service,
-    editable && (feedback || numeric) && binding
+    editable &&
+      ((feedback && !independent) || (numeric && !draft?.values.parameterDevice)) &&
+      binding
       ? doc.dataSources.connections[binding.connectionId]
       : undefined,
     "deviceRealtime",
@@ -79,17 +95,53 @@ export function RotationDrawer({
   if (!editable || !draft) return null;
   const pending =
     feedbackPending(feedback, !!binding) ||
-    (numeric && !binding) ||
+    (numeric && !binding && !draft.values.parameterDevice) ||
     (draft?.values.target?.kind === "valve" && !draft.values.parameterField);
   const sample = binding && service?.getEditRealtimeSample(binding.connectionId);
   const records = realtime?.ok ? realtime.records : sample?.records;
-  const options = rotationFeedbackOptions(
+  const local = rotationFeedbackOptions(
     records?.find((item) => item.deviceId === binding?.deviceId),
     feedback,
     messages.dataSources.runningStatusLabel,
     draft.values.parameterField,
   );
+  const options = independent
+    ? {
+        ...rotationFeedbackOptions(
+          (remote?.ok
+            ? remote.records
+            : service?.getEditRealtimeSample(independent.connectionId)?.records
+          )?.find((item) => item.deviceId === independent.deviceId),
+          feedback,
+          messages.dataSources.runningStatusLabel,
+        ),
+        numericFields: local.numericFields,
+      }
+    : local;
   const { values, preview, nodeId } = draft;
+  function source(slot: "feedback" | "parameter") {
+    const device = slot === "feedback" ? feedback?.device : values.parameterDevice;
+    const propertyId = slot === "feedback" ? feedback?.propertyId : values.parameterField;
+    return (
+      <SourcePicker
+        key={slot + nodeId}
+        title={
+          slot === "feedback"
+            ? msg.rotationFeedback.independentFeedback
+            : msg.rotationFeedback.independentParameter
+        }
+        selected={!!device}
+      >
+        <DataFieldPicker
+          motionSlot={slot}
+          editable={editable}
+          messages={messages}
+          binding={device && propertyId ? { ...device, propertyId } : undefined}
+          onChange={(binding) => editor.changeSource(slot, binding)}
+        />
+      </SourcePicker>
+    );
+  }
   const pivot =
     target &&
     pivotControls(
@@ -204,6 +256,7 @@ export function RotationDrawer({
         <>
           <div className="ek-rotation-fields">
             {renderFields(fields.controls)}
+            {numeric && !fields.limitSamples && source("parameter")}
             {fields.advanced.length > 0 && (
               <details className="ek-motion-advanced">
                 <summary>
@@ -251,26 +304,29 @@ export function RotationDrawer({
             </label>
             {feedback && (
               <>
-                <label className="ek-editor-react__field">
-                  <FieldLabel>{msg.feedbackField}</FieldLabel>
-                  <select
-                    name="feedbackField"
-                    className="ek-editor-react__input"
-                    value={feedback.propertyId ?? ""}
-                    onChange={(e) =>
-                      editor.changeFeedback(
-                        e.currentTarget.value ? { propertyId: e.currentTarget.value } : {},
-                      )
-                    }
-                  >
-                    <option value="">—</option>
-                    {options.fields.map((field) => (
-                      <option key={field.key} value={field.key}>
-                        {field.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {source("feedback")}
+                {!independent && (
+                  <label className="ek-editor-react__field">
+                    <FieldLabel>{msg.feedbackField}</FieldLabel>
+                    <select
+                      name="feedbackField"
+                      className="ek-editor-react__input"
+                      value={feedback.propertyId ?? ""}
+                      onChange={(e) =>
+                        editor.changeFeedback(
+                          e.currentTarget.value ? { propertyId: e.currentTarget.value } : {},
+                        )
+                      }
+                    >
+                      <option value="">—</option>
+                      {options.fields.map((field) => (
+                        <option key={field.key} value={field.key}>
+                          {field.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {(["running", "offline"] as const).map((name) => (
                   <label key={name} className="ek-editor-react__field">
                     <FieldLabel>
@@ -568,5 +624,23 @@ export function RotationDrawer({
         </>
       )}
     </form>
+  );
+}
+
+function SourcePicker({
+  title,
+  selected,
+  children,
+}: {
+  title: string;
+  selected: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(selected);
+  return (
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{title}</summary>
+      {open && children}
+    </details>
   );
 }

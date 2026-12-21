@@ -1,3 +1,7 @@
+import {
+  applyStageBindingValues,
+  projectDataSourceRuntimeValues,
+} from "../data-sources/runtime-bridge";
 import { deviceStates } from "../runtime/styleRules";
 import { ROTATION_FEEDBACK_LABELS } from "../runtime/rotation";
 import { MaterialCategory, DEFAULT_ROTATION_TIMING, type RotationTiming } from "../types/schema";
@@ -2997,4 +3001,42 @@ it("shows cabinet feedback and preserves each exchanger path when its peer is mi
   expect(feedback({ hot: true, cold: true })).toMatch(/Hot path.*Cold path/);
   expect(handle.stage.find(".signal-lamp")).toHaveLength(2);
   handle.destroy();
+});
+
+it("drives an unbound shape from two stations with identical keys and retains valid feedback on speed loss", () => {
+  const { handle } = setup();
+  const node = device();
+  node.businessData.dataBindings = [];
+  const run = { connectionId: "a", deviceId: "pump" },
+    speed = { connectionId: "b", deviceId: "pump" };
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 15,
+      pivotX: 50,
+      pivotY: 50,
+      feedback: { device: run, propertyId: "v", running: true },
+      parameter: { device: speed, source: "direct", target: "angle", propertyId: "v", followMs: 0 },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  const send = (value?: number) =>
+    applyStageBindingValues(
+      handle,
+      projectDataSourceRuntimeValues({
+        snapshot: { nodes: [node], dataSources: { bindings: {}, connections: {} } },
+        hostBindingValues: { "pump:v": 99 },
+        hostScopedBindingValues: [
+          { ...run, propertyId: "v", value: true },
+          ...(value === undefined ? [] : [{ ...speed, propertyId: "v", value }]),
+        ],
+      }),
+    );
+  send(35);
+  expect(group.findOne<Konva.Rect>("Rect")!.rotation()).toBe(35);
+  send();
+  expect(group.findOne<Konva.Text>(".rotation-feedback")?.text()).toContain("运行");
 });

@@ -561,29 +561,50 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
   return { findControl, control, click, set };
 }
 
-export function feedbackFixture(doc: EditorDocument) {
+export function feedbackFixture(doc: EditorDocument, independent = false) {
   const initialDocument = playbackDocument(doc);
   initialDocument.nodes = [device()];
   initialDocument.nodes[0]!.businessData.dataBindings = [];
-  const executor = vi.fn<DataRequestExecutor>(async () => ({
+  if (independent) {
+    initialDocument.dataSources.bindings = {};
+    initialDocument.nodes[0]!.motion = {
+      rotation: {
+        enabled: true,
+        direction: "clockwise",
+        rpm: 15,
+        pivotX: 50,
+        pivotY: 50,
+        feedback: {
+          device: { connectionId: "station", deviceId: "pump" },
+          propertyId: "runningStatus",
+          running: 42,
+        },
+      },
+    };
+  }
+  const executor = vi.fn<DataRequestExecutor>(async (request) => ({
     status: 200,
     contentType: "application/json",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify([
-      {
-        deviceId: "pump",
-        runningStatus: 17,
-        runningStatusEnum: [
-          { value: 42, desc: "ON" },
-          { value: 17, desc: "OFFLINE" },
-        ],
-        data: [
-          { key: "opening", desc: "Opening", valueType: "number", value: 63, unit: "%" },
-          { key: "closed", desc: "Closed", valueType: "boolean", value: false },
-          { key: "active:low", desc: "Active low", valueType: "boolean", value: false },
-        ],
-      },
-    ]),
+    body: JSON.stringify(
+      request.url.includes("/devices")
+        ? [{ deviceId: "pump", deviceName: "Pump" }]
+        : [
+            {
+              deviceId: "pump",
+              runningStatus: 17,
+              runningStatusEnum: [
+                { value: 42, desc: "ON" },
+                { value: 17, desc: "OFFLINE" },
+              ],
+              data: [
+                { key: "opening", desc: "Opening", valueType: "number", value: 63, unit: "%" },
+                { key: "closed", desc: "Closed", valueType: "boolean", value: false },
+                { key: "active:low", desc: "Active low", valueType: "boolean", value: false },
+              ],
+            },
+          ],
+    ),
   }));
   return { initialDocument, executor };
 }
@@ -1030,4 +1051,47 @@ export async function verifyMechanical(
     ),
   );
   expect(executor.mock.calls.length).toBe(before + 1);
+}
+
+export async function verifyIndependent(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+) {
+  const { click, set } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("editRotation");
+  await set("parameterSource", "direct");
+  const details = [...container.querySelectorAll("details")].find((item) =>
+    /独立参数来源|Independent parameter source/.test(item.textContent ?? ""),
+  )!;
+  await run(() => details.querySelector("summary")!.click());
+  const trigger = () =>
+    details.querySelector<HTMLElement>('button[aria-haspopup="listbox"],input[role="combobox"]');
+  await vi.waitFor(() => expect(trigger()).toBeTruthy(), { timeout: 4000 });
+  await run(() => trigger()!.click());
+  await run(() =>
+    details
+      .querySelector<HTMLElement>('[role="combobox"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  const field = () => details.querySelector<HTMLSelectElement>("select");
+  await vi.waitFor(() => expect(field()?.textContent).toContain("Opening"), { timeout: 4000 });
+  await run(() => {
+    field()!.value = "opening";
+    field()!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await click("applyRotation");
+  const device = { connectionId: "station", deviceId: "pump" };
+  expect(read().nodes[0]?.motion?.rotation).toMatchObject({
+    enabled: true,
+    feedback: { device, propertyId: "runningStatus", running: 42 },
+    parameter: { device, propertyId: "opening" },
+  });
+  expect(read().dataSources.bindings).toEqual({});
 }

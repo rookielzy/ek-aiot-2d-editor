@@ -1,6 +1,6 @@
 import { mechanicalProperties } from "../runtime/mechanical";
 import type { DataDeviceReadResult } from "./service";
-import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
+import { rotationInputs } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { NodeInstance } from "../types/schema";
 import type { DataConnectionId, EditorDataSources, NodeDeviceBinding } from "./types";
@@ -102,6 +102,17 @@ export function buildDataConnectionReferenceModel(
   const pipeBindings: DataPipeBindingReference[] = [];
   const sortedNodes = [...snapshot.nodes].sort((left, right) => left.id.localeCompare(right.id));
   for (const node of sortedNodes) {
+    for (const { device, propertyId, slot } of rotationInputs(node.motion?.rotation)) {
+      if (device?.connectionId === connectionId)
+        bindings.push({
+          nodeId: node.id,
+          nodeName: node.name,
+          nodeType: node.type,
+          connectionId,
+          deviceId: device.deviceId,
+          motionFields: [slot + " · " + (propertyId ?? "")],
+        });
+    }
     const geometry = node.geometryData;
     if (!geometry) continue;
     if (geometry.flowBinding?.connectionId === connectionId) {
@@ -144,10 +155,8 @@ export function motionBindingFields(
   const rotation = node.motion?.rotation;
   const fields = new Set<string>();
   if (rotation && (!disabledOnly || !rotation.enabled)) {
-    const secondary = rotationFeedbackProperty(rotation);
-    if (secondary) fields.add(secondary);
-    const parameter = rotationProperty(rotation);
-    if (parameter) fields.add(parameter);
+    for (const { device, propertyId } of rotationInputs(rotation))
+      if (!device && propertyId) fields.add(propertyId);
   }
   const mechanical = node.motion?.mechanical;
   if (mechanical && (!disabledOnly || !mechanical.enabled))

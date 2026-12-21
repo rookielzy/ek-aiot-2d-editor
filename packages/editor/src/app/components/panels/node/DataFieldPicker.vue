@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import {
+  rotationInputField,
   resolvePipeFieldSelection,
   projectPipeFields,
   type PipeDataFieldBinding,
@@ -12,7 +13,12 @@ import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import DeviceSelect from "../../dataSources/DeviceSelect.vue";
 import { Button } from "../../../../components/ui/button";
 
-const props = defineProps<{ binding?: PipeDataFieldBinding; editable: boolean; speed?: boolean }>();
+const props = defineProps<{
+  binding?: PipeDataFieldBinding;
+  editable: boolean;
+  motionSlot?: "feedback" | "parameter";
+  speed?: boolean;
+}>();
 const emit = defineEmits<{ change: [binding: PipeDataFieldBinding | null] }>();
 const runtime = useEditorUiRuntime();
 const store = useEditorScopedStore();
@@ -59,7 +65,12 @@ const model = computed(() => {
     ds.value.runningStatusLabel,
   );
 });
-const fields = computed(() => model.value.fields);
+const fields = computed(() => {
+  const slot = props.motionSlot;
+  return slot
+    ? model.value.fields.filter((field) => rotationInputField(slot, field))
+    : model.value.fields;
+});
 const field = computed(() => model.value.field);
 const offline = computed(
   () =>

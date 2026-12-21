@@ -261,6 +261,8 @@ export const ROTATION_FEEDBACK_LABELS = {
     triggerRotation: "再次触发",
     invalidTiming: "检查转速和时间。倍率、时长和次数须为正数，次数须为整数，进度限 0–100%。",
     rotation: "旋转",
+    independentFeedback: "独立运行条件",
+    independentParameter: "独立参数来源",
     rotationTarget: "控制参数",
     rpm: "连续转速 (rpm)",
     angle: "绝对角度 (°)",
@@ -573,6 +575,8 @@ export const ROTATION_FEEDBACK_LABELS = {
     invalidTiming:
       "Check speed and timing. Use a positive rate, duration and whole count. Progress must be 0–100%.",
     rotation: "Rotation",
+    independentFeedback: "Independent run condition",
+    independentParameter: "Independent parameter source",
     rotationTarget: "Parameter",
     rpm: "Speed (rpm)",
     angle: "Absolute angle (°)",

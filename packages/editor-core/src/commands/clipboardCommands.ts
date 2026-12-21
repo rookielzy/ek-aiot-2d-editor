@@ -404,6 +404,17 @@ export function createPasteNodesCommand(
       const pastedNodeIdSet = new Set(nodeIds);
       for (const pastedNode of draft.nodes) {
         if (!pastedNodeIdSet.has(pastedNode.id)) continue;
+        const rule = pastedNode.motion?.rotation;
+        if (rule) {
+          const remap = (device: import("../types/schema").RotationDevice) => ({
+            ...device,
+            connectionId: merged.connectionIdMap[device.connectionId] ?? device.connectionId,
+          });
+          if (rule.feedback?.device)
+            rule.feedback = { ...rule.feedback, device: remap(rule.feedback.device) };
+          if (rule.parameter?.source !== "constant" && rule.parameter?.device)
+            rule.parameter = { ...rule.parameter, device: remap(rule.parameter.device) };
+        }
         const geometry = pastedNode.geometryData;
         if (!geometry) continue;
         if (

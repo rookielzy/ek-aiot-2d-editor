@@ -15,7 +15,7 @@ import type {
   PipeRuntimeValues,
   ScopedBindingValue,
 } from "../types/runtime";
-import { supportsDeviceStates, rotationFeedbackProperty, rotationProperty } from "../types/schema";
+import { supportsDeviceStates, rotationInputs, rotationReadingKey } from "../types/schema";
 import type { DataBindingItem, NodeInstance, PipeDataFieldBinding } from "../types/schema";
 import type { DataDeviceRealtimeState } from "./device-realtime";
 import { DATA_DEVICE_RUNNING_STATUS_KEY, type DataDeviceRealtimeItem } from "./device-response";
@@ -303,10 +303,6 @@ export function projectDataSourceRuntimeValues(
     );
     for (const node of sortedNodes) {
       const rotation = node.motion?.rotation;
-      const property = [rotationFeedbackProperty(rotation), rotationProperty(rotation)].find(
-        (key) =>
-          key && !Object.prototype.hasOwnProperty.call(nodeBindingValues[node.id] ?? {}, key),
-      );
       const binding = Object.prototype.hasOwnProperty.call(bindings, node.id)
         ? bindings[node.id]
         : undefined;
@@ -323,21 +319,46 @@ export function projectDataSourceRuntimeValues(
             status === "error" ? "interrupted" : "authPaused",
           );
       }
-      if (rotation?.enabled && property && binding) {
-        const state = states.get(binding.connectionId);
-        if (state?.status === "error") defineSafeProperty(feedbackIssues, node.id, "interrupted");
-        else if (state?.status === "paused")
-          defineSafeProperty(feedbackIssues, node.id, "authPaused");
-        else if (ambiguousKeys.has(`${binding.deviceId}:${property}`))
-          defineSafeProperty(feedbackIssues, node.id, "ambiguous");
-        else if (state?.status === "ready") {
-          const present = Object.prototype.hasOwnProperty.call(
-            state.recordsByDeviceId,
-            binding.deviceId,
-          );
-          defineSafeProperty(feedbackIssues, node.id, present ? "missingField" : "missingDevice");
+      if (rotation?.enabled)
+        for (const input of rotationInputs(rotation)) {
+          const property = input.propertyId;
+          const source = input.device ?? binding;
+          if (!property || !source) continue;
+          const { values } = resolveDevice(source);
+          const presentValue = Object.prototype.hasOwnProperty.call(values, property);
+          if (input.device) {
+            const fields = {
+              ...(Object.prototype.hasOwnProperty.call(nodeBindingValues, node.id)
+                ? nodeBindingValues[node.id]
+                : {}),
+            };
+            if (presentValue)
+              defineSafeProperty(fields, rotationReadingKey(input.slot), values[property]!);
+            defineSafeProperty(nodeBindingValues, node.id, fields);
+          }
+          // A missing external parameter must not invalidate a separate run signal.
+          if (
+            presentValue ||
+            (input.slot === "parameter" &&
+              rotation.feedback &&
+              (input.device || rotation.feedback.device))
+          )
+            continue;
+
+          const state = states.get(source.connectionId);
+          if (state?.status === "error") defineSafeProperty(feedbackIssues, node.id, "interrupted");
+          else if (state?.status === "paused")
+            defineSafeProperty(feedbackIssues, node.id, "authPaused");
+          else if (ambiguousKeys.has(`${source.deviceId}:${property}`))
+            defineSafeProperty(feedbackIssues, node.id, "ambiguous");
+          else if (state?.status === "ready") {
+            const present = Object.prototype.hasOwnProperty.call(
+              state.recordsByDeviceId,
+              source.deviceId,
+            );
+            defineSafeProperty(feedbackIssues, node.id, present ? "missingField" : "missingDevice");
+          }
         }
-      }
       const geometry = node.geometryData;
       if (!geometry) continue;
       if (!geometry.flowBinding && !geometry.flowSpeedBinding) continue;

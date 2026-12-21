@@ -4,6 +4,7 @@ import {
   verifyPipePlayback,
   verifyRotation,
   feedbackFixture,
+  verifyIndependent,
   verifyFeedback,
   verifyMechanical,
   verifyRangeFill,
@@ -1562,6 +1563,7 @@ it.each(presetCases)("authors and previews a %s preset", async (type, verify) =>
   }
 });
 it.each([
+  ["independent", verifyIndependent],
   ["feedback", verifyFeedback],
   ["mechanical", verifyMechanical],
   ["range fill", verifyRangeFill],
@@ -1570,7 +1572,10 @@ it.each([
   async (_name, verify) => {
     stubCanvas();
     createStageMock.mockImplementationOnce(createStage);
-    const { initialDocument, executor } = feedbackFixture(createDocument());
+    const { initialDocument, executor } = feedbackFixture(
+      createDocument(),
+      _name === "independent",
+    );
     const ui = await mountDatasetShell({ dataRequestExecutor: executor });
     try {
       ui.store.resetDocument(initialDocument, "test");

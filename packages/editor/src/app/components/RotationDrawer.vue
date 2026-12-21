@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataFieldPicker from "./panels/node/DataFieldPicker.vue";
 import { useDeviceEndpoint } from "../composables/useDeviceEndpoint";
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import {
@@ -35,16 +36,29 @@ const numeric = computed(() => !!draft.value && draft.value.values.parameterSour
 const pending = computed(
   () =>
     feedbackPending(feedback.value, !!binding.value) ||
-    (numeric.value && !binding.value) ||
+    (numeric.value && !binding.value && !draft.value?.values.parameterDevice) ||
     (draft.value?.values.target?.kind === "valve" && !draft.value.values.parameterField),
 );
-const realtime = useDeviceEndpoint(
-  {
-    service: computed(() => runtime.dataSources?.service),
-    revision: computed(() => runtime.dataSources?.revision ?? "0:0"),
-  },
+const endpoint = {
+  service: computed(() => runtime.dataSources?.service),
+  revision: computed(() => runtime.dataSources?.revision ?? "0:0"),
+};
+const independent = computed(() => feedback.value?.device);
+const remote = useDeviceEndpoint(
+  endpoint,
   () =>
-    props.editable && (feedback.value || numeric.value) && binding.value
+    props.editable && independent.value
+      ? store.dataSources.connections[independent.value.connectionId]
+      : undefined,
+  "deviceRealtime",
+);
+const realtime = useDeviceEndpoint(
+  endpoint,
+  () =>
+    props.editable &&
+    ((feedback.value && !independent.value) ||
+      (numeric.value && !draft.value?.values.parameterDevice)) &&
+    binding.value
       ? store.dataSources.connections[binding.value.connectionId]
       : undefined,
   "deviceRealtime",
@@ -53,13 +67,37 @@ const options = computed(() => {
   const source = binding.value;
   const sample = source && runtime.dataSources?.service.getEditRealtimeSample(source.connectionId);
   const records = realtime.value?.ok ? realtime.value.records : sample?.records;
-  return rotationFeedbackOptions(
+  const local = rotationFeedbackOptions(
     records?.find((item) => item.deviceId === source?.deviceId),
     feedback.value,
     runtime.messages.dataSources.runningStatusLabel,
     draft.value?.values.parameterField,
   );
+  const device = independent.value;
+  if (!device) return local;
+  const other = remote.value?.ok
+    ? remote.value.records
+    : runtime.dataSources?.service.getEditRealtimeSample(device.connectionId)?.records;
+  return {
+    ...rotationFeedbackOptions(
+      other?.find((item) => item.deviceId === device.deviceId),
+      feedback.value,
+      runtime.messages.dataSources.runningStatusLabel,
+    ),
+    numericFields: local.numericFields,
+  };
 });
+const expanded = ref({ feedback: false, parameter: false });
+watch(
+  () => draft.value?.nodeId,
+  () => {
+    expanded.value = {
+      feedback: !!independent.value,
+      parameter: !!draft.value?.values.parameterDevice,
+    };
+  },
+  { immediate: true },
+);
 const pivot = computed(
   () =>
     draft.value &&
@@ -224,6 +262,24 @@ function resume() {
               fill="none"
             /></svg
         ></component>
+        <details
+          v-if="numeric && !fields.limitSamples"
+          :open="expanded.parameter"
+          @toggle="expanded.parameter = ($event.target as HTMLDetailsElement).open"
+        >
+          <summary>{{ msg.rotationFeedback.independentParameter }}</summary>
+          <DataFieldPicker
+            v-if="expanded.parameter"
+            motion-slot="parameter"
+            :editable="editable"
+            :binding="
+              draft.values.parameterDevice
+                ? { ...draft.values.parameterDevice, propertyId: draft.values.parameterField }
+                : undefined
+            "
+            @change="editor.changeSource('parameter', $event)"
+          />
+        </details>
         <p v-if="pending && draft.values.target?.kind === 'valve'" :class="ui.helperText">
           {{ msg.rotationFeedback.pendingValve }}
         </p>
@@ -248,7 +304,24 @@ function resume() {
           </select>
         </label>
         <template v-if="feedback">
-          <label :class="ui.fieldLabel"
+          <details
+            :open="expanded.feedback"
+            @toggle="expanded.feedback = ($event.target as HTMLDetailsElement).open"
+          >
+            <summary>{{ msg.rotationFeedback.independentFeedback }}</summary>
+            <DataFieldPicker
+              v-if="expanded.feedback"
+              motion-slot="feedback"
+              :editable="editable"
+              :binding="
+                independent && feedback.propertyId
+                  ? { ...independent, propertyId: feedback.propertyId }
+                  : undefined
+              "
+              @change="editor.changeSource('feedback', $event)"
+            />
+          </details>
+          <label v-if="!independent" :class="ui.fieldLabel"
             >{{ msg.feedbackField }}
             <select
               name="feedbackField"

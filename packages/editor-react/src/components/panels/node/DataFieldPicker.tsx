@@ -1,4 +1,5 @@
 import {
+  rotationInputField,
   resolvePipeFieldSelection,
   projectPipeFields,
   type DiscoveredDeviceRealtimeProperty,
@@ -16,6 +17,7 @@ import { HelperText } from "../panelShared";
 type PickerProps = {
   binding?: PipeDataFieldBinding;
   editable: boolean;
+  motionSlot?: "feedback" | "parameter";
   speed?: boolean;
   messages: ReactEditorMessages;
   children?: (
@@ -28,6 +30,7 @@ type PickerProps = {
 export function DataFieldPicker({
   binding,
   editable,
+  motionSlot,
   speed,
   messages,
   onChange,
@@ -58,13 +61,16 @@ export function DataFieldPicker({
   );
   const items = list?.ok ? list.records : [];
   const selected = items.find((item) => item.deviceId === device);
-  const { fields, field } = projectPipeFields(
+  const { fields: available, field } = projectPipeFields(
     service,
     binding,
     active?.id,
     device,
     ds.runningStatusLabel,
   );
+  const fields = motionSlot
+    ? available.filter((field) => rotationInputField(motionSlot, field))
+    : available;
   const offline =
     missingSource || Boolean(realtime && !realtime.ok && active?.id === binding?.connectionId);
   const error =

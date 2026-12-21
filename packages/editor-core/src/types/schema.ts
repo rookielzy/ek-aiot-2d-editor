@@ -230,7 +230,9 @@ export interface CanvasUnderlay {
 export type CanvasPurpose = "monitoring" | "process";
 
 /** A disabled draft may still need a field or a running value. */
+export type RotationDevice = { connectionId: string; deviceId: string };
 export type RotationFeedback = {
+  device?: RotationDevice;
   propertyId?: string;
   running?: DataParameterValue;
   offline?: DataParameterValue;
@@ -238,7 +240,7 @@ export type RotationFeedback = {
 
 export type RotationParameter =
   | { source: "constant"; target: "angle"; value: number }
-  | ({ target: "angle" | "rpm"; propertyId: string; followMs: number } & (
+  | ({ device?: RotationDevice; target: "angle" | "rpm"; propertyId: string; followMs: number } & (
       | { source: "direct" }
       | {
           source: "linear";
@@ -248,6 +250,26 @@ export type RotationParameter =
           outputEnd: number;
         }
     ));
+
+export function rotationInputs(rule?: RotationRule) {
+  const parameter = rule?.parameter;
+  return [
+    {
+      slot: "parameter",
+      device: parameter?.source === "constant" ? undefined : parameter?.device,
+      propertyId: rotationProperty(rule),
+    },
+    {
+      slot: "feedback",
+      device: rule?.feedback?.device,
+      propertyId: rotationFeedbackProperty(rule),
+    },
+  ] as const;
+}
+// Field IDs cannot contain control characters. Keep independent slots out of local field space.
+export function rotationReadingKey(slot: "parameter" | "feedback") {
+  return "\0rotation." + slot;
+}
 
 export function rotationFeedbackProperty(rule?: RotationRule) {
   return rule?.target?.kind === "valve" ? rule.target.closedPropertyId : rule?.feedback?.propertyId;

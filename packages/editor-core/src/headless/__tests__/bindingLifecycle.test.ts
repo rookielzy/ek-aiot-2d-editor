@@ -1,6 +1,10 @@
 // @vitest-environment node
+import { collectRequiredBindingSources } from "../../runtime/requiredBindingKeys";
+import { projectDataSourceRuntimeValues } from "../../data-sources/runtime-bridge";
 import { expect, it } from "vitest";
 import {
+  createSetRotationRuleCommand,
+  createClearNodeDeviceBindingCommand,
   createDeleteDataConnectionCommand,
   createHeadlessEditor,
   createUpdatePipeStyleCommand,
@@ -128,4 +132,75 @@ it("copies independent style instances, and tracks connection users across delet
   editor.setSelectedNodeIds(["device"]);
   editor.dispatchHotkeyAction({ kind: "delete-selected" });
   expect(editor.execute(remove).status).toBe("changed");
+});
+
+it("keeps independent run and speed inputs on an unbound object across reload", () => {
+  const doc = setup().exportDocument();
+  doc.dataSources.bindings = {};
+  doc.dataSources.connections.remote = {
+    ...doc.dataSources.connections.station!,
+    id: "remote",
+    name: "Remote",
+  };
+  const node = doc.nodes[0]!;
+  node.businessData.dataBindings = [];
+  delete node.motion!.styles;
+  const rotation = node.motion!.rotation!;
+  const local = { connectionId: "station", deviceId: "pump" };
+  const remote = { connectionId: "remote", deviceId: "pump" };
+  rotation.feedback = { device: local, propertyId: "v", running: true };
+  rotation.parameter = {
+    device: remote,
+    propertyId: "v",
+    source: "direct",
+    target: "rpm",
+    followMs: 0,
+  };
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const snapshot = editor.exportDocument();
+  expect(collectRequiredBindingSources(snapshot)).toEqual([
+    { ...remote, propertyId: "v" },
+    { ...local, propertyId: "v" },
+  ]);
+  expect(
+    editor.execute(createDeleteDataConnectionCommand({ connectionId: "remote" })),
+  ).toMatchObject({ status: "failed" });
+  const projected = projectDataSourceRuntimeValues({
+    snapshot,
+    hostScopedBindingValues: [
+      { ...local, propertyId: "v", value: true },
+      { ...remote, propertyId: "v", value: 45 },
+    ],
+  });
+  expect(Object.values(projected.nodeBindingValues.device!)).toEqual(
+    expect.arrayContaining([true, 45]),
+  );
+});
+
+it("retains independent slots when clearing ownership and releases deduplicated dependencies on undo", () => {
+  const doc = setup().exportDocument();
+  const rule = doc.nodes[0]!.motion!.rotation!;
+  delete doc.nodes[0]!.motion;
+  doc.nodes[0]!.businessData.dataBindings = [];
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const device = { connectionId: "station", deviceId: "other" };
+  rule.feedback = { device, propertyId: "run", running: true };
+  rule.parameter = { device, propertyId: "pressure", target: "rpm", source: "direct", followMs: 0 };
+  editor.execute(createSetRotationRuleCommand("device", rule));
+  editor.execute(createClearNodeDeviceBindingCommand({ nodeId: "device" }));
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toEqual(rule);
+  editor.setSelectedNodeIds(["device"]);
+  editor.copySelectedNodes();
+  expect(editor.pasteClipboard()).toMatchObject({ status: "changed" });
+  expect(editor.exportDocument().nodes).toHaveLength(2);
+  expect(collectRequiredBindingSources(editor.exportDocument())).toHaveLength(2);
+  expect(
+    editor.execute(createDeleteDataConnectionCommand({ connectionId: "station" })),
+  ).toMatchObject({ domainError: { details: { bindingCount: 4 } } });
+  editor.undo();
+  editor.undo();
+  editor.undo();
+  expect(collectRequiredBindingSources(editor.exportDocument())).toEqual([]);
+  editor.redo();
+  expect(collectRequiredBindingSources(editor.exportDocument())).toHaveLength(2);
 });

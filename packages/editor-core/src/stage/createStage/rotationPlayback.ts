@@ -13,7 +13,7 @@ import {
   ROTATION_FEEDBACK_LABELS,
 } from "../../runtime/rotation";
 import type { BindingRuntimeValue, FeedbackIssues, NodeBindingValues } from "../../types/runtime";
-import { rotationFeedbackProperty, rotationProperty } from "../../types/schema";
+import { rotationFeedbackProperty, rotationProperty, rotationReadingKey } from "../../types/schema";
 import type { CanvasConfig, NodeInstance, RotationRule } from "../../types/schema";
 import type { NodeRenderRef, StageUiMessages } from "../types";
 import { retimeRotation, rotationSample, rotationStop } from "../../runtime/rotationTiming";
@@ -70,10 +70,16 @@ interface LiveInputs {
   issues: FeedbackIssues;
 }
 
+function numericKey(rule?: RotationRule) {
+  return rule?.parameter?.source !== "constant" && rule?.parameter?.device
+    ? rotationReadingKey("parameter")
+    : rotationProperty(rule);
+}
 function read(inputs: LiveInputs, id: string, key?: string) {
   const { values, issues } = inputs;
   if (Object.prototype.hasOwnProperty.call(issues, id) && issues[id])
     return { value: undefined, issue: issues[id] };
+
   const fields =
     values && Object.prototype.hasOwnProperty.call(values, id) ? values[id] : undefined;
   return {
@@ -306,8 +312,14 @@ export function createRotationPlayback(
   function updateReadings(inputs: LiveInputs) {
     let changed = false;
     for (const [node, target] of targets) {
-      const { value, issue } = read(inputs, node.id, target.propertyId);
-      const numeric = read(inputs, node.id, target.numericId).value;
+      const { value, issue } = read(
+        inputs,
+        node.id,
+        node.motion?.rotation?.feedback?.device
+          ? rotationReadingKey("feedback")
+          : target.propertyId,
+      );
+      const numeric = read(inputs, node.id, numericKey(node.motion?.rotation)).value;
       if (value === target.value && numeric === target.numeric && issue === target.issue) continue;
       target.numeric = numeric;
       if (numeric !== undefined) target.numericReceived = true;
@@ -373,7 +385,7 @@ export function createRotationPlayback(
             ? preview?.limitSample
             : undefined;
         const numeric = live
-          ? read(live, id, numericId).value
+          ? read(live, id, numericKey(rule)).value
           : sample(
               numericId,
               limit
@@ -383,7 +395,7 @@ export function createRotationPlayback(
                 : preview?.numericSample,
             );
         const input = live
-          ? read(live, id, propertyId)
+          ? read(live, id, rule.feedback?.device ? rotationReadingKey("feedback") : propertyId)
           : {
               value: sample(
                 propertyId,

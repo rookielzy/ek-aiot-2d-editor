@@ -33,6 +33,7 @@ type MappingValues = Record<
   (typeof rangeKeys)[number] | "angle" | "followMs" | "parameterField",
   string
 > & {
+  parameterDevice?: RotationFeedback["device"];
   closedField: string;
   rotationTarget: RotationParameter["target"];
   parameterSource: RotationParameter["source"];
@@ -60,6 +61,7 @@ function fields(rule: RotationRule): Values {
     closedField: rule.target?.kind === "valve" ? (rule.target.closedPropertyId ?? "") : "",
     rotationTarget: parameter?.target ?? "rpm",
     parameterSource: parameter?.source ?? "constant",
+    parameterDevice: parameter?.source === "constant" ? undefined : parameter?.device,
     parameterField: rotationProperty(rule) ?? "",
     angle: String(parameter?.source === "constant" ? parameter.value : 0),
     inputStart: String(range?.inputStart ?? 0),
@@ -99,7 +101,10 @@ export function rotationWithSpeed(
 }
 
 export function feedbackPending(feedback: RotationFeedback | undefined, bound: boolean) {
-  return !!feedback && (!bound || !feedback.propertyId || feedback.running === undefined);
+  return (
+    !!feedback &&
+    ((!bound && !feedback.device) || !feedback.propertyId || feedback.running === undefined)
+  );
 }
 
 export function restoredPumpRule(
@@ -113,6 +118,17 @@ export function restoredPumpRule(
   return rule;
 }
 
+export function rotationInputField(
+  slot: "feedback" | "parameter",
+  field: ReturnType<typeof discoverDeviceRealtimeProperties>[number],
+) {
+  return (
+    !hasControlChars(field.key) &&
+    (slot === "feedback"
+      ? field.valueType === "boolean" || field.enumEntries.length > 0
+      : field.valueType === "number" && !field.enumEntries.length && field.source === "data")
+  );
+}
 /** Keep typed values behind select keys, including when reopening without a fresh sample. */
 export function rotationFeedbackOptions(
   device: DataDeviceRealtimeItem | undefined,
@@ -123,14 +139,9 @@ export function rotationFeedbackOptions(
   const properties = device
     ? discoverDeviceRealtimeProperties(device).filter((field) => !hasControlChars(field.key))
     : [];
-  const fields = properties.filter(
-    (field) => field.valueType === "boolean" || field.enumEntries.length > 0,
-  );
+  const fields = properties.filter((field) => rotationInputField("feedback", field));
   const numericFields = properties
-    .filter(
-      (field) =>
-        field.valueType === "number" && !field.enumEntries.length && field.source === "data",
-    )
+    .filter((field) => rotationInputField("parameter", field))
     .map((field) => ({
       key: field.key,
       label: field.unit ? field.label + " (" + field.unit + ")" : field.label,
@@ -202,8 +213,10 @@ function mapping(values: MappingValues): RotationParameter | undefined {
   if (source === "constant")
     return target === "angle" ? { source, target, value: Number(values.angle) } : undefined;
   const followMs = values.follow === "smooth" ? Number(values.followMs) : 0;
-  if (source === "direct") return { source, target, propertyId, followMs };
+  const device = values.parameterDevice ? { device: values.parameterDevice } : {};
+  if (source === "direct") return { ...device, source, target, propertyId, followMs };
   return {
+    ...device,
     source,
     target,
     propertyId,
@@ -284,7 +297,9 @@ export function rotationFormFields(
       error: null,
       summary: "",
     };
-  const controls: RotationControl<keyof MappingValues | keyof TimingValues>[] = [];
+  const controls: RotationControl<
+    Exclude<keyof MappingValues, "parameterDevice"> | keyof TimingValues
+  >[] = [];
   const choices = (...keys: (keyof typeof labels)[]) =>
     keys.map((key) => ({ key, label: labels[key] }));
   if (!values.target)
@@ -314,7 +329,7 @@ export function rotationFormFields(
         { key: "parameterField", label: labels.openLimit, choices },
         { key: "closedField", label: labels.closedField, choices },
       );
-    } else
+    } else if (!values.parameterDevice)
       controls.push({
         key: "parameterField",
         label: valve ? labels.opening : labels.parameterField,
@@ -402,7 +417,7 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
       values.enabled &&
       !(target?.kind === "valve" && !values.parameterField) &&
       !feedbackPending(feedback, bound) &&
-      (bound || values.parameterSource === "constant"),
+      (bound || !!values.parameterDevice || values.parameterSource === "constant"),
     ...(timing ? { timing } : {}),
     ...(parameter ? { parameter } : {}),
     ...(target ? { target } : {}),
@@ -587,6 +602,20 @@ export function createRotationEditor(
       quickPreview = !!rotation?.enabled;
     },
     rule: (bound = true) => draft && decode(draft, bound),
+    changeSource(
+      slot: "parameter" | "feedback",
+      binding: import("../types/schema").PipeDataFieldBinding | null,
+    ) {
+      if (!draft) return;
+      const device = binding
+        ? { connectionId: binding.connectionId, deviceId: binding.deviceId }
+        : undefined;
+      const change =
+        slot === "feedback"
+          ? { feedback: binding ? { device, propertyId: binding.propertyId } : {} }
+          : { parameterDevice: device, parameterField: binding?.propertyId ?? "" };
+      update({ ...draft, values: { ...draft.values, ...change }, preview: null });
+    },
     changeFeedback(feedback?: RotationFeedback) {
       if (draft) update({ ...draft, values: { ...draft.values, feedback }, preview: null });
     },

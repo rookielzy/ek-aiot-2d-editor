@@ -31,7 +31,9 @@ const bound = computed(
 const pending = computed(
   () =>
     (saved.value?.target?.kind === "valve" && !rotationProperty(saved.value)) ||
-    (!!rotationProperty(saved.value) && !bound.value) ||
+    (!!rotationProperty(saved.value) &&
+      !bound.value &&
+      !(saved.value?.parameter?.source !== "constant" && saved.value?.parameter?.device)) ||
     feedbackPending(saved.value?.feedback, bound.value),
 );
 const defaults = computed(() => restoredPumpRule(part.value, saved.value, bound.value));

@@ -1,5 +1,5 @@
 import { mechanicalProperties } from "../runtime/mechanical";
-import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
+import { rotationInputs } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { BindingSource } from "../types/runtime";
 import type { EditorDocument } from "../types/schema";
@@ -28,6 +28,17 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
       bindings && Object.prototype.hasOwnProperty.call(bindings, node.id)
         ? bindings[node.id]
         : undefined;
+    const rotation = node.motion?.rotation;
+    if (rotation?.enabled)
+      for (const input of rotationInputs(rotation)) {
+        const source = input.device ?? device;
+        if (source && input.propertyId)
+          add({
+            connectionId: source.connectionId,
+            deviceId: source.deviceId,
+            propertyId: input.propertyId,
+          });
+      }
     if (device) {
       const mechanical = node.motion?.mechanical;
       if (mechanical?.enabled)
@@ -47,21 +58,6 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
             deviceId: device.deviceId,
             propertyId: rule.propertyId,
           });
-      const rotation = node.motion?.rotation;
-      const parameterId = rotationProperty(rotation);
-      if (rotation?.enabled && parameterId)
-        add({
-          connectionId: device.connectionId,
-          deviceId: device.deviceId,
-          propertyId: parameterId,
-        });
-      const secondary = rotationFeedbackProperty(rotation);
-      if (rotation?.enabled && secondary)
-        add({
-          connectionId: device.connectionId,
-          deviceId: device.deviceId,
-          propertyId: secondary,
-        });
       for (const { propertyId } of node.businessData.dataBindings) {
         add({ connectionId: device.connectionId, deviceId: device.deviceId, propertyId });
       }
