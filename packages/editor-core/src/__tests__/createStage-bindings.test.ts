@@ -3266,7 +3266,7 @@ it("gates rotation on scoped conditions and does not negate a missing sample int
   expect(send(true, true)).toBe(35);
 });
 
-it.each(["continuous", "enter"] as const)(
+it.each(["continuous", "enter", "delta", "available"] as const)(
   "wakes delayed %s and preserves same-frame edges",
   (mode) => {
     vi.useFakeTimers();
@@ -3284,25 +3284,53 @@ it.each(["continuous", "enter"] as const)(
         pivotX: 50,
         pivotY: 50,
         parameter: { source: "constant", target: "angle", value: 35 },
-        conditions: { device: deviceRef, propertyId: "v", type: "number", op: "gt", values: [80] },
-        trigger: mode === "continuous" ? { mode, enterMs: 3000 } : { mode, pulseMs: 400 },
+        conditions: {
+          device: deviceRef,
+          propertyId: "v",
+          type: "number",
+          op: mode === "available" ? "available" : "gt",
+          values: mode === "available" ? [] : [80],
+        },
+        trigger:
+          mode === "available"
+            ? { mode: "enter" }
+            : mode === "delta"
+              ? { mode, minDelta: 5, windowSamples: 3 }
+              : mode === "continuous"
+                ? { mode, enterMs: 3000 }
+                : { mode, pulseMs: 400 },
       },
     };
     handle.setNodes([node]);
     handle.setMode(EditorMode.DISPLAY);
     const angle = () =>
       handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
-    function send(value: number) {
+    function send(value: number, sequence?: number) {
       applyStageBindingValues(
         handle,
         projectDataSourceRuntimeValues({
           snapshot: { nodes: [node], dataSources: { bindings: {}, connections: {} } },
-          hostScopedBindingValues: [{ ...deviceRef, propertyId: "v", value }],
+          hostScopedBindingValues: [{ ...deviceRef, propertyId: "v", value, sequence }],
         }),
       );
     }
+    if (mode === "delta") {
+      send(75, 1);
+      send(75, 1);
+      send(82, 2);
+      expect(angle()).toBe(0);
+      send(83, 3);
+      expect(angle()).toBe(35);
+      return;
+    }
     send(75);
+    if (mode === "available") {
+      expect(angle()).toBe(0);
+      return;
+    }
     send(82);
+    const feedback = () => handle.stage.findOne<Konva.Text>(".rotation-feedback")!.text();
+    expect(feedback()).toContain(ROTATION_FEEDBACK_LABELS.zh.running);
     if (mode === "continuous") {
       vi.advanceTimersByTime(2999);
       expect(angle()).toBe(0);
@@ -3311,6 +3339,7 @@ it.each(["continuous", "enter"] as const)(
     } else {
       send(85);
       send(76);
+      expect(feedback()).toContain(ROTATION_FEEDBACK_LABELS.zh.stopped);
       expect(angle()).toBe(35);
       vi.advanceTimersByTime(400);
       expect(angle()).toBe(0);

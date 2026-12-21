@@ -51,3 +51,9 @@ it("keeps hysteresis and compares only real window samples", () => {
     [true, false, true, true],
   ]);
 });
+
+it("holds a restored continuous style without manufacturing an entry", () => {
+  const t = createTemporalTrigger({ mode: "continuous", holdMs: 3000 });
+  expect(t.sample({ result: true }, 10)).toMatchObject({ active: true, fired: false });
+  expect(t.sample({ result: false }, 110)).toMatchObject({ active: true, due: 3010 });
+});

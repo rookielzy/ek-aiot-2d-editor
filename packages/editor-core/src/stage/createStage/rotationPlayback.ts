@@ -1,6 +1,6 @@
 import { createTemporalTrigger } from "../../runtime/temporal";
 import { evaluateCondition } from "../../runtime/conditions";
-import { motionUnitKey, motionFieldKey, motionIssueKey } from "../../types/schema";
+import { motionSampleKey, motionUnitKey, motionFieldKey, motionIssueKey } from "../../types/schema";
 import { mountValveHandle } from "./valveHandle";
 import { mountPivot } from "./pivotHandle";
 import { mountImpeller } from "./pumpImpeller";
@@ -61,7 +61,9 @@ function needsRotationFrame({ state, ended, stopping }: Body) {
   return state.remaining > 0 || (!state.angle && state.current !== 0);
 }
 
+type TriggerEvent = ReturnType<ReturnType<typeof createTemporalTrigger>["advance"]>;
 interface FeedbackTarget {
+  condition?: BindingRuntimeValue;
   gate?: ReturnType<typeof createTemporalTrigger>;
   timer?: ReturnType<typeof setTimeout>;
   until?: number;
@@ -116,7 +118,7 @@ function readRun(
   rule?: RotationRule,
   gate?: FeedbackTarget["gate"],
 ): ReturnType<typeof read> & {
-  event?: ReturnType<NonNullable<FeedbackTarget["gate"]>["advance"]>;
+  event?: TriggerEvent;
 } {
   if (!rule?.conditions)
     return read(
@@ -124,19 +126,29 @@ function readRun(
       id,
       rule?.feedback?.device ? rotationReadingKey("feedback") : rotationFeedbackProperty(rule),
     );
+  let sampleId: string | undefined;
+  let received = false;
   const reading = evaluateCondition(rule.conditions, (leaf) => {
     const scoped = { values: inputs.values, issues: {} };
     const unit = read(scoped, id, motionUnitKey(leaf)).value;
+    const value = read(scoped, id, motionFieldKey(leaf)).value;
+    const issue = inputs.issues[motionIssueKey(id, leaf)];
+    if (value !== undefined || (issue && issue !== "interrupted" && issue !== "authPaused"))
+      received = true;
+    if (gate && rule.trigger?.mode === "delta") {
+      const stamp = read(scoped, id, motionSampleKey(leaf)).value;
+      sampleId = JSON.stringify([stamp, value]);
+    }
     return {
-      value: read(scoped, id, motionFieldKey(leaf)).value,
+      value,
       unit: typeof unit === "string" ? unit : undefined,
-      issue: inputs.issues[motionIssueKey(id, leaf)],
+      issue,
     };
   });
   return {
     value: reading.result,
     issue: undefined,
-    event: gate?.sample(reading, performance.now()),
+    event: gate?.sample(received ? reading : { result: null }, performance.now(), sampleId),
   };
 }
 function read(inputs: LiveInputs, id: string, key?: string) {
@@ -327,10 +339,12 @@ export function createRotationPlayback(
       if (rule.feedback) feedback = resolve("feedback", value, issue);
       if (target.numericId)
         numericValue = resolve("parameter", target.numeric, target.numericIssue);
-      if (rule.conditions)
+      if (rule.conditions) {
+        const current = target.gate ? target.condition : value;
         parts.push(
-          value == null ? labels.conditionUnknown : value ? labels.running : labels.stopped,
+          current == null ? labels.conditionUnknown : current ? labels.running : labels.stopped,
         );
+      }
       if (rule.feedback) {
         const state =
           value === undefined && (issue || received)
@@ -465,12 +479,19 @@ export function createRotationPlayback(
     placeBody(body, frame.pivotX, frame.pivotY);
   }
 
-  // Only packets feed the sample window. A deadline advances the existing state.
-  function project(
+  function applyEvent(
     node: NodeInstance,
-    target: FeedbackTarget,
-    event: ReturnType<NonNullable<FeedbackTarget["gate"]>["advance"]>,
+    render: NodeRenderRef,
+    event?: TriggerEvent,
+    projected = node,
+    previous = bodies.get(node),
+    simulated = false,
   ) {
+    apply(node, projected, render, previous, simulated);
+    if (event?.fired) control(node, "trigger");
+  }
+  // Only packets feed the sample window. A deadline advances the existing state.
+  function project(node: NodeInstance, target: FeedbackTarget, event: TriggerEvent) {
     const trigger = node.motion!.rotation!.trigger!;
     const now = performance.now();
     if (event.active === null) target.until = undefined;
@@ -485,8 +506,7 @@ export function createRotationPlayback(
           const value = project(node, target, next);
           if (value === target.value && !next.fired) return;
           target.value = value;
-          apply(node, node, target.render, bodies.get(node));
-          if (next.fired) control(node, "trigger");
+          applyEvent(node, target.render, next);
           updateLegend();
           uiLayer.batchDraw();
           wake?.();
@@ -508,6 +528,7 @@ export function createRotationPlayback(
         node.motion?.rotation,
       );
       if (
+        (!event || input.value === target.condition) &&
         !event?.fired &&
         value === target.value &&
         numeric === target.numeric &&
@@ -515,6 +536,7 @@ export function createRotationPlayback(
         numericIssue === target.numericIssue
       )
         continue;
+      target.condition = input.value;
       target.numericIssue = numericIssue;
       target.numeric = numeric;
       if (numeric !== undefined) target.numericReceived = true;
@@ -522,8 +544,7 @@ export function createRotationPlayback(
       target.issue = issue;
       if (value !== undefined) target.received = true;
       const previous = bodies.get(node);
-      apply(node, node, target.render, previous);
-      if (event?.fired) control(node, "trigger");
+      applyEvent(node, target.render, event);
       if (
         target.numericId ||
         node.motion?.rotation?.timing ||
@@ -573,6 +594,7 @@ export function createRotationPlayback(
         continue;
       const propertyId = rotationFeedbackProperty(rule);
       const numericId = rotationProperty(rule);
+      let event: TriggerEvent | undefined;
       if (rule.conditions || propertyId || numericId) {
         const sample = (key: string | undefined, fallback: BindingRuntimeValue | undefined) => {
           if (!simulated) return undefined;
@@ -619,7 +641,9 @@ export function createRotationPlayback(
               : rule.target?.kind === "impeller"
                 ? mountImpeller(render.imageShape, rule, material?.(node.type)?.impeller)
                 : undefined,
-          ...input,
+          condition: input.value,
+          value: input.value,
+          issue: "issue" in input ? input.issue : undefined,
           propertyId,
           numericId,
           numeric,
@@ -632,13 +656,15 @@ export function createRotationPlayback(
           marker: badge(render.group, { x: 0, y: node.visual.height + 4 }, "", "rotation-feedback"),
         };
         targets.set(node, target);
-        if (gate)
-          target.value = project(node, target, input.event || gate.advance(performance.now()));
+        if (gate) {
+          event = input.event ?? gate.advance(performance.now());
+          target.value = project(node, target, event);
+        }
       }
       const part = targets.get(node)?.part;
       if (simulated && preview.rotation && preview.onPivot && part && render.imageShape)
         pivotHandle = mountPivot(uiLayer, render.imageShape, part, preview.onPivot, renders);
-      apply(node, projected, render, previous.get(node), simulated);
+      applyEvent(node, render, event, projected, previous.get(node), simulated);
     }
     for (const [node, { render }] of previous) {
       if (

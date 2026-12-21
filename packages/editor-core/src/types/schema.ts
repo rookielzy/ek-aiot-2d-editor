@@ -309,6 +309,9 @@ export function motionInputs(motion?: {
     inputs.push({ id, propertyId, enabled, device, slot: "style" });
   return inputs;
 }
+export function motionSampleKey(input: { device: MotionDevice; propertyId: string }) {
+  return "\0sample." + motionFieldKey(input);
+}
 export function motionUnitKey(input: { device: MotionDevice; propertyId: string }) {
   return "\0unit." + motionFieldKey(input);
 }

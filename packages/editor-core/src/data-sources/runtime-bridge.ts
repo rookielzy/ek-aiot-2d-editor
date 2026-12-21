@@ -20,6 +20,7 @@ import {
   supportsDeviceStates,
   motionInputs,
   motionFieldKey,
+  motionSampleKey,
   motionUnitKey,
   rotationReadingKey,
   motionIssueKey,
@@ -543,6 +544,16 @@ function projectSnapshot(
               : {}),
           };
           if (presentValue && input.slot === "condition") {
+            if (rotation?.trigger?.mode === "delta") {
+              const packet = selected.get(fieldId({ ...source, propertyId: property }));
+              const stamp = packet?.sequence ?? packet?.sampledAt ?? packet?.receivedAt;
+              if (stamp !== undefined)
+                defineSafeProperty(
+                  fields,
+                  motionSampleKey({ device: input.device, propertyId: property }),
+                  JSON.stringify([packet?.sourceId, stamp]),
+                );
+            }
             const state = states.get(source.connectionId);
             if (
               state?.status === "ready" &&
