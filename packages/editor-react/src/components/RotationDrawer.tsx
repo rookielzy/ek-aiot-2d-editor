@@ -293,7 +293,11 @@ export function RotationDrawer({
                 name="rotationDriver"
                 className="ek-editor-react__input"
                 value={values.conditions ? "conditions" : feedback ? "feedback" : "auto"}
-                onChange={(e) => editor.driver(e.currentTarget.value, binding)}
+                onChange={(e) => {
+                  const mode = e.currentTarget.value;
+                  if (mode === "feedback" || mode === "auto" || mode === "conditions")
+                    editor.driver(mode, binding);
+                }}
               >
                 <option value="conditions">{msg.rotationFeedback.conditionGroups}</option>
                 <option value="auto" disabled={!!values.target}>
@@ -306,6 +310,7 @@ export function RotationDrawer({
             </label>
             {values.conditions && (
               <ConditionFields
+                refresh={editor.refreshConditions}
                 messages={messages}
                 row={conditionForm(
                   values.conditions,

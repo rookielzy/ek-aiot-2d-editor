@@ -5,7 +5,7 @@ import {
   type DiscoveredDeviceRealtimeProperty,
   type PipeDataFieldBinding,
 } from "@ek-aiot/2d-editor-core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useDataSourcesContext } from "../../../dataSources/DataSourcesContext";
 import { useDeviceEndpoint } from "../../../hooks/useDataSourcesService";
 import { useEditorSnapshot } from "../../../hooks/useEditorController";
@@ -18,6 +18,7 @@ type PickerProps = {
   binding?: PipeDataFieldBinding;
   editable: boolean;
   motionSlot?: "feedback" | "parameter" | "style";
+  onSample?: () => void;
   speed?: boolean;
   messages: ReactEditorMessages;
   children?: (
@@ -31,6 +32,7 @@ export function DataFieldPicker({
   binding,
   editable,
   motionSlot,
+  onSample,
   speed,
   messages,
   onChange,
@@ -59,6 +61,9 @@ export function DataFieldPicker({
     "deviceRealtime",
     refresh,
   );
+  useEffect(() => {
+    if (realtime?.ok) onSample?.();
+  }, [onSample, realtime]);
   const items = list?.ok ? list.records : [];
   const selected = items.find((item) => item.deviceId === device);
   const { fields: available, field } = projectPipeFields(

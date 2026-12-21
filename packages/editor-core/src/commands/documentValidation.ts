@@ -1,6 +1,7 @@
 import {
   MAX_DEPTH,
   MAX_NODES,
+  MAX_OPERANDS,
   operatorList,
   validOperands,
   type MotionCondition,
@@ -1379,7 +1380,8 @@ function parseConditions(
   const operator = operatorList(type).find((x) => x === op);
   if (!operator) invalidValue(path + ".op", "compatible operator");
   const raw = requireArray(field("values"), path + ".values");
-  if (raw.length > 128) invalidValue(path + ".values", "up to 128 operands");
+  if (raw.length > MAX_OPERANDS)
+    invalidValue(path + ".values", "up to " + MAX_OPERANDS + " operands");
   const leaf: ConditionLeaf = {
     op: operator,
     device,

@@ -3,7 +3,7 @@ import type { ConditionRow } from "@ek-aiot/2d-editor-core";
 import DataFieldPicker from "./panels/node/DataFieldPicker.vue";
 import { Button } from "../../components/ui/button";
 import { editorUiClassNames as ui } from "../editorUiClassNames";
-defineProps<{ row: ConditionRow }>();
+defineProps<{ row: ConditionRow; refresh: () => void }>();
 </script>
 <template>
   <details open class="min-w-0 border-l pl-2">
@@ -17,6 +17,7 @@ defineProps<{ row: ConditionRow }>();
       motion-slot="style"
       :binding="row.binding"
       @change="row.select"
+      @sample="refresh"
     />
     <label v-for="x in row.controls" :key="x.name" :class="ui.fieldLabel"
       >{{ x.label }}
@@ -49,6 +50,11 @@ defineProps<{ row: ConditionRow }>();
         >{{ x.label }}</Button
       >
     </div>
-    <ConditionFields v-for="child in row.children" :key="child.path" :row="child" />
+    <ConditionFields
+      v-for="child in row.children"
+      :key="child.path"
+      :row="child"
+      :refresh="refresh"
+    />
   </details>
 </template>

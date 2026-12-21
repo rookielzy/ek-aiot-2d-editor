@@ -4,9 +4,11 @@ import { DataFieldPicker } from "./panels/node/DataFieldPicker";
 import { Button } from "./ui/button";
 export function ConditionFields({
   row,
+  refresh,
   messages,
 }: {
   row: ConditionRow;
+  refresh: () => void;
   messages: ReactEditorMessages;
 }) {
   return (
@@ -26,6 +28,7 @@ export function ConditionFields({
           motionSlot="style"
           messages={messages}
           binding={row.binding}
+          onSample={refresh}
           onChange={row.select}
         />
       )}
@@ -70,7 +73,7 @@ export function ConditionFields({
         ))}
       </div>
       {row.children?.map((child) => (
-        <ConditionFields key={child.path} row={child} messages={messages} />
+        <ConditionFields key={child.path} row={child} refresh={refresh} messages={messages} />
       ))}
     </details>
   );

@@ -3216,9 +3216,21 @@ it("gates rotation on scoped conditions and does not negate a missing sample int
       pivotY: 50,
       parameter: { source: "constant", target: "angle", value: 35 },
       conditions: {
-        op: "not",
+        op: "any",
         children: [
-          { op: "eq", device: source, propertyId: "service", type: "boolean", values: [true] },
+          {
+            op: "not",
+            children: [
+              { op: "eq", device: source, propertyId: "service", type: "boolean", values: [true] },
+            ],
+          },
+          {
+            op: "bad",
+            device: { connectionId: "b", deviceId: "pump" },
+            propertyId: "service",
+            type: "boolean",
+            values: [],
+          },
         ],
       },
     },
@@ -3226,13 +3238,24 @@ it("gates rotation on scoped conditions and does not negate a missing sample int
   handle.setNodes([node]);
   handle.setMode(EditorMode.DISPLAY);
   const group = handle.stage.findOne<Konva.Group>("#device")!;
-  function send(value?: boolean) {
+  function send(value?: boolean, bad = false) {
     applyStageBindingValues(
       handle,
       projectDataSourceRuntimeValues({
         snapshot: { nodes: [node], dataSources: { bindings: {}, connections: {} } },
         hostScopedBindingValues:
-          value === undefined ? [] : [{ ...source, propertyId: "service", value }],
+          value === undefined
+            ? []
+            : [
+                { ...source, propertyId: "service", value },
+                {
+                  connectionId: "b",
+                  deviceId: "pump",
+                  propertyId: "service",
+                  value,
+                  quality: bad ? "bad" : "good",
+                },
+              ],
       }),
     );
     return group.findOne<Konva.Rect>("Rect")!.rotation();
@@ -3240,4 +3263,5 @@ it("gates rotation on scoped conditions and does not negate a missing sample int
   expect(send(false)).toBe(35);
   expect(send()).toBe(0);
   expect(send(true)).toBe(0);
+  expect(send(true, true)).toBe(35);
 });

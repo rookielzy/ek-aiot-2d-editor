@@ -43,8 +43,8 @@ export interface ConditionResult extends Reading {
   children?: ConditionResult[];
 }
 export function evaluateCondition(
-  node: MotionCondition,
-  read: (leaf: ConditionLeaf) => Reading,
+  node: DeepReadonly<MotionCondition>,
+  read: (leaf: DeepReadonly<ConditionLeaf>) => Reading,
 ): ConditionResult {
   if ("children" in node) {
     const children = node.children.map((child) => evaluateCondition(child, read));
@@ -65,7 +65,7 @@ export function combine(op: "all" | "any" | "not", results: (boolean | null)[]) 
   const decisive = op === "any";
   return results.includes(decisive) ? decisive : results.includes(null) ? null : !decisive;
 }
-function compare(node: ConditionLeaf, { value, issue }: Reading) {
+function compare(node: DeepReadonly<ConditionLeaf>, { value, issue }: Reading) {
   const valid =
     !issue &&
     value != null &&
@@ -115,10 +115,11 @@ function compare(node: ConditionLeaf, { value, issue }: Reading) {
 }
 
 export const MAX_DEPTH = 8,
-  MAX_NODES = 64;
+  MAX_NODES = 64,
+  MAX_OPERANDS = 128;
 export function copyRotation(rule: DeepReadonly<import("../types/schema").RotationRule>) {
   const { conditions, ...rest } = rule;
-  return conditions ? { ...rest, conditions: copyCondition(conditions) } : rest;
+  return conditions ? { ...rule, conditions: copyCondition(conditions) } : rest;
 }
 export function copyCondition(
   node: DeepReadonly<MotionCondition>,
@@ -156,7 +157,7 @@ export function validOperands({ op, values, type, openLeft, openRight }: Conditi
     openLeft === undefined &&
     openRight === undefined &&
     (kind === "list"
-      ? values.length > 0 && values.length <= 128
+      ? values.length > 0 && values.length <= MAX_OPERANDS
       : values.length === (kind === "none" ? 0 : 1))
   );
 }

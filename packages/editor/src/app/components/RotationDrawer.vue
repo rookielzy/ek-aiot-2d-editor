@@ -31,6 +31,11 @@ const msg = computed(() => runtime.messages.sidebar);
 const draft = shallowRef(editor.getSnapshot());
 const form = ref<HTMLFormElement>();
 const target = computed(() => store.nodes.find((n) => n.id === draft.value?.nodeId));
+function changeDriver(event: Event) {
+  const mode = (event.target as HTMLSelectElement).value;
+  if (mode === "feedback" || mode === "auto" || mode === "conditions")
+    editor.driver(mode, binding.value);
+}
 const feedback = computed(() => draft.value?.values.feedback);
 const binding = computed(
   () => draft.value && getNodeDeviceBinding({ dataSources: store.dataSources }, draft.value.nodeId),
@@ -282,7 +287,7 @@ function resume() {
             name="rotationDriver"
             :class="ui.select"
             :value="draft.values.conditions ? 'conditions' : feedback ? 'feedback' : 'auto'"
-            @change="editor.driver(($event.target as HTMLSelectElement).value, binding)"
+            @change="changeDriver"
           >
             <option value="conditions">{{ msg.rotationFeedback.conditionGroups }}</option>
             <option value="auto" :disabled="!!draft.values.target">
@@ -295,6 +300,7 @@ function resume() {
         </label>
         <ConditionFields
           v-if="draft.values.conditions"
+          :refresh="editor.refreshConditions"
           :row="
             conditionForm(
               draft.values.conditions,

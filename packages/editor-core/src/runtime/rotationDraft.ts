@@ -654,8 +654,9 @@ export function createRotationEditor(
           : { parameterDevice: device, parameterField: binding?.propertyId ?? "" };
       update({ ...draft, values: { ...draft.values, ...change }, preview: null });
     },
-    driver(mode: string, local?: RotationFeedback["device"] | null) {
+    driver(mode: "auto" | "feedback" | "conditions", local?: RotationFeedback["device"] | null) {
       if (!draft) return;
+      if (draft.values.target && (mode === "auto" || draft.values.target.kind === "valve")) return;
       const conditions =
         mode === "conditions"
           ? startConditions(draft.values.feedback, local ?? undefined)
@@ -665,6 +666,11 @@ export function createRotationEditor(
         values: { ...draft.values, conditions, feedback: mode === "feedback" ? {} : undefined },
         preview: null,
       });
+    },
+    refreshConditions() {
+      if (!draft?.values.conditions) return;
+      draft = { ...draft };
+      for (const listener of listeners) listener();
     },
     changeConditions(conditions: ConditionDraft) {
       if (draft)

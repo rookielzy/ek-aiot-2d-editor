@@ -6,6 +6,7 @@ import {
   feedbackFixture,
   verifyIndependent,
   verifyConditionGroups,
+  verifyMultipleDevices,
   verifyFeedback,
   verifyMechanical,
   verifyRangeFill,
@@ -1566,6 +1567,7 @@ it.each(presetCases)("authors and previews a %s preset", async (type, verify) =>
 it.each([
   ["independent", verifyIndependent],
   ["condition groups", verifyConditionGroups],
+  ["multiple devices", verifyMultipleDevices],
   ["feedback", verifyFeedback],
   ["mechanical", verifyMechanical],
   ["range fill", verifyRangeFill],
@@ -1576,7 +1578,8 @@ it.each([
     createStageMock.mockImplementationOnce(createStage);
     const { initialDocument, executor } = feedbackFixture(
       createDocument(),
-      _name === "independent" || _name === "condition groups",
+      _name === "independent" || _name === "condition groups" || _name === "multiple devices",
+      _name === "multiple devices",
     );
     const ui = await mountDatasetShell({ dataRequestExecutor: executor });
     try {

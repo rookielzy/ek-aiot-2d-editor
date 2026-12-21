@@ -561,7 +561,7 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
   return { findControl, control, click, set };
 }
 
-export function feedbackFixture(doc: EditorDocument, independent = false) {
+export function feedbackFixture(doc: EditorDocument, independent = false, multiple = false) {
   const initialDocument = playbackDocument(doc);
   initialDocument.nodes = [device()];
   initialDocument.nodes[0]!.businessData.dataBindings = [];
@@ -580,6 +580,34 @@ export function feedbackFixture(doc: EditorDocument, independent = false) {
           running: 42,
         },
       },
+    };
+  }
+  if (multiple) {
+    const rule = initialDocument.nodes[0]!.motion!.rotation!;
+    delete rule.feedback;
+    rule.conditions = {
+      op: "all",
+      children: [
+        {
+          device: { connectionId: "station", deviceId: "pump" },
+          propertyId: "runningStatus",
+          type: "number",
+          op: "eq",
+          values: [17],
+        },
+        {
+          op: "not",
+          children: [
+            {
+              device: { connectionId: "station", deviceId: "service" },
+              propertyId: "active",
+              type: "boolean",
+              op: "eq",
+              values: [true],
+            },
+          ],
+        },
+      ],
     };
   }
   const executor = vi.fn<DataRequestExecutor>(async (request) => ({
@@ -1140,4 +1168,30 @@ export async function verifyConditionGroups(
     op: "any",
     children: [{ device: { connectionId: "station", deviceId: "pump" }, op: "eq", values: [42] }],
   });
+}
+
+export async function verifyMultipleDevices(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+) {
+  const { click, set } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("editRotation");
+
+  const result = (path: string) =>
+    container.querySelector('[name="result-' + path + '"]')?.textContent;
+  await vi.waitFor(() => expect(result("1.1")).toMatch(/采样 命中|Sample Match/));
+  await set("sample-1.1", "17");
+  await set("sample-1.2.1", "false");
+  expect(result("1")).toMatch(/模拟 命中|Simulated Match/);
+  await set("sample-1.2.1", "");
+  expect(result("1.2")).toMatch(/模拟 未知|Simulated Unknown/);
+  expect(result("1")).toMatch(/模拟 未知|Simulated Unknown/);
+  await click("add-1");
+  expect(result("1.1")).toMatch(/采样 命中|Sample Match/);
 }

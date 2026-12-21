@@ -6,6 +6,7 @@ import {
   feedbackFixture,
   verifyIndependent,
   verifyConditionGroups,
+  verifyMultipleDevices,
   verifyFeedback,
   verifyMechanical,
   verifyRangeFill,
@@ -188,6 +189,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
   it.each([
     ["independent", verifyIndependent],
     ["condition groups", verifyConditionGroups],
+    ["multiple devices", verifyMultipleDevices],
     ["feedback", verifyFeedback],
     ["mechanical", verifyMechanical],
     ["range fill", verifyRangeFill],
@@ -200,7 +202,8 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       vi.mocked(createStage).mockImplementation(core.createStage);
       const { initialDocument, executor } = feedbackFixture(
         createDoc(),
-        _name === "independent" || _name === "condition groups",
+        _name === "independent" || _name === "condition groups" || _name === "multiple devices",
+        _name === "multiple devices",
       );
       const controller = createEditorController({ initialDocument });
       controller.actions.setSelectedNodeIds(["device"]);

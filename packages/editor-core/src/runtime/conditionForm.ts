@@ -11,6 +11,7 @@ import {
   validOperands,
   MAX_DEPTH,
   MAX_NODES,
+  MAX_OPERANDS,
   type ConditionLeaf,
   type MotionCondition,
 } from "./conditions";
@@ -132,18 +133,29 @@ export function conditionForm(
   function field(b: BindingSource) {
     return projectPipeFields(service, b, b.connectionId, b.deviceId, "").field;
   }
-  const tree = compile(root);
-  const actual =
-    tree &&
-    evaluateCondition(tree, (x) => ({
-      value: field({ ...x.device, propertyId: x.propertyId })?.value,
-    }));
-
+  // Edit samples carry scalar values. Quality flags are only present in host readings.
+  const results = new Map<ConditionDraft, boolean | null>();
+  function inspect(d: ConditionDraft): boolean | null {
+    let result: boolean | null = null;
+    if ("children" in d) result = combine(d.op, d.children.map(inspect));
+    else {
+      const node = leaf(d);
+      if (node && d.binding && node.op !== "expired" && node.op !== "bad") {
+        const sample = service?.getEditRealtimeSample(node.device.connectionId);
+        if (sample?.status === "ready")
+          result = evaluateCondition(node, () => ({
+            value: field({ ...node.device, propertyId: node.propertyId })?.value,
+          })).result;
+      }
+    }
+    results.set(d, result);
+    return result;
+  }
+  inspect(root);
   function build(
     d: ConditionDraft,
     path: string,
     depth: number,
-    reading: import("./conditions").ConditionResult | undefined,
     set: (d: ConditionDraft) => void,
     remove?: () => void,
   ): ConditionRow {
@@ -154,7 +166,7 @@ export function conditionForm(
       result:
         t("采样", "Sample") +
         " " +
-        describe(reading?.result ?? null) +
+        describe(results.get(d) ?? null) +
         " · " +
         t("模拟", "Simulated") +
         " " +
@@ -198,7 +210,7 @@ export function conditionForm(
           child,
           path + "." + (i + 1),
           depth + 1,
-          reading?.children?.[i],
+
           (next) => set({ ...d, children: d.children.map((x, j) => (j === i ? next : x)) }),
           d.children.length > 1
             ? () => set({ ...d, children: d.children.filter((_, j) => j !== i) })
@@ -246,7 +258,8 @@ export function conditionForm(
       t("判断", "Operator"),
       d.op,
       (s) => {
-        const op = ops.find((x) => x === s)!;
+        const op = ops.find((x) => x === s);
+        if (!op) return;
         const kind = operandKind(op);
         set({
           ...d,
@@ -288,7 +301,7 @@ export function conditionForm(
       );
     });
     if (kind === "list") {
-      if (d.args.length < 128)
+      if (d.args.length < MAX_OPERANDS)
         action("more", t("添加值", "Add value"), () => set({ ...d, args: [...d.args, ""] }));
       if (d.args.length > 1)
         action("less", t("移除末值", "Remove last value"), () =>
@@ -315,5 +328,5 @@ export function conditionForm(
     );
     return row;
   }
-  return build(root, "1", 1, actual ?? undefined, change);
+  return build(root, "1", 1, change);
 }

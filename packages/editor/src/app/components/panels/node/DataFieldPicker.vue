@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   rotationInputField,
   resolvePipeFieldSelection,
@@ -19,7 +19,7 @@ const props = defineProps<{
   motionSlot?: "feedback" | "parameter" | "style";
   speed?: boolean;
 }>();
-const emit = defineEmits<{ change: [binding: PipeDataFieldBinding | null] }>();
+const emit = defineEmits<{ sample: []; change: [binding: PipeDataFieldBinding | null] }>();
 const runtime = useEditorUiRuntime();
 const store = useEditorScopedStore();
 const ds = computed(() => runtime.messages.dataSources);
@@ -52,6 +52,9 @@ const realtime = useDeviceEndpoint(
   "deviceRealtime",
   () => refresh.value,
 );
+watch(realtime, (result) => {
+  if (result?.ok) emit("sample");
+});
 const items = computed(() => (list.value?.ok ? list.value.records : []));
 const selected = computed(() => items.value.find((item) => item.deviceId === device.value));
 const model = computed(() => {
