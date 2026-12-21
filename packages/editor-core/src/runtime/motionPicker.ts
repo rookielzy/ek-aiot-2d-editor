@@ -4,7 +4,12 @@ import { fillKinds } from "./rangeFill";
 import { supportsTrace } from "./pathEffects";
 import { transformFields } from "./bodyTransformForm";
 import type { MaterialItem, RotationRule, RotationFeedback } from "../types/schema";
-import { supportsBodyTransform, supportsStyleRules, type TransformEffect } from "../types/schema";
+import {
+  supportsDeviceStates,
+  supportsBodyTransform,
+  supportsStyleRules,
+  type TransformEffect,
+} from "../types/schema";
 import { fallbackRenderTypeForNodeType } from "../utils/render";
 import { ROTATION_FEEDBACK_LABELS } from "./rotation";
 
@@ -32,6 +37,7 @@ export type MotionChoice =
   | "rotation"
   | "indicator"
   | "deviceStates"
+  | "signalStates"
   | "styles"
   | "blank"
   | "meter"
@@ -77,6 +83,8 @@ export function motionChoices(
     const styles = supportsStyleRules(type);
     if (type === "rect") group(labels.recommended, "indicator", "pulse");
     else if (type === "chiller") group(labels.recommended, "deviceStates", "marker", "pulse");
+    else if (supportsDeviceStates(type))
+      group(labels.recommended, "signalStates", "marker", "pulse");
     else if (valve) group(labels.recommended, "valvePercent", "valveLimits", "marker", "pulse");
     else if (part) group(labels.recommended, rotorLabels(type).preset, "marker", "pulse");
     else group(labels.recommended, "marker", "pulse");
@@ -191,7 +199,7 @@ export function createMotionPicker(
         for (const listener of listeners) listener({ mechanical: choice, field: propertyId });
         return '[name="mechanicalKind"]';
       }
-      if (choice === "deviceStates") {
+      if (choice === "deviceStates" || choice === "signalStates") {
         for (const listener of listeners) listener({ deviceStates: true });
         return '[name="style-name-0"]';
       }

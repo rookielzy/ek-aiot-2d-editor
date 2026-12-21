@@ -63,6 +63,42 @@ export function chillerStates(
     },
   ];
 }
+export function deviceStates(
+  type: string,
+  labels: Parameters<typeof chillerStates>[0],
+): StyleRule[] {
+  function signal(
+    id: string,
+    name: string,
+    propertyId: string,
+    lamp: string,
+    signalIcon: string,
+    equals = true,
+  ): StyleRule {
+    return { id, name, propertyId, lamp, signalIcon, equals, enabled: true, priority: 50 };
+  }
+  switch (type) {
+    case "chiller":
+      return chillerStates(labels);
+    case "power_cabinet":
+      return [
+        signal("on", labels.powerOn, "power", "#16a34a", "●"),
+        signal("off", labels.powerOff, "power", "#64748b", "○", false),
+      ];
+    case "group_control_cabinet":
+      return [
+        signal("running", labels.running, "run", "#16a34a", "▶"),
+        signal("abnormal", labels.abnormal, "fault", "#dc2626", "⚠"),
+      ];
+    case "plate_heat_exchanger":
+      return [
+        signal("hot", labels.hotPath, "hot", "#ea580c", "→"),
+        signal("cold", labels.coldPath, "cold", "#0284c7", "←"),
+      ];
+    default:
+      return [];
+  }
+}
 type Property = (typeof styleProperties)[number];
 type Decision = {
   property:

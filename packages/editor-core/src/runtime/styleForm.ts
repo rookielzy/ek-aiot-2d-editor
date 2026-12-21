@@ -1,8 +1,9 @@
+import { supportsDeviceStates } from "../types/schema";
 import { createUuid } from "@ek-aiot/uuid";
 import type { StyleRule } from "../types/schema";
 import type { BindingValues } from "../types/runtime";
 import type { ROTATION_FEEDBACK_LABELS } from "./rotation";
-import { hasStateOutput, chillerStates, evaluateStyleRules, styleProperties } from "./styleRules";
+import { hasStateOutput, deviceStates, evaluateStyleRules, styleProperties } from "./styleRules";
 import { hasControlChars } from "../data-sources/json";
 
 type Labels = typeof ROTATION_FEEDBACK_LABELS.zh;
@@ -92,7 +93,7 @@ function scalar(text: string) {
   return raw || null;
 }
 
-function decode(row: StyleFields, chiller: boolean): StyleRule | null {
+function decode(row: StyleFields, device: boolean): StyleRule | null {
   const name = row.name.trim(),
     propertyId = row.propertyId.trim(),
     priority = Number(row.priority);
@@ -126,7 +127,7 @@ function decode(row: StyleFields, chiller: boolean): StyleRule | null {
     if (value === null) return null;
     rule.equals = value;
   }
-  if (chiller) {
+  if (device) {
     if (row.lamp) rule.lamp = row.lamp;
     if (hasControlChars(row.stateImage + row.signalIcon + row.signalText)) return null;
     if (row.stateImage.trim()) rule.stateImage = row.stateImage.trim();
@@ -161,7 +162,7 @@ type Control = {
   choices?: Array<keyof Labels>;
   color?: boolean;
 };
-function controls(row: StyleFields, sample: boolean, chiller: boolean) {
+function controls(row: StyleFields, sample: boolean, type: string) {
   const list: Control[] = [
     { key: "name" },
     { key: "priority" },
@@ -172,15 +173,15 @@ function controls(row: StyleFields, sample: boolean, chiller: boolean) {
   const range = row.condition === "range";
   if (range) list.push({ key: "inputStart" }, { key: "inputEnd" });
   else list.push({ key: "equals" });
-  if (chiller) {
-    list.push(
-      { key: "lamp", color: true },
-      { key: "signalText" },
-      { key: "signalIcon" },
-      { key: "stateImage" },
-      { key: "panelVisible", choices: ["inherit", "show", "hide"] },
-    );
-    if (range) list.push({ key: "loadPercent", choices: ["yes", "no"] });
+  if (supportsDeviceStates(type)) {
+    list.push({ key: "lamp", color: true }, { key: "signalText" }, { key: "signalIcon" });
+    if (type === "chiller") {
+      list.push(
+        { key: "stateImage" },
+        { key: "panelVisible", choices: ["inherit", "show", "hide"] },
+      );
+      if (range) list.push({ key: "loadPercent", choices: ["yes", "no"] });
+    }
     if (sample) list.push({ key: "simulated" });
     return list;
   }
@@ -207,17 +208,19 @@ export function styleForm(
   labels: Labels,
   bound: boolean,
   solo?: StyleRule,
-  chiller = false,
+  material: string | boolean = false,
 ) {
+  const type = typeof material === "string" ? material : material ? "chiller" : "";
+  const device = supportsDeviceStates(type);
   const values: BindingValues = Object.create(null);
   const rules: StyleRule[] = [];
   const fields = rows.map((row) => {
     const key = row.propertyId.trim();
     const sample = !Object.prototype.hasOwnProperty.call(values, key);
     if (sample) values[key] = scalar(row.simulated);
-    const rule = decode(row, chiller);
+    const rule = decode(row, device);
     if (rule) rules.push(rule);
-    return controls(row, sample, chiller);
+    return controls(row, sample, type);
   });
   const result = evaluateStyleRules(solo ? [solo] : rules, values);
   const reasons = rows.map((row) => {
@@ -239,14 +242,19 @@ export function styleForm(
   });
   return {
     fields,
-    restoreStates: () => styleRows(chillerStates(labels)),
+    stateTitle: device
+      ? type === "chiller"
+        ? labels.deviceStates
+        : labels.signalStates
+      : undefined,
+    restoreStates: () => styleRows(deviceStates(type, labels)),
     add(propertyId = "run", blank = false) {
       return [
         ...rows,
         {
           ...styleFields(),
           propertyId,
-          ...(chiller && !blank ? { lamp: "#16a34a" } : {}),
+          ...(device && !blank ? { lamp: "#16a34a" } : {}),
           ...(blank ? { equals: "", fill: "" } : {}),
           name: labels.styles + " " + (rows.length + 1),
           simulated: rows.find((r) => r.propertyId.trim() === propertyId)?.simulated ?? "true",

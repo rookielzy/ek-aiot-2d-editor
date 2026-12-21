@@ -20,7 +20,7 @@ class StateOverlay extends Konva.Group {
   }
 }
 
-export function mountChillerStates(
+export function mountDeviceStates(
   render: NodeRenderRef,
   rules: readonly StyleRule[],
   values: Readonly<BindingValues>,

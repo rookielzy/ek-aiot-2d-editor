@@ -959,12 +959,41 @@ async function verifyMeter(
     unit: "MPa",
   });
 }
+async function verifySignals(...[container, tabName, run, read]: Parameters<typeof verifyChiller>) {
+  const { click, set, control } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("addMotion");
+  await click("motion-signalStates");
+  const first = control("style-propertyId-0").value;
+  expect(["power", "run", "hot"]).toContain(first);
+  expect(container.querySelector('[name="style-panelVisible-0"]')).toBeNull();
+  await set("style-propertyId-0", "feedback");
+  await set("style-styleEnabled-1", "no");
+  await click("previewStyles");
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(stage.find(".signal-lamp")).toHaveLength(1);
+  await click("applyStyles");
+  expect(read().nodes[0]?.motion?.styles).toMatchObject([
+    { propertyId: "feedback" },
+    { enabled: false },
+  ]);
+  await click("restoreStates");
+  await click("applyStyles");
+  expect(read().nodes[0]?.motion?.styles).toMatchObject([{ propertyId: first }, { enabled: true }]);
+}
 export const presetCases = [
   ["pressure_sensor", verifyMeter],
   ["pump", verifyPump],
   ["cooling_tower", verifyPump],
   ["valve", verifyValve],
   ["chiller", verifyChiller],
+  ["power_cabinet", verifySignals],
+  ["group_control_cabinet", verifySignals],
+  ["plate_heat_exchanger", verifySignals],
 ] as const;
 export async function verifyMechanical(
   container: HTMLElement,

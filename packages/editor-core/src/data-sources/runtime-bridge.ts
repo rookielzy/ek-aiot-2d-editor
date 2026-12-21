@@ -15,7 +15,7 @@ import type {
   PipeRuntimeValues,
   ScopedBindingValue,
 } from "../types/runtime";
-import { rotationFeedbackProperty, rotationProperty } from "../types/schema";
+import { supportsDeviceStates, rotationFeedbackProperty, rotationProperty } from "../types/schema";
 import type { DataBindingItem, NodeInstance, PipeDataFieldBinding } from "../types/schema";
 import type { DataDeviceRealtimeState } from "./device-realtime";
 import { DATA_DEVICE_RUNNING_STATUS_KEY, type DataDeviceRealtimeItem } from "./device-response";
@@ -313,7 +313,7 @@ export function projectDataSourceRuntimeValues(
       if (
         binding &&
         (node.motion?.mechanical?.enabled ||
-          (node.type === "chiller" && node.motion?.styles?.some((rule) => rule.enabled)))
+          (supportsDeviceStates(node.type) && node.motion?.styles?.some((rule) => rule.enabled)))
       ) {
         const status = states.get(binding.connectionId)?.status;
         if (status === "error" || status === "paused")

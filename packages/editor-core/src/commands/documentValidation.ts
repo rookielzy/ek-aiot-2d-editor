@@ -31,6 +31,7 @@ import {
   DEFAULT_ROTATION_TIMING,
   transformBounds,
   transformModes,
+  supportsDeviceStates,
   supportsStyleRules,
   type StyleRule,
   supportsBodyTransform,
@@ -1508,7 +1509,7 @@ function parseEffect(value: JsonValue, path: string): BodyTransform {
   return { ...common, kind };
 }
 
-function parseStyle(value: JsonValue, path: string, chiller: boolean): StyleRule {
+function parseStyle(value: JsonValue, path: string, type: string): StyleRule {
   const obj = motionObject(value, path, [
     "id",
     "name",
@@ -1518,8 +1519,13 @@ function parseStyle(value: JsonValue, path: string, chiller: boolean): StyleRule
     "equals",
     "min",
     "max",
-    ...(chiller
-      ? ["lamp", "signalText", "signalIcon", "stateImage", "panelVisible", "loadPercent"]
+    ...(supportsDeviceStates(type)
+      ? [
+          "lamp",
+          "signalText",
+          "signalIcon",
+          ...(type === "chiller" ? ["stateImage", "panelVisible", "loadPercent"] : []),
+        ]
       : [...styleProperties, "gradientTo", "alternateWith", "periodMs"]),
   ]);
   const field = (key: string) => requireField(obj, key, path);
@@ -1580,7 +1586,7 @@ function parseStyle(value: JsonValue, path: string, chiller: boolean): StyleRule
       0,
       Number.MAX_SAFE_INTEGER,
     );
-  if (chiller) {
+  if (supportsDeviceStates(type)) {
     if (has("lamp")) {
       rule.lamp = label("lamp");
       if (!/^#[0-9a-f]{6}$/i.test(rule.lamp)) invalidValue(path, "#rrggbb");
@@ -1795,7 +1801,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           const base = pathKey(field, "styles");
           if (!supportsStyleRules(result.type)) invalidValue(base, "colorable shape or text");
           result.motion.styles = requireArray(styles, base).map((item, i) =>
-            parseStyle(item, pathIndex(base, i), result.type === "chiller"),
+            parseStyle(item, pathIndex(base, i), result.type),
           );
           assertUniqueIds(result.motion.styles, base);
         }

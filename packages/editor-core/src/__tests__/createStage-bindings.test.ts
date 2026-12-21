@@ -1,3 +1,5 @@
+import { deviceStates } from "../runtime/styleRules";
+import { ROTATION_FEEDBACK_LABELS } from "../runtime/rotation";
 import { MaterialCategory, DEFAULT_ROTATION_TIMING, type RotationTiming } from "../types/schema";
 import Konva from "konva";
 import { createDefaultCanvasConfig } from "../headless";
@@ -2948,5 +2950,36 @@ it("keeps the belt attached when the rectangular body rotates", () => {
     body.findOne<Konva.Rect>("Rect")!.getAbsoluteTransform().getMatrix(),
   );
   expect(body.findOne<Konva.Text>(".mechanical-feedback")!.text()).toContain("↑");
+  handle.destroy();
+});
+
+it("shows cabinet feedback and preserves each exchanger path when its peer is missing", () => {
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: type,
+    thumbnail: "",
+    category: "hvac",
+    defaultVisual: { renderType: "image", width: 100, height: 60, src: type + ".svg" },
+  }));
+  const show = (type: string) =>
+    handle.setNodes([
+      { ...device(), type, motion: { styles: deviceStates(type, ROTATION_FEEDBACK_LABELS.en) } },
+    ]);
+  const feedback = (values: Record<string, boolean>) => {
+    handle.setBindingValues({}, { device: values });
+    return handle.stage.findOne<Konva.Text>(".style-feedback")?.text();
+  };
+  show("power_cabinet");
+  handle.setMode(EditorMode.DISPLAY);
+  expect(feedback({ power: true })).toContain("Power on");
+  expect(feedback({ power: false })).toContain("Power off");
+  expect(feedback({})).not.toContain("Power off");
+  show("group_control_cabinet");
+  expect(feedback({ run: true, fault: true })).toMatch(/Running.*Abnormal/);
+  show("plate_heat_exchanger");
+  expect(feedback({ hot: true })).toMatch(/→ Hot path.*cold/);
+  expect(feedback({ cold: true })).toMatch(/← Cold path.*hot/);
+  expect(feedback({ hot: true, cold: true })).toMatch(/Hot path.*Cold path/);
+  expect(handle.stage.find(".signal-lamp")).toHaveLength(2);
   handle.destroy();
 });

@@ -33,7 +33,7 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
     l,
     bound,
     preview?.scope === "rule" ? preview.styles[0] : undefined,
-    node.type === "chiller",
+    node.type,
   );
   const stop = () => editor.previewStyles(null);
   useLayoutEffect(() => () => editor.previewStyles(null), [editor, node.id]);
@@ -64,8 +64,8 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
           }
         }}
       >
-        <legend>{node.type === "chiller" ? l.deviceStates : l.styles}</legend>
-        {node.type === "chiller" && (
+        <legend>{form.stateTitle ?? l.styles}</legend>
+        {form.stateTitle && (
           <Button
             name="restoreStates"
             size="sm"

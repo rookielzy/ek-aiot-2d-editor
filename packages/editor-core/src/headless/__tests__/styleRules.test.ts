@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
-import { chillerStates, evaluateStyleRules } from "../../runtime/styleRules";
+import { deviceStates, chillerStates, evaluateStyleRules } from "../../runtime/styleRules";
 import { expect, it } from "vitest";
 import {
   createHeadlessEditor,
@@ -132,3 +132,35 @@ it("keeps chiller signals independent through remapping, reset and undo", () => 
   expect(save([textOnly])).toBe("changed");
   expect(evaluateStyleRules([textOnly], { code: 3 }).signals[0]?.text).toBe("Check filter");
 });
+
+it.each(["power_cabinet", "group_control_cabinet", "plate_heat_exchanger"])(
+  "round trips disabled and remapped signals for %s",
+  (type) => {
+    const doc = playbackDocument(createHeadlessEditor().exportDocument());
+    doc.nodes[0]!.type = type;
+    const editor = createHeadlessEditor({ initialDocument: doc });
+    const defaults = deviceStates(type, ROTATION_FEEDBACK_LABELS.en);
+    const save = (rules: typeof defaults) =>
+      editor.execute(createSetStyleRulesCommand("device", rules)).status;
+    expect(
+      save([
+        { ...defaults[0]!, propertyId: "feedback" },
+        { ...defaults[1]!, enabled: false },
+      ]),
+    ).toBe("changed");
+    expect(save(defaults)).toBe("changed");
+    editor.undo();
+    const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    const rules = parsed.value.nodes[0]!.motion!.styles!;
+    expect(
+      evaluateStyleRules(rules, { feedback: true, fault: true, cold: true }).signals.map(
+        (s) => s.text,
+      ),
+    ).toEqual([defaults[0]!.name]);
+    expect(rules[1]?.enabled).toBe(false);
+    editor.redo();
+    expect(editor.exportDocument().nodes[0]?.motion?.styles).toEqual(defaults);
+    expect(save([{ ...defaults[0]!, panelVisible: false }])).toBe("failed");
+  },
+);

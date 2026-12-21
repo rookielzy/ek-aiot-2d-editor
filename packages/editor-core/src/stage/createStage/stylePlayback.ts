@@ -1,7 +1,7 @@
-import { mountChillerStates, type StateAssets } from "./chillerStates";
+import { mountDeviceStates, type StateAssets } from "./deviceStates";
 import type { FeedbackIssues } from "../../types/runtime";
 import type { NodeInstance, StyleRule } from "../../types/schema";
-import { supportsStyleRules } from "../../types/schema";
+import { supportsDeviceStates, supportsStyleRules } from "../../types/schema";
 import type { BindingValues, NodeBindingValues } from "../../types/runtime";
 import type { NodeRenderRef, StageUiMessages } from "../types";
 import { evaluateStyleRules } from "../../runtime/styleRules";
@@ -85,11 +85,11 @@ export function createStylePlayback(rate: (id: string) => number, assets: StateA
           : live && Object.prototype.hasOwnProperty.call(live, id)
             ? live[id]
             : undefined;
-      if (node.type === "chiller") {
+      if (supportsDeviceStates(node.type)) {
         const issue =
           !preview && Object.prototype.hasOwnProperty.call(issues, id) ? issues[id] : undefined;
         tracks.push(
-          mountChillerStates(render, rules, values ?? {}, messages, !!preview, issue, assets),
+          mountDeviceStates(render, rules, values ?? {}, messages, !!preview, issue, assets),
         );
         continue;
       }

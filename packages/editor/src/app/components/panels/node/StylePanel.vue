@@ -33,7 +33,7 @@ const form = computed(() =>
     l.value,
     bound.value,
     preview.value?.scope === "rule" ? preview.value.styles[0] : undefined,
-    props.node.type === "chiller",
+    props.node.type,
   ),
 );
 const unsubscribe = editor.subscribe(() => {
@@ -71,9 +71,9 @@ function save() {
 </script>
 <template>
   <fieldset :disabled="!editable" :class="[ui.card, 'min-w-0 space-y-2']" @keydown.esc.stop="stop">
-    <legend>{{ node.type === "chiller" ? l.deviceStates : l.styles }}</legend>
+    <legend>{{ form.stateTitle ?? l.styles }}</legend>
     <Button
-      v-if="node.type === 'chiller'"
+      v-if="form.stateTitle"
       name="restoreStates"
       size="sm"
       variant="outline"

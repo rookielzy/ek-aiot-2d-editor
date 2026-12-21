@@ -383,8 +383,16 @@ export type StyleRule = {
   alternateWith?: string;
   periodMs?: number;
 };
+export function supportsDeviceStates(type: string) {
+  return ["chiller", "power_cabinet", "group_control_cabinet", "plate_heat_exchanger"].includes(
+    type,
+  );
+}
 export function supportsStyleRules(type: string) {
-  return ["chiller", "rect", "circle", "polygon", "text_single", "text_multi"].includes(type);
+  return (
+    supportsDeviceStates(type) ||
+    ["rect", "circle", "polygon", "text_single", "text_multi"].includes(type)
+  );
 }
 
 export type RotationRule = {
