@@ -1,4 +1,4 @@
-import type { StyleRule } from "../types/schema";
+import { supportsDeviceStates, type StyleRule } from "../types/schema";
 import type { BindingValues } from "../types/runtime";
 
 export const styleProperties = ["fill", "stroke", "strokeWidth", "opacity", "visible"] as const;
@@ -77,6 +77,7 @@ export function deviceStates(
   ): StyleRule {
     return { id, name, propertyId, lamp, signalIcon, equals, enabled: true, priority: 50 };
   }
+  if (!supportsDeviceStates(type)) return [];
   switch (type) {
     case "chiller":
       return chillerStates(labels);
@@ -87,16 +88,14 @@ export function deviceStates(
       ];
     case "group_control_cabinet":
       return [
-        signal("running", labels.running, "run", "#16a34a", "▶"),
-        signal("abnormal", labels.abnormal, "fault", "#dc2626", "⚠"),
+        { ...signal("running", labels.running, "run", "#16a34a", "▶"), signalSlot: "running" },
+        { ...signal("abnormal", labels.abnormal, "fault", "#dc2626", "⚠"), signalSlot: "abnormal" },
       ];
     case "plate_heat_exchanger":
       return [
-        signal("hot", labels.hotPath, "hot", "#ea580c", "→"),
-        signal("cold", labels.coldPath, "cold", "#0284c7", "←"),
+        { ...signal("hot", labels.hotPath, "hot", "#ea580c", "→"), signalSlot: "hot" },
+        { ...signal("cold", labels.coldPath, "cold", "#0284c7", "←"), signalSlot: "cold" },
       ];
-    default:
-      return [];
   }
 }
 type Property = (typeof styleProperties)[number];
@@ -164,6 +163,7 @@ export function evaluateStyleRules(
         if (rule[property])
           decisions.push({ property, id: rule.id, winner: rule.id, reason: "won" });
       return {
+        slot: rule.signalSlot,
         lamp: rule.lamp,
         icon: rule.signalIcon,
         text:

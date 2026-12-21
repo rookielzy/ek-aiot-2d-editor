@@ -89,7 +89,7 @@ export function createStylePlayback(rate: (id: string) => number, assets: StateA
         const issue =
           !preview && Object.prototype.hasOwnProperty.call(issues, id) ? issues[id] : undefined;
         tracks.push(
-          mountDeviceStates(render, rules, values ?? {}, messages, !!preview, issue, assets),
+          mountDeviceStates(render, node, rules, values ?? {}, messages, !!preview, issue, assets),
         );
         continue;
       }

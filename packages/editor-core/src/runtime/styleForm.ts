@@ -13,6 +13,7 @@ function styleFields(rule?: StyleRule) {
     stateImage: rule?.stateImage ?? "",
     lamp: rule?.lamp ?? "",
     signalText: rule?.signalText ?? "",
+    signalSlot: rule?.signalSlot,
     signalIcon: rule?.signalIcon ?? "",
     panelVisible:
       rule?.panelVisible === undefined ? "inherit" : rule.panelVisible ? "show" : "hide",
@@ -128,6 +129,7 @@ function decode(row: StyleFields, device: boolean): StyleRule | null {
     rule.equals = value;
   }
   if (device) {
+    if (row.signalSlot) rule.signalSlot = row.signalSlot;
     if (row.lamp) rule.lamp = row.lamp;
     if (hasControlChars(row.stateImage + row.signalIcon + row.signalText)) return null;
     if (row.stateImage.trim()) rule.stateImage = row.stateImage.trim();

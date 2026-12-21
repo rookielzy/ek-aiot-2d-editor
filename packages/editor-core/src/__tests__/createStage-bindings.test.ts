@@ -2963,7 +2963,16 @@ it("shows cabinet feedback and preserves each exchanger path when its peer is mi
   }));
   const show = (type: string) =>
     handle.setNodes([
-      { ...device(), type, motion: { styles: deviceStates(type, ROTATION_FEEDBACK_LABELS.en) } },
+      {
+        ...device(),
+        type,
+        motion: {
+          styles: deviceStates(type, ROTATION_FEEDBACK_LABELS.en).map((rule, i) => ({
+            ...rule,
+            id: "copy" + i,
+          })),
+        },
+      },
     ]);
   const feedback = (values: Record<string, boolean>) => {
     handle.setBindingValues({}, { device: values });
@@ -2976,9 +2985,15 @@ it("shows cabinet feedback and preserves each exchanger path when its peer is mi
   expect(feedback({})).not.toContain("Power off");
   show("group_control_cabinet");
   expect(feedback({ run: true, fault: true })).toMatch(/Running.*Abnormal/);
+  const faultX = handle.stage.find(".signal-lamp")[1]!.x();
+  feedback({ run: false, fault: true });
+  expect(handle.stage.findOne(".signal-lamp")!.x()).toBe(faultX);
   show("plate_heat_exchanger");
   expect(feedback({ hot: true })).toMatch(/→ Hot path.*cold/);
+  expect(handle.stage.find(".hot-path")).toHaveLength(1);
   expect(feedback({ cold: true })).toMatch(/← Cold path.*hot/);
+  expect(handle.stage.find(".hot-path")).toHaveLength(0);
+  expect(handle.stage.find(".cold-path")).toHaveLength(1);
   expect(feedback({ hot: true, cold: true })).toMatch(/Hot path.*Cold path/);
   expect(handle.stage.find(".signal-lamp")).toHaveLength(2);
   handle.destroy();

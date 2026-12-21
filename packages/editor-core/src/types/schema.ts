@@ -363,6 +363,7 @@ export type StyleRule = {
   lamp?: string;
   signalText?: string;
   signalIcon?: string;
+  signalSlot?: "hot" | "cold" | "running" | "abnormal";
   stateImage?: string;
   panelVisible?: boolean;
   loadPercent?: boolean;
@@ -383,10 +384,14 @@ export type StyleRule = {
   alternateWith?: string;
   periodMs?: number;
 };
-export function supportsDeviceStates(type: string) {
-  return ["chiller", "power_cabinet", "group_control_cabinet", "plate_heat_exchanger"].includes(
-    type,
-  );
+const stateMaterials = [
+  "chiller",
+  "power_cabinet",
+  "group_control_cabinet",
+  "plate_heat_exchanger",
+] as const;
+export function supportsDeviceStates(type: string): type is (typeof stateMaterials)[number] {
+  return stateMaterials.some((material) => material === type);
 }
 export function supportsStyleRules(type: string) {
   return (

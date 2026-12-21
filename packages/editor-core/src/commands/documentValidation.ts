@@ -1524,6 +1524,9 @@ function parseStyle(value: JsonValue, path: string, type: string): StyleRule {
           "lamp",
           "signalText",
           "signalIcon",
+          ...(type === "plate_heat_exchanger" || type === "group_control_cabinet"
+            ? ["signalSlot"]
+            : []),
           ...(type === "chiller" ? ["stateImage", "panelVisible", "loadPercent"] : []),
         ]
       : [...styleProperties, "gradientTo", "alternateWith", "periodMs"]),
@@ -1592,6 +1595,15 @@ function parseStyle(value: JsonValue, path: string, type: string): StyleRule {
       if (!/^#[0-9a-f]{6}$/i.test(rule.lamp)) invalidValue(path, "#rrggbb");
     }
     if (has("signalText")) rule.signalText = label("signalText");
+    if (has("signalSlot")) {
+      const slot = field("signalSlot");
+      if (
+        (type === "plate_heat_exchanger" && (slot === "hot" || slot === "cold")) ||
+        (type === "group_control_cabinet" && (slot === "running" || slot === "abnormal"))
+      )
+        rule.signalSlot = slot;
+      else invalidValue(pathKey(path, "signalSlot"), "material signal slot");
+    }
     if (has("signalIcon")) rule.signalIcon = label("signalIcon");
     if (has("stateImage")) rule.stateImage = label("stateImage");
     if (has("panelVisible")) rule.panelVisible = requireBoolean(field("panelVisible"), path);

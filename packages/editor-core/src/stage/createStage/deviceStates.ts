@@ -1,5 +1,5 @@
 import Konva from "konva";
-import type { StyleRule } from "../../types/schema";
+import type { NodeInstance, StyleRule } from "../../types/schema";
 import type { BindingValues, FeedbackIssues } from "../../types/runtime";
 import type { NodeRenderRef, StageUiMessages } from "../types";
 import type { ImageCacheHandle } from "../imageCache";
@@ -22,6 +22,7 @@ class StateOverlay extends Konva.Group {
 
 export function mountDeviceStates(
   render: NodeRenderRef,
+  node: NodeInstance,
   rules: readonly StyleRule[],
   values: Readonly<BindingValues>,
   messages: StageUiMessages,
@@ -49,9 +50,28 @@ export function mountDeviceStates(
   const text = parts.join(" · ");
   const marker = badge(overlay, { x: 0, y: -30 }, text, "style-feedback");
   marker.getParent()?.visible(!!text);
-  let x = 0;
+  let nextSlot =
+    node.type === "group_control_cabinet" || node.type === "plate_heat_exchanger" ? 2 : 0;
   for (const signal of result.signals) {
     if (!signal.lamp) continue;
+    const slot = signal.slot;
+    const x = 16 * (slot === undefined ? nextSlot++ : slot === "running" || slot === "hot" ? 0 : 1);
+    if (slot === "hot" || slot === "cold") {
+      const { width, height } = node.visual;
+      const y = height * (slot === "hot" ? 0.38 : 0.68);
+      const points = [width * 0.13, y, width * 0.87, y];
+      const thickness = Math.min(5, width * 0.05, height * 0.06);
+      overlay.add(
+        new Konva.Line({ points, stroke: "#fff", strokeWidth: thickness + 2, lineCap: "round" }),
+        new Konva.Line({
+          name: slot + "-path",
+          points,
+          stroke: signal.lamp,
+          strokeWidth: thickness,
+          lineCap: "round",
+        }),
+      );
+    }
     overlay.add(
       new Konva.Circle({
         name: "signal-lamp",
@@ -63,7 +83,6 @@ export function mountDeviceStates(
         strokeWidth: 1,
       }),
     );
-    x += 16;
   }
   if (source && setImage) {
     const visual = assets.resolveMaterialByType?.(source)?.defaultVisual;
