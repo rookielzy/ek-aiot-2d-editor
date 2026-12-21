@@ -2422,3 +2422,71 @@ it("recomputes the local circular mask after changing target and reopening", () 
     .call(mask, Object.assign(document.createElement("canvas").getContext("2d")!, { arc }), mask);
   expect(arc).toHaveBeenCalledWith(40, 40, 40, 0, Math.PI * 2);
 });
+
+it("rotates the liquid mask with the vessel while keeping the readout upright", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([
+    {
+      ...device(),
+      motion: {
+        rotation: { enabled: true, direction: "clockwise", rpm: 15, pivotX: 50, pivotY: 50 },
+        rangeFill: {
+          kind: "level",
+          enabled: true,
+          propertyId: "h",
+          unit: "m",
+          min: 0,
+          max: 10,
+          amplitude: 0,
+          speed: 0,
+        },
+      },
+    },
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { h: 5 } });
+  frame(0);
+  frame(1000);
+  const body = handle.stage.findOne<Konva.Group>("#device")!;
+  expect(body.findOne(".liquid-wave")!.getAbsoluteTransform().getMatrix()).toEqual(
+    body.findOne<Konva.Rect>("Rect")!.getAbsoluteTransform().getMatrix(),
+  );
+  expect(body.findOne(".range-feedback")!.getAbsoluteRotation()).toBeCloseTo(
+    body.getAbsoluteRotation(),
+  );
+});
+it("maps both liquid directions to the circle diameter in a tall box", () => {
+  const { handle } = setup();
+  const node = device();
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionViewer({ mode: "static" });
+  for (const reverse of [false, true]) {
+    handle.setNodes([
+      {
+        ...node,
+        type: "circle",
+        visual: { ...node.visual, width: 80, height: 160 },
+        motion: {
+          rangeFill: {
+            kind: "level",
+            reverse,
+            enabled: true,
+            propertyId: "h",
+            unit: "m",
+            min: 0,
+            max: 100,
+            amplitude: 0,
+            speed: 0,
+          },
+        },
+      },
+    ]);
+    handle.setBindingValues({}, { device: { h: 25 } });
+    const wave = handle.stage.findOne<Konva.Line>(".liquid-wave")!;
+    const y = wave.points()[1]!;
+    expect(y + wave.getParent()!.y()).toBe(reverse ? 60 : 100);
+    expect(wave.points().at(-1)).toBe(reverse ? 0 : 80);
+  }
+});

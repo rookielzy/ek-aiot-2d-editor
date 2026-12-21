@@ -1627,14 +1627,9 @@ function parseRotationTarget(value: JsonValue, path: string): RotationRule["targ
   return { kind, partId: id("partId"), version: id("version") };
 }
 
+const motionKeys = ["rotation", "transform", "styles", "trace", "rangeFill"];
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
-  const motion = motionObject(value, path, [
-    "rotation",
-    "transform",
-    "styles",
-    "trace",
-    "rangeFill",
-  ]);
+  const motion = motionObject(value, path, motionKeys);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
     "target",
@@ -1749,13 +1744,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const motion = hasMotion && isJsonObject(node) ? getField(node, "motion") : undefined;
       if (motion !== undefined) {
         const field = pathKey(path, "motion");
-        const fields = motionObject(motion, field, [
-          "rotation",
-          "transform",
-          "styles",
-          "trace",
-          "rangeFill",
-        ]);
+        const fields = motionObject(motion, field, motionKeys);
         const transform = getField(fields, "transform");
         const fill = getField(fields, "rangeFill");
         const trace = getField(fields, "trace");

@@ -47,6 +47,16 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
           ))}
         </select>
       </label>
+      {(draft.kind === "volume" || draft.kind === "level") && (
+        <label className="flex justify-between">
+          {labels.flowReverse}
+          <input
+            type="checkbox"
+            checked={draft.reverse}
+            onChange={(e) => setDraft({ ...draft, reverse: e.target.checked })}
+          />
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {fillInputs(draft.kind).map((f) => (
           <label className="ek-editor-react__field min-w-0" key={f.key}>
@@ -63,9 +73,10 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
         ))}
       </div>
       {(!rule || !ready) && <p>{!rule ? labels.invalidNumber : labels.fillPending}</p>}
-      <div className="flex flex-wrap gap-2">
+      <div className="ek-property-stack">
         <Button
           type="button"
+          variant="outline"
           name="fillPreview"
           disabled={!rule}
           onClick={() =>
@@ -76,14 +87,14 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
         >
           {labels.fillPreview}
         </Button>
-        <Button type="button" onClick={() => editor.previewFill(node.id, null)}>
+        <Button variant="outline" type="button" onClick={() => editor.previewFill(node.id, null)}>
           {labels.fillStop}
         </Button>
         <Button type="button" name="fillApply" disabled={!rule || !ready} onClick={() => save()}>
           {labels.fillApply}
         </Button>
         {node.motion?.rangeFill && (
-          <Button type="button" name="fillRemove" onClick={() => save(true)}>
+          <Button type="button" variant="destructive" name="fillRemove" onClick={() => save(true)}>
             {labels.remove}
           </Button>
         )}

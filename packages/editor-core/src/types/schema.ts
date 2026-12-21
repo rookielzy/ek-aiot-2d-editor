@@ -74,6 +74,7 @@ export interface PipeGeometryData extends PathStyle {
 }
 
 export type RangeFill = {
+  reverse?: boolean;
   kind: "level" | "volume" | "horizontal" | "vertical" | "ring" | "segmented" | "pressure";
   enabled: boolean;
   propertyId: string;

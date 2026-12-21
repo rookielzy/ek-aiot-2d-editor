@@ -7,7 +7,7 @@ import { evaluateRangeFill } from "../../runtime/rangeFill";
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
 import { badge } from "./rotationPlayback";
 
-function liquid(group: Konva.Group, w: number, h: number, ratio: number) {
+function liquid(group: Konva.Group, w: number, h: number, ratio: number, reverse = false) {
   const wave = new Konva.Line({
     name: "liquid-wave",
     closed: true,
@@ -40,19 +40,27 @@ function liquid(group: Konva.Group, w: number, h: number, ratio: number) {
     for (let i = 0; i <= 48; i++)
       points.push(
         (w * i) / 48,
-        h * (1 - ratio + amplitude * Math.sin(2 * Math.PI * (i / 48 + phase))),
+        h * ((reverse ? ratio : 1 - ratio) + amplitude * Math.sin(2 * Math.PI * (i / 48 + phase))),
       );
-    wave.points([...points, w, h, 0, h]);
+    const edge = reverse ? 0 : h;
+    wave.points([...points, w, edge, 0, edge]);
   };
 }
 export function createFillPlayback(rate: (id: string) => number, still: (id: string) => boolean) {
   const layers = new Set<Konva.Group>();
   const phases = new Map<string, number>();
+  const follow = new Map<Konva.Group, Konva.Rect>();
   const waves = new Map<string, (seconds: number) => void>();
+  function align(mask: Konva.Group, body: Konva.Rect) {
+    mask.position(body.position());
+    mask.offset(body.offset());
+    mask.rotation(body.rotation());
+  }
   function reset() {
     for (const layer of layers) layer.destroy();
     layers.clear();
     waves.clear();
+    follow.clear();
   }
   function sync(
     nodes: Map<string, NodeInstance>,
@@ -79,7 +87,10 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
             ? values[rule.propertyId]
             : undefined,
       );
-      const { width: w, height: h } = node.visual;
+      const { width, height } = node.visual;
+      const circle = node.type === "circle";
+      const w = circle ? Math.min(width, height) : width;
+      const h = circle ? w : height;
       const layer = new Konva.Group({ listening: false, name: "range-layer" });
       layers.add(layer);
       render.primaryShape.getParent()!.add(layer);
@@ -92,15 +103,23 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       ]
         .filter(Boolean)
         .join(" · ");
-      badge(layer, { x: 0, y: h + 4 }, text, "range-feedback");
+      const marker = badge(layer, { x: 0, y: height + 4 }, text, "range-feedback");
+      const maxWidth = Math.max(96, width);
+      if (marker.width() > maxWidth) marker.width(maxWidth);
       if (!reading) continue;
       const group = new Konva.Group({
+        x: (width - w) / 2,
+        y: (height - h) / 2,
         clipFunc(ctx) {
-          if (node.type === "circle") ctx.arc(w / 2, h / 2, Math.min(w, h) / 2, 0, 2 * Math.PI);
+          if (circle) ctx.arc(w / 2, h / 2, Math.min(w, h) / 2, 0, 2 * Math.PI);
           else ctx.rect(0, 0, w, h);
         },
       });
       layer.add(group);
+      if (node.type === "rect" && render.primaryShape instanceof Konva.Rect) {
+        follow.set(group, render.primaryShape);
+        align(group, render.primaryShape);
+      }
       const ratio = reading.ratio;
       const fill = "#0284c7";
       if (rule.kind === "ring") {
@@ -148,7 +167,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
         );
         continue;
       }
-      const paint = liquid(group, w, h, ratio);
+      const paint = liquid(group, w, h, ratio, rule.reverse);
       const amplitude = Math.min(rule.amplitude / 100, ratio, 1 - ratio);
       const speed = rate(id) * rule.speed;
       paint(phases.get(id) ?? 0, rule.speed && !still(id) ? amplitude : 0);
@@ -168,6 +187,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
     },
     active: () => waves.size > 0,
     advance(seconds: number) {
+      for (const [mask, body] of follow) align(mask, body);
       for (const draw of waves.values()) draw(seconds);
     },
   };

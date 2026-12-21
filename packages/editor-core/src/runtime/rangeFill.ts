@@ -9,7 +9,9 @@ export function fillKinds(type: string): RangeFill["kind"][] {
 export function isRangeFill(type: string, v: unknown): v is RangeFill {
   return (
     isPlainRecord(v) &&
-    Object.keys(v).length === 8 &&
+    Object.keys(v).length === (v.reverse === undefined ? 8 : 9) &&
+    (v.reverse === undefined ||
+      ((v.kind === "level" || v.kind === "volume") && typeof v.reverse === "boolean")) &&
     fillKinds(type).some((k) => k === v.kind) &&
     typeof v.enabled === "boolean" &&
     typeof v.propertyId === "string" &&
@@ -30,7 +32,10 @@ export function isRangeFill(type: string, v: unknown): v is RangeFill {
     v.speed <= 5
   );
 }
-export function evaluateRangeFill(rule: RangeFill, value: unknown) {
+export function evaluateRangeFill(
+  rule: RangeFill,
+  value: import("../types/runtime").BindingRuntimeValue | undefined,
+) {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   return {
     value,
@@ -41,6 +46,7 @@ export function evaluateRangeFill(rule: RangeFill, value: unknown) {
 export function fillDraft(type: string, saved?: RangeFill) {
   const pressure = type === "air_receiver_tank";
   return {
+    reverse: saved?.reverse ?? false,
     kind: saved?.kind ?? (pressure ? "pressure" : "level"),
     propertyId: saved?.propertyId ?? "",
     unit: saved?.unit ?? (pressure ? "MPa" : "%"),
@@ -52,7 +58,7 @@ export function fillDraft(type: string, saved?: RangeFill) {
   };
 }
 type Draft = ReturnType<typeof fillDraft>;
-export function fillInputs(kind: string) {
+export function fillInputs(kind: RangeFill["kind"]) {
   return [
     { key: "propertyId", label: "parameterField", type: "text" },
     { key: "unit", label: "fillUnit", type: "text" },
@@ -72,6 +78,7 @@ export function decodeFill(type: string, d: Draft) {
   const liquid = d.kind === "level" || d.kind === "volume";
   const rule = {
     kind: d.kind,
+    ...(liquid && d.reverse ? { reverse: true } : {}),
     enabled: true,
     propertyId: d.propertyId.trim() || "preview",
     unit: d.unit.trim(),

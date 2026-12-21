@@ -38,10 +38,13 @@ function save(remove = false) {
   <fieldset :disabled="!editable" :class="[ui.card, 'ek-property-stack min-w-0']">
     <label :class="ui.fieldLabel"
       >{{ node.type === "air_receiver_tank" ? labels.pressure : labels.rangeFill }}
-      <select :class="ui.select" name="fillKind" v-model="draft.kind">
+      <select v-model="draft.kind" :class="ui.select" name="fillKind">
         <option v-for="k in fillKinds(node.type)" :key="k" :value="k">{{ labels[k] }}</option>
       </select></label
     >
+    <label v-if="draft.kind === 'level' || draft.kind === 'volume'" :class="ui.rowCard"
+      >{{ labels.flowReverse }}<input v-model="draft.reverse" type="checkbox"
+    /></label>
     <div class="grid grid-cols-2 gap-2">
       <label v-for="f in fillInputs(draft.kind)" :key="f.key" :class="[ui.fieldLabel, 'min-w-0']"
         >{{ labels[f.label] }}
@@ -57,9 +60,10 @@ function save(remove = false) {
     <p v-if="!rule || !ready" :class="ui.helperText">
       {{ !rule ? labels.invalidNumber : labels.fillPending }}
     </p>
-    <div class="flex flex-wrap gap-2">
+    <div class="ek-property-stack">
       <Button
         type="button"
+        variant="outline"
         name="fillPreview"
         :disabled="!rule"
         @click="
@@ -69,13 +73,18 @@ function save(remove = false) {
         "
         >{{ labels.fillPreview }}</Button
       >
-      <Button type="button" @click="stop">{{ labels.fillStop }}</Button>
+      <Button variant="outline" type="button" @click="stop">{{ labels.fillStop }}</Button>
       <Button type="button" name="fillApply" :disabled="!rule || !ready" @click="save()">{{
         labels.fillApply
       }}</Button>
-      <Button v-if="node.motion?.rangeFill" type="button" name="fillRemove" @click="save(true)">{{
-        labels.remove
-      }}</Button>
+      <Button
+        v-if="node.motion?.rangeFill"
+        type="button"
+        variant="destructive"
+        name="fillRemove"
+        @click="save(true)"
+        >{{ labels.remove }}</Button
+      >
     </div>
   </fieldset>
 </template>
