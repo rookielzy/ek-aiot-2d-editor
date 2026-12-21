@@ -1,3 +1,5 @@
+import type { DeepReadonly } from "../commands/types";
+import { leaves, type MotionCondition } from "../runtime/conditions";
 import type {
   DataConnectionId,
   DataParameterValue,
@@ -262,7 +264,7 @@ export function motionIssueKey(id: string, input: { device?: MotionDevice; prope
 export function rotationParameterIssueKey(id: string) {
   return "\0rotation.parameter:" + id;
 }
-export function rotationInputs(rule?: RotationRule) {
+export function rotationInputs(rule?: DeepReadonly<RotationRule>) {
   const parameter = rule?.parameter;
   return [
     {
@@ -278,13 +280,13 @@ export function rotationInputs(rule?: RotationRule) {
   ] as const;
 }
 export function motionInputs(motion?: {
-  rotation?: RotationRule;
+  rotation?: DeepReadonly<RotationRule>;
   rangeFill?: RangeFill;
   styles?: readonly StyleRule[];
 }) {
   const rotation = motion?.rotation;
   const inputs: {
-    slot: "parameter" | "feedback" | "style" | "rangeFill";
+    slot: "parameter" | "feedback" | "condition" | "style" | "rangeFill";
     device?: MotionDevice;
     propertyId?: string;
     enabled: boolean;
@@ -296,6 +298,9 @@ export function motionInputs(motion?: {
         ...input,
         enabled: rotation.enabled && !(input.slot === "parameter" && rotation.parameterPending),
       });
+  if (rotation?.conditions)
+    for (const { device, propertyId } of leaves(rotation.conditions))
+      inputs.push({ device, propertyId, slot: "condition", enabled: rotation.enabled });
   if (motion?.rangeFill) {
     const { device, enabled, propertyId } = motion.rangeFill;
     inputs.push({ device, enabled, propertyId, slot: "rangeFill" });
@@ -315,11 +320,11 @@ export function rotationReadingKey(slot: "parameter" | "feedback") {
   return "\0rotation." + slot;
 }
 
-export function rotationFeedbackProperty(rule?: RotationRule) {
+export function rotationFeedbackProperty(rule?: DeepReadonly<RotationRule>) {
   return rule?.target?.kind === "valve" ? rule.target.closedPropertyId : rule?.feedback?.propertyId;
 }
 
-export function rotationProperty(rule?: RotationRule) {
+export function rotationProperty(rule?: Pick<RotationRule, "parameter">) {
   return rule?.parameter?.source === "constant" ? undefined : rule?.parameter?.propertyId;
 }
 
@@ -500,6 +505,7 @@ export type RotationRule = {
   timing?: RotationTiming;
   /** Omitted for the original fixed rpm rule. */
   parameter?: RotationParameter;
+  conditions?: MotionCondition;
   feedback?: RotationFeedback;
   enabled: boolean;
   direction: "clockwise" | "counterclockwise";

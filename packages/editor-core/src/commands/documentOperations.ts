@@ -1,3 +1,4 @@
+import { copyRotation } from "../runtime/conditions";
 import { cloneSignedFlow } from "../runtime/signedFlow";
 import {
   DATA_DEVICE_ENDPOINT_KINDS,
@@ -534,7 +535,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
       ...(node.motion.emphasis ? { emphasis: { ...node.motion.emphasis } } : {}),
       ...(node.motion.trace ? { trace: { ...node.motion.trace } } : {}),
       ...(node.motion.styles ? { styles: node.motion.styles.map((rule) => ({ ...rule })) } : {}),
-      ...(node.motion.rotation ? { rotation: { ...node.motion.rotation } } : {}),
+      ...(node.motion.rotation ? { rotation: copyRotation(node.motion.rotation) } : {}),
       ...(node.motion.transform ? { transform: cloneTransform(node.motion.transform) } : {}),
     };
   if (node.geometryData?.kind === "pipe_path") {

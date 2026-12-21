@@ -1,3 +1,5 @@
+import { evaluateCondition } from "../../runtime/conditions";
+import { motionFieldKey, motionIssueKey } from "../../types/schema";
 import { mountValveHandle } from "./valveHandle";
 import { mountPivot } from "./pivotHandle";
 import { mountImpeller } from "./pumpImpeller";
@@ -103,6 +105,19 @@ function readParameter(inputs: LiveInputs, id: string, rule?: RotationRule) {
     value: undefined,
     issue: feedback.issue ?? (feedback.value !== undefined ? ("missingField" as const) : undefined),
   };
+}
+function readRun(inputs: LiveInputs, id: string, rule?: RotationRule) {
+  if (!rule?.conditions)
+    return read(
+      inputs,
+      id,
+      rule?.feedback?.device ? rotationReadingKey("feedback") : rotationFeedbackProperty(rule),
+    );
+  const { result } = evaluateCondition(rule.conditions, (leaf) => ({
+    value: read({ values: inputs.values, issues: {} }, id, motionFieldKey(leaf)).value,
+    issue: inputs.issues[motionIssueKey(id, leaf)],
+  }));
+  return { value: result, issue: undefined };
 }
 function read(inputs: LiveInputs, id: string, key?: string) {
   const { values, issues } = inputs;
@@ -290,6 +305,10 @@ export function createRotationPlayback(
       if (rule.feedback) feedback = resolve("feedback", value, issue);
       if (target.numericId)
         numericValue = resolve("parameter", target.numeric, target.numericIssue);
+      if (rule.conditions)
+        parts.push(
+          value == null ? labels.conditionUnknown : value ? labels.running : labels.stopped,
+        );
       if (rule.feedback) {
         const state =
           value === undefined && (issue || received)
@@ -342,8 +361,9 @@ export function createRotationPlayback(
     }
     // A sibling may keep the shared clock alive during this device's outage.
     const normalStop =
-      rule.feedback &&
-      evaluateRotationFeedback(rule.feedback, target?.value) === "stopped" &&
+      (rule.conditions
+        ? target?.value === false
+        : rule.feedback && evaluateRotationFeedback(rule.feedback, target?.value) === "stopped") &&
       !freeze &&
       !restoreDesign;
     if (previous && normalStop && rule.timing) {
@@ -370,9 +390,11 @@ export function createRotationPlayback(
         previous &&
         freeze &&
         !restoreDesign &&
-        (!rule.feedback ||
-          feedback === undefined ||
-          evaluateRotationFeedback(rule.feedback, feedback) === "running")
+        (rule.conditions
+          ? feedback === true
+          : !rule.feedback ||
+            feedback === undefined ||
+            evaluateRotationFeedback(rule.feedback, feedback) === "running")
       ) {
         const body: Body = {
           ...previous,
@@ -424,13 +446,7 @@ export function createRotationPlayback(
   function updateReadings(inputs: LiveInputs) {
     let changed = false;
     for (const [node, target] of targets) {
-      const { value, issue } = read(
-        inputs,
-        node.id,
-        node.motion?.rotation?.feedback?.device
-          ? rotationReadingKey("feedback")
-          : target.propertyId,
-      );
+      const { value, issue } = readRun(inputs, node.id, node.motion?.rotation);
       const { value: numeric, issue: numericIssue } = readParameter(
         inputs,
         node.id,
@@ -500,7 +516,7 @@ export function createRotationPlayback(
         continue;
       const propertyId = rotationFeedbackProperty(rule);
       const numericId = rotationProperty(rule);
-      if (propertyId || numericId) {
+      if (rule.conditions || propertyId || numericId) {
         const sample = (key: string | undefined, fallback: BindingRuntimeValue | undefined) => {
           if (!simulated) return undefined;
           if (!("styles" in preview)) return fallback;
@@ -524,7 +540,7 @@ export function createRotationPlayback(
                 : preview?.numericSample,
             );
         const input = live
-          ? read(live, id, rule.feedback?.device ? rotationReadingKey("feedback") : propertyId)
+          ? readRun(live, id, rule)
           : {
               value: sample(
                 propertyId,

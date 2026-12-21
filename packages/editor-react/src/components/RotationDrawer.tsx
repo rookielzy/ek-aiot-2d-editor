@@ -1,3 +1,5 @@
+import { ConditionFields } from "./ConditionFields";
+import { conditionForm } from "@ek-aiot/2d-editor-core";
 import { PolicyFields } from "./panels/node/PolicyFields";
 import { SourcePicker, DataFieldPicker } from "./panels/node/DataFieldPicker";
 import { useDeviceEndpoint } from "../hooks/useDataSourcesService";
@@ -287,15 +289,14 @@ export function RotationDrawer({
             <label className="ek-editor-react__field">
               <FieldLabel>{msg.rotationDriver}</FieldLabel>
               <select
-                disabled={!!values.target}
+                disabled={values.target?.kind === "valve"}
                 name="rotationDriver"
                 className="ek-editor-react__input"
-                value={feedback ? "feedback" : "auto"}
-                onChange={(e) =>
-                  editor.changeFeedback(e.currentTarget.value === "feedback" ? {} : undefined)
-                }
+                value={values.conditions ? "conditions" : feedback ? "feedback" : "auto"}
+                onChange={(e) => editor.driver(e.currentTarget.value, binding)}
               >
-                <option value="auto">
+                <option value="conditions">{msg.rotationFeedback.conditionGroups}</option>
+                <option value="auto" disabled={!!values.target}>
                   {numeric ? msg.rotationFeedback.ungated : msg.autonomous}
                 </option>
                 <option value="feedback">
@@ -303,6 +304,17 @@ export function RotationDrawer({
                 </option>
               </select>
             </label>
+            {values.conditions && (
+              <ConditionFields
+                messages={messages}
+                row={conditionForm(
+                  values.conditions,
+                  msg.rotationFeedback.conditionLocale,
+                  service,
+                  editor.changeConditions,
+                )}
+              />
+            )}
             {feedback && (
               <>
                 {source("feedback")}
@@ -452,9 +464,12 @@ export function RotationDrawer({
                 />
               </label>
             ))}
-            {!numeric && !feedback && doc.canvas.motion?.purpose !== "process" && (
-              <HelperText>{msg.rotationHint}</HelperText>
-            )}
+            {!numeric &&
+              !feedback &&
+              !values.conditions &&
+              doc.canvas.motion?.purpose !== "process" && (
+                <HelperText>{msg.rotationHint}</HelperText>
+              )}
           </div>
           {preview && (
             <div className="ek-rotation-actions">

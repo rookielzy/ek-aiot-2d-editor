@@ -1,5 +1,10 @@
 import { StylePanel } from "./StylePanel";
-import { rotorLabels, restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
+import {
+  copyRotation,
+  rotorLabels,
+  restoredPumpRule,
+  supportsStyleRules,
+} from "@ek-aiot/2d-editor-core";
 import { BodyTransformPanel } from "./BodyTransformPanel";
 import { useContext, useLayoutEffect } from "react";
 import {
@@ -84,9 +89,11 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
                       ? "marker"
                       : rotorLabels(node.type, saved.target).preset
                   ]
-                : saved.parameter
-                  ? msg.rotationFeedback.rotation
-                  : msg.rotationIllustration}
+                : saved.conditions
+                  ? msg.rotationFeedback.conditionGroups
+                  : saved.parameter
+                    ? msg.rotationFeedback.rotation
+                    : msg.rotationIllustration}
             </strong>
             {pending ? (
               <HelperText>
@@ -126,7 +133,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
                 type="checkbox"
                 checked={saved.enabled}
                 disabled={!editable || pending}
-                onChange={() => save({ ...saved, enabled: !saved.enabled })}
+                onChange={() => save({ ...copyRotation(saved), enabled: !saved.enabled })}
               />
               {msg.rotationEnabled}
             </label>

@@ -17,6 +17,10 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 - v4 保留合法连接、节点绑定及对应测点。v4–v6 缺少 `dataSources` 时补空集合。只有 v1–v4 会清空无设备归属的测点。各版本均忽略 `businessData.deviceInfo` 和 `runtimeStyle`。
 - 旧管道的 `flowBindingKey` 和 `flowSpeedBindingKey` 无法确定连接，导入时丢弃。动画开关、方向值与速度配置保留。v5 已有的 `flowBinding` 与 `flowSpeedBinding` 保留完整引用。
 
+**组合条件（v6）**　在 Vue 或 React 的旋转规则抽屉中，把驱动切换为「组合条件」，选择连接、设备和字段。用「包成组」添加同级条件，再选择全部或任意。「取反」作用于当前项或整组。展开可分别查看编辑采样和模拟判断。模拟值留空表示缺值，模拟质量可以选择过期或质量差。试播只使用模拟输入。取消放弃草稿，应用后可一次撤销。由单条反馈切换时沿用运行值并固定当前来源，原离线标记和反馈失效策略仅适用于单条反馈。
+
+`motion.rotation.conditions` 与单条反馈互斥，不适用于阀位。叶子例如 `{"device":{"connectionId":"station","deviceId":"pump"},"propertyId":"temperature","type":"number","op":"gt","values":[80]}`。组使用 `op`（all、any 或 not）和非空 children，not 只取一项。含根最多 8 层、64 项，多值最多 128 个。区间默认闭合，openLeft / openRight 为 true 时排除对应端点。无画布调用 `evaluateCondition(tree, read)`，回调按叶子返回 value 和可选 issue。result 为 true、false 或 null，可传给 evaluateRotation 的第四个参数。缺值、质量异常和类型错误使普通比较未知，取反仍未知。全部中有假则假，任意中有真则真。可显式判断可用、不可用、缺值、质量差和过期。文档仅存配置。
+
 **分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）或 `process`（工艺展示）。矩形或带运行、阀位反馈的设备可有一条旋转规则 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
 
 ### 水泵运行与运行标记
@@ -46,7 +50,7 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 }
 ```
 
-v6 的 `motion.rotation.target` 可为 `{ "kind": "impeller", "partId": "impeller", "version": "1" }` 或 `{ "kind": "marker" }`。两者都要求 `feedback`，绑定不完整时仅能保存为禁用。重开时按节点类型、部件 ID 和版本匹配，找不到时保留配置并显示标记。省略目标仍仅适用于矩形。
+v6 的 `motion.rotation.target` 可为 `{ "kind": "impeller", "partId": "impeller", "version": "1" }` 或 `{ "kind": "marker" }`。两者都要求 `feedback` 或 `conditions`，绑定不完整时仅能保存为禁用。重开时按节点类型、部件 ID 和版本匹配，找不到时保留配置并显示标记。省略目标仍仅适用于矩形。
 
 ### 冷却塔风机与实例轴心
 

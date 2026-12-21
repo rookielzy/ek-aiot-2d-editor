@@ -1,3 +1,4 @@
+import { copyRotation } from "../runtime/conditions";
 import type {
   StyleRule,
   Emphasis,
@@ -37,7 +38,7 @@ export function createSetRotationRuleCommand(
       const node = draft.nodes.find((item) => item.id === intent.nodeId);
       if (!node) return {};
       if (intent.rotation === null) removeEffect(node, "rotation");
-      else node.motion = { ...node.motion, rotation: { ...intent.rotation } };
+      else node.motion = { ...node.motion, rotation: copyRotation(intent.rotation) };
       return {};
     },
   );

@@ -310,6 +310,9 @@ export const ROTATION_FEEDBACK_LABELS = {
     authPaused: "认证暂停",
     missingDevice: "缺少设备",
     missingField: "缺少字段",
+    conditionGroups: "组合条件",
+    conditionLocale: "zh",
+    conditionUnknown: "条件未知",
     waiting: "等待首包",
     empty: "未知 · 空值",
     interrupted: "未知 · 通信中断",
@@ -636,6 +639,9 @@ export const ROTATION_FEEDBACK_LABELS = {
     authPaused: "Authentication paused",
     missingDevice: "Missing device",
     missingField: "Missing field",
+    conditionGroups: "Condition groups",
+    conditionLocale: "en",
+    conditionUnknown: "Condition unknown",
     waiting: "Waiting for data",
     empty: "Unknown · Null value",
     interrupted: "Unknown · Connection lost",
@@ -752,7 +758,7 @@ function phaseDelta(rpm: number, seconds: number) {
   return (rpmSeconds % 60) * 6;
 }
 
-export function rotationDegrees(rule: RotationRule, seconds: number) {
+export function rotationDegrees(rule: DeepReadonly<RotationRule>, seconds: number) {
   if (rule.timing) return rotationSample(rule, seconds * 1000 * rule.timing.rate).degrees;
   const angle = phaseDelta(rule.rpm, seconds);
   return angle && rule.direction === "counterclockwise" ? -angle : angle;
@@ -769,9 +775,11 @@ export function evaluateRotation(
   const rule = node.motion?.rotation;
   if (
     rule?.parameterPending ||
-    (rule?.feedback
-      ? evaluateRotationFeedback(rule.feedback, value) !== "running"
-      : !rotationProperty(rule) && canvas.motion?.purpose !== "process") ||
+    (rule?.conditions
+      ? value !== true
+      : rule?.feedback
+        ? evaluateRotationFeedback(rule.feedback, value) !== "running"
+        : !rotationProperty(rule) && canvas.motion?.purpose !== "process") ||
     (rule?.target ? rule.target.kind === "marker" : node.type !== "rect") ||
     !node.visual.visible ||
     !rule?.enabled

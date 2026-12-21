@@ -127,7 +127,7 @@ export function pumpPreset(
 export function createMotionPicker(
   open: (
     nodeId: string,
-    saved?: RotationRule,
+    saved?: import("../commands/types").DeepReadonly<RotationRule>,
     feedback?: RotationFeedback,
     preset?: RotationRule,
   ) => void,
@@ -143,7 +143,7 @@ export function createMotionPicker(
     start(
       choice: MotionChoice,
       nodeId: string,
-      saved?: RotationRule,
+      saved?: import("../commands/types").DeepReadonly<RotationRule>,
       propertyId?: string,
       part?: MaterialItem["impeller"],
       valve?: MaterialItem["valveHandle"],

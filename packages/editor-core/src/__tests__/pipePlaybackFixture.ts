@@ -1106,3 +1106,38 @@ export async function verifyIndependent(
   });
   expect(read().dataSources.bindings).toEqual({});
 }
+
+export async function verifyConditionGroups(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+) {
+  const { click, set } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("editRotation");
+  await set("rotationDriver", "conditions");
+  await click("negate-1");
+  await set("sample-1.1", "42");
+  expect(container.querySelector('[name="result-1"]')?.textContent).toMatch(/未命中|No match/);
+  await click("cancelRotation");
+  await click("discardRotation");
+  expect(read().nodes[0]?.motion?.rotation?.feedback?.running).toBe(42);
+  await click("editRotation");
+  await set("rotationDriver", "conditions");
+  await set("operator-1", "inside");
+  await set("value1-1", "10");
+  expect(container.querySelector<HTMLButtonElement>('[name="applyRotation"]')?.disabled).toBe(true);
+  await set("operator-1", "eq");
+  await click("group-1");
+  await set("operator-1", "any");
+  await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation?.conditions).toMatchObject({
+    op: "any",
+    children: [{ device: { connectionId: "station", deviceId: "pump" }, op: "eq", values: [42] }],
+  });
+}

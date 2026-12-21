@@ -18,7 +18,10 @@ export function easeRotation(easing: RotationTiming["easing"], x: number) {
   return x <= 0 ? 0 : x >= 1 ? 1 : curves[easing](x);
 }
 
-export function rotationSample(rule: RotationRule, elapsedMs: number) {
+export function rotationSample(
+  rule: Pick<RotationRule, "timing" | "direction" | "rpm">,
+  elapsedMs: number,
+) {
   const t = rule.timing ?? DEFAULT_ROTATION_TIMING;
   const sign = rule.direction === "clockwise" ? 1 : -1;
   const initial = t.initialPercent / 100;

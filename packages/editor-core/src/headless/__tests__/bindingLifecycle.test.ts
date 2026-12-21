@@ -340,3 +340,44 @@ it("round trips per-input fallback choices as one undoable change", () => {
   });
   expect(() => createHeadlessEditor({ initialDocument })).toThrow();
 });
+
+it("round trips a nested gate as one undoable edit and rejects malformed ranges", () => {
+  const editor = setup();
+  const conditions: import("../../runtime/conditions").MotionCondition = {
+    op: "not",
+    children: [
+      {
+        device: { connectionId: "station", deviceId: "other" },
+        propertyId: "heat",
+        type: "number",
+        op: "inside",
+        values: [10, 20],
+        openRight: true,
+      },
+    ],
+  };
+  const rule = { ...editor.exportDocument().nodes[0]!.motion!.rotation!, conditions };
+  delete rule.feedback;
+  editor.execute(createSetRotationRuleCommand("device", rule));
+  expect(collectRequiredBindingSources(editor.exportDocument())).toContainEqual({
+    connectionId: "station",
+    deviceId: "other",
+    propertyId: "heat",
+  });
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation?.feedback?.running).toBe(42);
+  editor.redo();
+  const doc = editor.exportDocument();
+  expect(
+    createHeadlessEditor({ initialDocument: doc }).exportDocument().nodes[0]?.motion?.rotation
+      ?.conditions,
+  ).toEqual(conditions);
+  doc.nodes[0]!.motion!.rotation!.conditions = {
+    device: { connectionId: "station", deviceId: "other" },
+    propertyId: "heat",
+    type: "number",
+    op: "inside",
+    values: [20, 10],
+  };
+  expect(() => createHeadlessEditor({ initialDocument: doc })).toThrow();
+});

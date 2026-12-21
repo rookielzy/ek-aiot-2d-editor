@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ConditionFields from "./ConditionFields.vue";
+import { conditionForm } from "@ek-aiot/2d-editor-core";
 import PolicyFields from "./panels/node/PolicyFields.vue";
 import MotionFieldPicker from "./panels/node/MotionFieldPicker.vue";
 import { useDeviceEndpoint } from "../composables/useDeviceEndpoint";
@@ -276,17 +278,14 @@ function resume() {
         <label :class="ui.fieldLabel"
           >{{ msg.rotationDriver }}
           <select
-            :disabled="!!draft.values.target"
+            :disabled="draft.values.target?.kind === 'valve'"
             name="rotationDriver"
             :class="ui.select"
-            :value="feedback ? 'feedback' : 'auto'"
-            @change="
-              editor.changeFeedback(
-                ($event.target as HTMLSelectElement).value === 'feedback' ? {} : undefined,
-              )
-            "
+            :value="draft.values.conditions ? 'conditions' : feedback ? 'feedback' : 'auto'"
+            @change="editor.driver(($event.target as HTMLSelectElement).value, binding)"
           >
-            <option value="auto">
+            <option value="conditions">{{ msg.rotationFeedback.conditionGroups }}</option>
+            <option value="auto" :disabled="!!draft.values.target">
               {{ numeric ? msg.rotationFeedback.ungated : msg.autonomous }}
             </option>
             <option value="feedback">
@@ -294,6 +293,17 @@ function resume() {
             </option>
           </select>
         </label>
+        <ConditionFields
+          v-if="draft.values.conditions"
+          :row="
+            conditionForm(
+              draft.values.conditions,
+              msg.rotationFeedback.conditionLocale,
+              runtime.dataSources?.service,
+              editor.changeConditions,
+            )
+          "
+        />
         <template v-if="feedback">
           <MotionFieldPicker
             :title="msg.rotationFeedback.independentFeedback"
@@ -430,7 +440,12 @@ function resume() {
           />
         </label>
         <p
-          v-if="!numeric && !feedback && store.canvas.motion?.purpose !== 'process'"
+          v-if="
+            !numeric &&
+            !feedback &&
+            !draft.values.conditions &&
+            store.canvas.motion?.purpose !== 'process'
+          "
           :class="ui.helperText"
         >
           {{ msg.rotationHint }}

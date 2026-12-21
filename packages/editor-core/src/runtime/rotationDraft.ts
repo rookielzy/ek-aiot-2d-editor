@@ -1,3 +1,12 @@
+import type { DeepReadonly } from "../commands/types";
+import { copyRotation } from "./conditions";
+import {
+  startConditions,
+  draftCondition,
+  conditionValue,
+  compileConditions,
+  type ConditionDraft,
+} from "./conditionForm";
 import { policyDraft, policyFields, updatePolicy, type PolicyDraft } from "./policyForm";
 import { createMotionPicker, pumpPreset, rotorLabels } from "./motionPicker";
 import {
@@ -40,7 +49,7 @@ type MappingValues = Record<
   parameterSource: RotationParameter["source"];
   follow: "instant" | "smooth";
 };
-type Values = { policies: PolicyDraft } & TimingValues &
+type Values = { conditions?: ConditionDraft; policies: PolicyDraft } & TimingValues &
   MappingValues &
   Record<Field, string> &
   Pick<RotationRule, "direction" | "enabled" | "feedback" | "target">;
@@ -58,6 +67,7 @@ function fields(rule: RotationRule): Values {
   const range = parameter?.source === "linear" ? parameter : undefined;
   const duration = parameter && parameter.source !== "constant" ? parameter.followMs : 0;
   return {
+    conditions: rule.conditions ? draftCondition(rule.conditions) : undefined,
     policies: policyDraft(rule.fallback),
     ...timingFields(rule.timing),
     closedField: rule.target?.kind === "valve" ? (rule.target.closedPropertyId ?? "") : "",
@@ -94,12 +104,12 @@ function parseField(key: Field, raw: string, external = false) {
 }
 
 export function rotationWithSpeed(
-  rule: RotationRule | undefined,
+  rule: DeepReadonly<RotationRule> | undefined,
   raw: string,
 ): RotationRule | null {
   const rpm = parseField("rpm", raw);
   if (!rule || rule.parameter || rpm === null) return null;
-  return { ...rule, rpm };
+  return { ...copyRotation(rule), rpm };
 }
 
 export function feedbackPending(feedback: RotationFeedback | undefined, bound: boolean) {
@@ -111,7 +121,7 @@ export function feedbackPending(feedback: RotationFeedback | undefined, bound: b
 
 export function restoredPumpRule(
   part: MaterialItem["impeller"],
-  saved: RotationRule | undefined,
+  saved: DeepReadonly<RotationRule> | undefined,
   bound: boolean,
 ) {
   if (!saved || !matchesImpeller(part, saved.target)) return null;
@@ -183,7 +193,7 @@ export function rotationFeedbackOptions(
 
 export function canPreviewRotation(rule: RotationRule | null, process: boolean) {
   if (!rule) return false;
-  if (rule.target) return true;
+  if (rule.target || rule.conditions) return true;
   return rule.feedback
     ? !feedbackPending(rule.feedback, true)
     : !!rotationProperty(rule) || (process && rule.enabled);
@@ -422,6 +432,8 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
   const pivotX = parseField("pivotX", values.pivotX, hasExternalPivot(target));
   const pivotY = parseField("pivotY", values.pivotY, hasExternalPivot(target));
   if (rpm === null || pivotX === null || pivotY === null) return null;
+  const conditions = values.conditions && compileConditions(values.conditions);
+  if (conditions === null) return null;
   const feedback = values.feedback;
   const pending =
     !bound &&
@@ -444,6 +456,7 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
     rpm,
     pivotX,
     pivotY,
+    ...(conditions ? { conditions } : {}),
     ...(feedback ? { feedback } : {}),
   };
 }
@@ -482,7 +495,8 @@ export function createRotationEditor(
                 enabled: true,
                 feedback: { propertyId: "preview", running: true, offline: false },
               }
-            : (rule.feedback || rotationProperty(rule)) && !feedbackPending(rule.feedback, true)
+            : (rule.conditions || rule.feedback || rotationProperty(rule)) &&
+                !feedbackPending(rule.feedback, true)
               ? { ...rule, enabled: true }
               : rule;
       // Clearing the number input while typing a new sample is not a device outage.
@@ -491,6 +505,7 @@ export function createRotationEditor(
       project(
         {
           ...next.preview,
+          ...(next.values.conditions ? { sample: conditionValue(next.values.conditions) } : {}),
           numericSample: lastNumericSample,
           nodeId: next.nodeId,
           rotation,
@@ -517,17 +532,21 @@ export function createRotationEditor(
   }
   function open(
     nodeId: string,
-    saved?: RotationRule,
+    original?: DeepReadonly<RotationRule>,
     feedback?: RotationFeedback,
     preset?: RotationRule,
   ) {
+    const saved = original && copyRotation(original);
     if (quickPreview || transformPreview) project(null);
     transformPreview = null;
     quickPreview = false;
     update({
       nodeId,
       saved,
-      values: { ...fields(preset ?? saved ?? DEFAULT_ROTATION), ...(feedback ? { feedback } : {}) },
+      values: {
+        ...fields(preset ?? saved ?? DEFAULT_ROTATION),
+        ...(feedback ? { feedback, conditions: undefined } : {}),
+      },
       preview: null,
       leaving: false,
     });
@@ -635,8 +654,33 @@ export function createRotationEditor(
           : { parameterDevice: device, parameterField: binding?.propertyId ?? "" };
       update({ ...draft, values: { ...draft.values, ...change }, preview: null });
     },
+    driver(mode: string, local?: RotationFeedback["device"] | null) {
+      if (!draft) return;
+      const conditions =
+        mode === "conditions"
+          ? startConditions(draft.values.feedback, local ?? undefined)
+          : undefined;
+      update({
+        ...draft,
+        values: { ...draft.values, conditions, feedback: mode === "feedback" ? {} : undefined },
+        preview: null,
+      });
+    },
+    changeConditions(conditions: ConditionDraft) {
+      if (draft)
+        update({
+          ...draft,
+          values: { ...draft.values, conditions },
+          preview: compileConditions(conditions) ? draft.preview : null,
+        });
+    },
     changeFeedback(feedback?: RotationFeedback) {
-      if (draft) update({ ...draft, values: { ...draft.values, feedback }, preview: null });
+      if (draft)
+        update({
+          ...draft,
+          values: { ...draft.values, feedback, conditions: undefined },
+          preview: null,
+        });
     },
     changeMatch(name: "running" | "offline", value?: DataParameterValue) {
       const propertyId = draft?.values.feedback?.propertyId;
@@ -733,6 +777,7 @@ export function createRotationEditor(
       if (JSON.stringify(node.motion?.rotation) !== JSON.stringify(draft.saved)) close();
       else if (
         draft.preview &&
+        !draft.values.conditions &&
         !draft.values.feedback &&
         draft.values.parameterSource === "constant" &&
         event.document.canvas.motion?.purpose !== "process"

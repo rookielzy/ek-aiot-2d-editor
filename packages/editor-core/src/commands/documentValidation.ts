@@ -1,3 +1,11 @@
+import {
+  MAX_DEPTH,
+  MAX_NODES,
+  operatorList,
+  validOperands,
+  type MotionCondition,
+  type ConditionLeaf,
+} from "../runtime/conditions";
 import { isMechanical } from "../runtime/mechanical";
 import { isRangeFill } from "../runtime/rangeFill";
 import { isEmphasis } from "../runtime/emphasis";
@@ -1326,6 +1334,65 @@ function parseMotionDevice(fields: JsonObject, path: string) {
   const obj = motionObject(raw, key, ["connectionId", "deviceId"]);
   return { device: parseDeviceIds(obj, key) };
 }
+function parseConditions(
+  value: JsonValue,
+  path: string,
+  budget = { remaining: MAX_NODES },
+  depth = 1,
+): MotionCondition {
+  if (depth > MAX_DEPTH || --budget.remaining < 0) invalidValue(path, "bounded condition tree");
+  const fields = requireObject(value, path);
+  const field = (k: string) => requireField(fields, k, path);
+  const op = field("op");
+  if (op === "all" || op === "any" || op === "not") {
+    motionObject(value, path, ["op", "children"]);
+    const children = requireArray(field("children"), path + ".children");
+    if (
+      !children.length ||
+      children.length > budget.remaining ||
+      (op === "not" && children.length !== 1)
+    )
+      invalidValue(path + ".children", "valid group size");
+    return {
+      op,
+      children: children.map((item, i) =>
+        parseConditions(item, path + ".children[" + i + "]", budget, depth + 1),
+      ),
+    };
+  }
+  motionObject(value, path, [
+    "device",
+    "propertyId",
+    "op",
+    "type",
+    "values",
+    "openLeft",
+    "openRight",
+  ]);
+  const device = parseMotionDevice(fields, path).device;
+  const propertyId = requireNonBlankId(field("propertyId"), path + ".propertyId");
+  if (!device || propertyId.trim() !== propertyId || hasControlChars(propertyId))
+    invalidValue(path, "device and field");
+  const type = field("type");
+  if (type !== "boolean" && type !== "number" && type !== "string")
+    invalidValue(path + ".type", "scalar type");
+  const operator = operatorList(type).find((x) => x === op);
+  if (!operator) invalidValue(path + ".op", "compatible operator");
+  const raw = requireArray(field("values"), path + ".values");
+  if (raw.length > 128) invalidValue(path + ".values", "up to 128 operands");
+  const leaf: ConditionLeaf = {
+    op: operator,
+    device,
+    propertyId,
+    type,
+    values: raw.map((v, i) => requireControlValue(v, path + ".values[" + i + "]")),
+  };
+  for (const key of ["openLeft", "openRight"] as const)
+    if (getField(fields, key) !== undefined)
+      leaf[key] = requireBoolean(field(key), path + "." + key);
+  if (!validOperands(leaf)) invalidValue(path + ".values", "valid typed operands and interval");
+  return leaf;
+}
 function parseFeedback(value: JsonValue, path: string): RotationFeedback {
   const fields = motionObject(value, path, ["device", "propertyId", "running", "offline"]);
   const feedback: RotationFeedback = parseMotionDevice(fields, path);
@@ -1725,6 +1792,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   const rule = motionObject(requireField(motion, "rotation", path), base, [
     "target",
     "fallback",
+    "conditions",
     "parameterPending",
     "timing",
     "feedback",
@@ -1741,6 +1809,10 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   if (timing !== undefined && parameter !== undefined)
     invalidValue(pathKey(base, "timing"), "fixed rpm only");
   const feedback = getField(rule, "feedback");
+  const rawConditions = getField(rule, "conditions");
+  const conditions =
+    rawConditions === undefined ? undefined : parseConditions(rawConditions, base + ".conditions");
+  if (conditions && feedback !== undefined) invalidValue(base, "one run condition");
   const rawTarget = getField(rule, "target");
   const target =
     rawTarget === undefined ? undefined : parseRotationTarget(rawTarget, pathKey(base, "target"));
@@ -1754,6 +1826,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
         );
   if (target?.kind === "valve") {
     if (
+      conditions ||
       feedback !== undefined ||
       mapping?.source !== "linear" ||
       mapping.target !== "angle" ||
@@ -1763,7 +1836,8 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
       mapping.propertyId === target.closedPropertyId
     )
       invalidValue(base, "valve feedback and distinct travel endpoints");
-  } else if (target !== undefined && feedback === undefined) invalidValue(base, "run feedback");
+  } else if (target !== undefined && !conditions && feedback === undefined)
+    invalidValue(base, "run feedback");
   const condition =
     feedback === undefined ? undefined : parseFeedback(feedback, pathKey(base, "feedback"));
   const fallback = getField(rule, "fallback");
@@ -1789,6 +1863,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
       ...(target === undefined ? {} : { target }),
       ...(timing === undefined ? {} : { timing: parseTiming(timing, pathKey(base, "timing")) }),
       ...(mapping ? { parameter: mapping } : {}),
+      ...(conditions ? { conditions } : {}),
       ...(condition ? { feedback: condition } : {}),
       enabled: requireBoolean(field("enabled"), pathKey(base, "enabled")),
       direction,

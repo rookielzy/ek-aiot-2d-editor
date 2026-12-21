@@ -88,9 +88,11 @@ function save(rule: RotationRule | null) {
                 ? "marker"
                 : rotorLabels(node.type, saved.target).preset
             ]
-          : saved.parameter
-            ? msg.rotationFeedback.rotation
-            : msg.rotationIllustration
+          : saved.conditions
+            ? msg.rotationFeedback.conditionGroups
+            : saved.parameter
+              ? msg.rotationFeedback.rotation
+              : msg.rotationIllustration
       }}</strong>
       <span v-if="pending" :class="ui.helperText">{{
         saved.target?.kind === "valve" ? msg.rotationFeedback.pendingValve : msg.pendingFeedback

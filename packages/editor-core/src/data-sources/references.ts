@@ -111,7 +111,10 @@ export function buildDataConnectionReferenceModel(
           nodeType: node.type,
           connectionId,
           deviceId: device.deviceId,
-          motionSlot: slot === "feedback" || slot === "style" ? "feedbackUsage" : "parameterUsage",
+          motionSlot:
+            slot === "feedback" || slot === "condition" || slot === "style"
+              ? "feedbackUsage"
+              : "parameterUsage",
           motionFields: propertyId ? [id ? id + " · " + propertyId : propertyId] : [],
         });
     }

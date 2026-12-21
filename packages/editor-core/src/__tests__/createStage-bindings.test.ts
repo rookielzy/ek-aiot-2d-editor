@@ -3202,3 +3202,42 @@ it("isolates fallback for styles and level even on the same field", () => {
   expect(handle.stage.findOne<Konva.Text>(".style-feedback")!.text()).toMatch(/替代值.*80.*Hot/);
   expect(pending.size).toBe(0);
 });
+
+it("gates rotation on scoped conditions and does not negate a missing sample into a hit", () => {
+  const { handle } = setup(),
+    node = device();
+  const source = { connectionId: "a", deviceId: "pump" };
+  node.motion = {
+    rotation: {
+      enabled: true,
+      rpm: 15,
+      direction: "clockwise",
+      pivotX: 50,
+      pivotY: 50,
+      parameter: { source: "constant", target: "angle", value: 35 },
+      conditions: {
+        op: "not",
+        children: [
+          { op: "eq", device: source, propertyId: "service", type: "boolean", values: [true] },
+        ],
+      },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  function send(value?: boolean) {
+    applyStageBindingValues(
+      handle,
+      projectDataSourceRuntimeValues({
+        snapshot: { nodes: [node], dataSources: { bindings: {}, connections: {} } },
+        hostScopedBindingValues:
+          value === undefined ? [] : [{ ...source, propertyId: "service", value }],
+      }),
+    );
+    return group.findOne<Konva.Rect>("Rect")!.rotation();
+  }
+  expect(send(false)).toBe(35);
+  expect(send()).toBe(0);
+  expect(send(true)).toBe(0);
+});
