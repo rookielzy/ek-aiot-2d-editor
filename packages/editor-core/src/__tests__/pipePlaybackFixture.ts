@@ -1086,12 +1086,20 @@ export async function verifyIndependent(
     field()!.value = "opening";
     field()!.dispatchEvent(new Event("change", { bubbles: true }));
   });
+  await set("parameter-empty", "hold");
+  await set("feedback-unmatched", "alert");
+  await set("parameter-expired", "substitute");
+  await set("parameter-expired-value", "17");
   await click("applyRotation");
   const device = { connectionId: "station", deviceId: "pump" };
   expect(read().nodes[0]?.motion?.rotation).toMatchObject({
     enabled: true,
     feedback: { device, propertyId: "runningStatus", running: 42 },
     parameter: { device, propertyId: "opening" },
+    fallback: {
+      feedback: { unmatched: "alert" },
+      parameter: { empty: "hold", expired: { substitute: 17 } },
+    },
   });
   expect(read().dataSources.bindings).toEqual({});
 }

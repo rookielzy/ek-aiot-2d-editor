@@ -21,6 +21,10 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 
 ### 水泵运行与运行标记
 
+**输入失效策略**　在旋转抽屉展开「失效策略」，分别为运行反馈和动态数值参数配置，点击应用后可以一次撤销。v6 的 `rotation.fallback.feedback` 和 `rotation.fallback.parameter` 以 `missingDevice`、`missingField`、`empty`、`wrongType`、`expired` 为键。运行反馈还支持 `unmatched`（同类型但未映射）。不适用于开关阀的成对到位信号。
+
+每项可选 `stop`（冻结运动）、`restore`（恢复设计外观）、`hold`（冻结并标出最后有效读数）、`alert`（异常标记）或 `{"substitute":15}`（带标记的同类型替代值）。例如 `{"parameter":{"empty":"hold","expired":"restore"}}` 可在空值时保留末态、超时时恢复原样。省略时沿用默认保护。等待首包、通信中断、认证暂停和来源歧义不会触发缺字段替代。末态仅存在于当前播放实例，替代值不写入测点。无画布时可用 `resolveRotationInput(rule, slot, raw, issue)` 获取原因、策略与有效输入。
+
 **独立输入**　即使图形没有绑定设备或文字测点，也可在旋转抽屉选择设备反馈，展开「独立运行条件」，依次选择连接、设备、布尔或枚举字段和运行值。将参数设为直接绑定或线性映射后，展开「独立参数来源」选择另一台设备的数值字段。例如用本机运行信号控制启停，用另一站压力映射转速。清除独立字段后可重新选择当前设备字段。
 
 样式规则可展开「独立条件来源」，液位、仪表和压力面板可展开「独立参数来源」。v6 的 `styles[]`、`rangeFill`、`rotation.feedback` 与非固定的 `rotation.parameter` 各自可带 `device: { connectionId, deviceId }`，与同级 `propertyId` 组成完整来源。省略 `device` 时跟随当前设备。解绑或不兼容换绑时，本机运行条件失效会停用受它控制的旋转，保留参数配置。若只有本机参数失效，`parameterPending: true` 暂停参数驱动，独立运行标记继续显示。重新指定参数并应用后恢复。全部输入独立的规则继续工作。停用规则仍保护连接，启用规则按连接、设备、字段去重订阅。

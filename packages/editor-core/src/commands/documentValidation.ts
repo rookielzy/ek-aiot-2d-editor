@@ -21,6 +21,7 @@ import {
   CanvasUnderlayKind,
   ConnectionPortRole,
   EditorSchemaVersion,
+  fallbackReasons,
   motionInputs,
   hasExternalPivot,
   ROTATION_LIMITS,
@@ -50,6 +51,7 @@ import type {
   PipeDataFieldBinding,
   RotationRule,
   RotationFeedback,
+  RotationFallback,
   RotationParameter,
   PipeFlowSpeedMode,
   TopologicalConnection,
@@ -1680,11 +1682,43 @@ const motionKeys = [
   "mechanical",
   "rangeFill",
 ];
+function parseFallback(value: JsonValue, path: string, feedback?: RotationFeedback) {
+  const fields = motionObject(value, path, ["feedback", "parameter"]);
+  const result: RotationFallback = {};
+  for (const slot of ["feedback", "parameter"] as const) {
+    const raw = getField(fields, slot);
+    if (raw === undefined) continue;
+    const base = pathKey(path, slot);
+    const entries = motionObject(raw, base, [...fallbackReasons]);
+    const policies: NonNullable<RotationFallback[typeof slot]> = {};
+    for (const reason of fallbackReasons) {
+      const action = getField(entries, reason);
+      if (action === undefined) continue;
+      if (action === "stop" || action === "restore" || action === "hold" || action === "alert")
+        policies[reason] = action;
+      else {
+        const key = pathKey(base, reason);
+        const obj = motionObject(action, key, ["substitute"]);
+        const substitute = requireControlValue(requireField(obj, "substitute", key), key);
+        if (
+          slot === "parameter"
+            ? typeof substitute !== "number"
+            : feedback?.running !== undefined && typeof substitute !== typeof feedback.running
+        )
+          invalidValue(key, "matching input type");
+        policies[reason] = { substitute };
+      }
+    }
+    result[slot] = policies;
+  }
+  return result;
+}
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
   const motion = motionObject(value, path, motionKeys);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
     "target",
+    "fallback",
     "parameterPending",
     "timing",
     "feedback",
@@ -1726,6 +1760,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   } else if (target !== undefined && feedback === undefined) invalidValue(base, "run feedback");
   const condition =
     feedback === undefined ? undefined : parseFeedback(feedback, pathKey(base, "feedback"));
+  const fallback = getField(rule, "fallback");
   const pending = getField(rule, "parameterPending");
   if (
     pending !== undefined &&
@@ -1741,6 +1776,9 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
     invalidValue(pathKey(base, "direction"), "clockwise|counterclockwise");
   return {
     rotation: {
+      ...(fallback === undefined
+        ? {}
+        : { fallback: parseFallback(fallback, pathKey(base, "fallback"), condition) }),
       ...(pending ? { parameterPending: true as const } : {}),
       ...(target === undefined ? {} : { target }),
       ...(timing === undefined ? {} : { timing: parseTiming(timing, pathKey(base, "timing")) }),

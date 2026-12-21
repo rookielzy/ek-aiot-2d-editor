@@ -12,6 +12,8 @@ import {
 import type { DocumentChangeEvent } from "../commands/types";
 import type { MotionPreview } from "../stage/createStage/publicTypes";
 import {
+  fallbackReasons,
+  type RotationFallback,
   matchesImpeller,
   type MaterialItem,
   rotationProperty,
@@ -25,7 +27,7 @@ import { hasControlChars } from "../data-sources/json";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
 import type { DataParameterValue } from "../data-sources/types";
-import { DEFAULT_ROTATION } from "./rotation";
+import { DEFAULT_ROTATION, ROTATION_FEEDBACK_LABELS } from "./rotation";
 
 type Field = keyof typeof ROTATION_LIMITS;
 const rangeKeys = ["inputStart", "inputEnd", "outputStart", "outputEnd"] as const;
@@ -39,7 +41,82 @@ type MappingValues = Record<
   parameterSource: RotationParameter["source"];
   follow: "instant" | "smooth";
 };
-type Values = TimingValues &
+type Choice = "stop" | "restore" | "hold" | "alert" | "substitute" | "";
+type PolicyDraft = Partial<Record<string, { choice: Choice; text: string }>>;
+function policyDraft(rule: RotationRule) {
+  const result: PolicyDraft = {};
+  for (const slot of ["feedback", "parameter"] as const)
+    for (const reason of fallbackReasons) {
+      const action = rule.fallback?.[slot]?.[reason];
+      if (action)
+        result[slot + "-" + reason] =
+          typeof action === "object"
+            ? { choice: "substitute", text: String(action.substitute) }
+            : { choice: action, text: "" };
+    }
+  return result;
+}
+function policies(values: Values, labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh) {
+  const fallback: RotationFallback = {};
+  const choices: Record<Choice, string> = {
+    "": labels.defaultPolicy,
+    stop: labels.fallbackStop,
+    restore: labels.restoreDesign,
+    hold: labels.holdLast,
+    substitute: labels.substitute,
+    alert: labels.abnormal,
+  };
+  let invalid = false;
+  const rows = (["feedback", "parameter"] as const).flatMap((slot) => {
+    if (
+      slot === "feedback"
+        ? !values.feedback
+        : values.parameterSource === "constant" ||
+          (values.target?.kind === "valve" && values.target.mode === "limits")
+    )
+      return [];
+    const sample = slot === "parameter" ? 0 : values.feedback?.running;
+    return fallbackReasons
+      .filter((reason) => slot === "feedback" || reason !== "unmatched")
+      .map((reason) => {
+        const name = slot + "-" + reason;
+        const { choice, text } = values.policies[name] ?? { choice: "", text: "" };
+        const prefix = slot === "feedback" ? labels.feedbackInput : labels.parameterInput;
+        const label =
+          prefix + " · " + (reason === "wrongType" ? labels.typeMismatch : labels[reason]);
+        if (choice) {
+          const actions = (fallback[slot] ??= {});
+          if (choice === "substitute") {
+            const substitute =
+              typeof sample === "number"
+                ? Number(text)
+                : typeof sample === "boolean"
+                  ? text === "true"
+                  : text;
+            if (
+              sample === undefined ||
+              (typeof sample === "number" && (!text.trim() || !Number.isFinite(substitute))) ||
+              (typeof sample === "boolean" && !["true", "false"].includes(text))
+            )
+              invalid = true;
+            actions[reason] = { substitute };
+          } else actions[reason] = choice;
+        }
+        return {
+          name,
+          choice,
+          text,
+          label,
+          choices: Object.entries(choices).filter(
+            ([key]) => sample !== undefined || key !== "substitute",
+          ),
+          initial: String(sample ?? ""),
+        };
+      });
+  });
+  return { rows, invalid, fallback: Object.keys(fallback).length ? fallback : undefined };
+}
+type Values = { policies: PolicyDraft } & TimingValues &
   MappingValues &
   Record<Field, string> &
   Pick<RotationRule, "direction" | "enabled" | "feedback" | "target">;
@@ -57,6 +134,7 @@ function fields(rule: RotationRule): Values {
   const range = parameter?.source === "linear" ? parameter : undefined;
   const duration = parameter && parameter.source !== "constant" ? parameter.followMs : 0;
   return {
+    policies: policyDraft(rule),
     ...timingFields(rule.timing),
     closedField: rule.target?.kind === "valve" ? (rule.target.closedPropertyId ?? "") : "",
     rotationTarget: parameter?.target ?? "rpm",
@@ -275,6 +353,7 @@ export function rotationFormFields(
   labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
   nodeType?: string,
 ) {
+  const policy = policies(values, labels);
   const samples = usesSampleFeedback(values)
     ? {
         choices: [
@@ -286,6 +365,7 @@ export function rotationFormFields(
     : options;
   if (values.target?.kind === "marker")
     return {
+      policy,
       samples,
       limitSamples: null,
       title: labels.marker,
@@ -295,7 +375,7 @@ export function rotationFormFields(
       fields: [],
       fixed: false,
       curve: null,
-      error: null,
+      error: policy.invalid ? labels.typeMismatch : null,
       summary: "",
     };
   const controls: RotationControl<
@@ -373,6 +453,7 @@ export function rotationFormFields(
   const error = mappingError(values);
   const invalid = fixed && (readTiming(values) === null || readSpeed(values) === null);
   return {
+    policy,
     samples,
     limitSamples: limits ? choices(...limitSamples(!!values.closedField)) : null,
     title: values.target ? labels[rotorLabels(nodeType, values.target).preset] : labels.rotation,
@@ -383,7 +464,11 @@ export function rotationFormFields(
     fields: ["pivotX", "pivotY"] as const,
     fixed,
     curve: fixed && values.timingMode === "custom" ? curvePoints(values.easing) : null,
-    error: invalid ? labels.invalidTiming : error && labels[error],
+    error: policy.invalid
+      ? labels.typeMismatch
+      : invalid
+        ? labels.invalidTiming
+        : error && labels[error],
   };
 }
 
@@ -399,7 +484,8 @@ function mappingError(values: Values) {
 }
 
 function decode({ values }: Draft, bound = true): RotationRule | null {
-  if (mappingError(values)) return null;
+  const { invalid, fallback } = policies(values, ROTATION_FEEDBACK_LABELS.zh);
+  if (invalid || mappingError(values)) return null;
   const target = values.target && { ...values.target };
   if (target?.kind === "valve") {
     if (values.closedField) target.closedPropertyId = values.closedField;
@@ -420,6 +506,7 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
     parameter.source !== "constant" &&
     !parameter.device;
   return {
+    ...(fallback ? { fallback } : {}),
     ...(pending ? { parameterPending: true as const } : {}),
     enabled:
       values.enabled &&
@@ -636,6 +723,15 @@ export function createRotationEditor(
       if (feedback.running === undefined || feedback.running === feedback.offline)
         delete feedback.offline;
       update({ ...draft, values: { ...draft.values, feedback }, preview: null });
+    },
+    changePolicy(
+      row: ReturnType<typeof policies>["rows"][number],
+      choice: string,
+      text = row.initial,
+    ) {
+      if (!draft || !row.choices.some(([key]) => key === choice)) return;
+      const policies = { ...draft.values.policies, [row.name]: { choice: choice as Choice, text } };
+      update({ ...draft, values: { ...draft.values, policies }, preview: null });
     },
     change(values: Partial<Values>) {
       if (draft && values.speedUnit)

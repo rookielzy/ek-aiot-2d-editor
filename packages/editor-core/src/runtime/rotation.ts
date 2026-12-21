@@ -2,12 +2,13 @@ import { rotationSample } from "./rotationTiming";
 import { rotationProperty } from "../types/schema";
 import type {
   CanvasConfig,
+  FallbackReason,
   NodeInstance,
   RotationParameter,
   RotationFeedback,
   RotationRule,
 } from "../types/schema";
-import type { BindingRuntimeValue } from "../types/runtime";
+import type { BindingRuntimeValue, FeedbackIssues } from "../types/runtime";
 import type { DeepReadonly } from "../commands/types";
 
 export const DEFAULT_ROTATION: Readonly<RotationRule> = Object.freeze({
@@ -20,6 +21,15 @@ export const DEFAULT_ROTATION: Readonly<RotationRule> = Object.freeze({
 
 export const ROTATION_FEEDBACK_LABELS = {
   zh: {
+    fallback: "失效策略",
+    fallbackStop: "停播",
+    restoreDesign: "恢复原样",
+    holdLast: "保留末态",
+    substitute: "替代值",
+    typeMismatch: "类型不符",
+    defaultPolicy: "默认",
+    feedbackInput: "运行反馈",
+    parameterInput: "数值参数",
     fault: "故障",
     maintenance: "检修",
     load: "负载",
@@ -333,6 +343,15 @@ export const ROTATION_FEEDBACK_LABELS = {
     unmatched: "未匹配",
   },
   en: {
+    fallback: "Fallback",
+    fallbackStop: "Stop playback",
+    restoreDesign: "Restore design",
+    holdLast: "Hold last",
+    substitute: "Substitute",
+    typeMismatch: "Type mismatch",
+    defaultPolicy: "Default",
+    feedbackInput: "Run feedback",
+    parameterInput: "Numeric parameter",
     fault: "Fault",
     maintenance: "Maintenance",
     load: "Load",
@@ -663,6 +682,38 @@ export function evaluateRotationFeedback(
   return "unmatched";
 }
 
+function inputFailure(
+  rule: RotationRule,
+  slot: "feedback" | "parameter",
+  raw: BindingRuntimeValue | undefined,
+  issue?: FeedbackIssues[string],
+): FallbackReason | undefined {
+  if (issue)
+    return issue === "missingDevice" || issue === "missingField" || issue === "expired"
+      ? issue
+      : undefined;
+  if (raw === undefined) return;
+  if (raw === null) return "empty";
+  if (slot === "parameter")
+    return typeof raw === "number" && Number.isFinite(raw) ? undefined : "wrongType";
+  if (!rule.feedback) return;
+  if (typeof raw !== typeof rule.feedback.running) return "wrongType";
+  return evaluateRotationFeedback(rule.feedback, raw) === "unmatched" ? "unmatched" : undefined;
+}
+
+/** Waiting, transport failures and unsafe quality never imply a missing field. */
+export function resolveRotationInput(
+  rule: RotationRule,
+  slot: "feedback" | "parameter",
+  raw: BindingRuntimeValue | undefined,
+  issue?: FeedbackIssues[string],
+) {
+  const reason = inputFailure(rule, slot, raw, issue);
+  const action = reason ? rule.fallback?.[slot]?.[reason] : undefined;
+  const effective =
+    typeof action === "object" ? action.substitute : reason || issue ? undefined : raw;
+  return { reason, action, effective };
+}
 export function evaluateRotationParameter(parameter: RotationParameter, raw?: BindingRuntimeValue) {
   if (parameter.source === "constant") return { value: parameter.value, clamped: false };
   if (typeof raw !== "number" || !Number.isFinite(raw)) return null;

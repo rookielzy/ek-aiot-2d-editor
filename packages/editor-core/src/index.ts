@@ -30,6 +30,7 @@ export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage
 export {
   DEFAULT_ROTATION,
   evaluateRotation,
+  resolveRotationInput,
   evaluateRotationFeedback,
   ROTATION_FEEDBACK_LABELS,
 } from "./runtime/rotation";
@@ -75,6 +76,7 @@ export {
   supportsDeviceStates,
   supportsStyleRules,
   supportsBodyTransform,
+  fallbackReasons,
   rotationProperty,
   ROTATION_LIMITS,
   DEFAULT_ROTATION_TIMING,
@@ -115,6 +117,9 @@ export type {
   RotationTiming,
   RotationParameter,
   RotationFeedback,
+  RotationFallback,
+  FallbackReason,
+  FallbackAction,
   CanvasSnappingConfig,
   CanvasUnderlay,
   CanvasUnderlayKind as CanvasUnderlayKindType,

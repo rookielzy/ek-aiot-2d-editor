@@ -253,6 +253,9 @@ export type RotationParameter =
         }
     ));
 
+export function rotationParameterIssueKey(id: string) {
+  return "\0rotation.parameter:" + id;
+}
 export function rotationInputs(rule?: RotationRule) {
   const parameter = rule?.parameter;
   return [
@@ -458,7 +461,26 @@ export function supportsStyleRules(type: string) {
   );
 }
 
+export const fallbackReasons = [
+  "missingDevice",
+  "missingField",
+  "empty",
+  "wrongType",
+  "expired",
+  "unmatched",
+] as const;
+export type FallbackReason = (typeof fallbackReasons)[number];
+export type FallbackAction =
+  | "stop"
+  | "restore"
+  | "hold"
+  | "alert"
+  | { substitute: DataParameterValue };
+export type RotationFallback = Partial<
+  Record<"feedback" | "parameter", Partial<Record<FallbackReason, FallbackAction>>>
+>;
 export type RotationRule = {
+  fallback?: RotationFallback;
   parameterPending?: true;
   target?:
     | {

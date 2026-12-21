@@ -3086,3 +3086,63 @@ it("drives an unbound shape from two stations with identical keys and retains va
   send();
   expect(group.findOne<Konva.Text>(".rotation-feedback")?.text()).toContain("运行");
 });
+
+it("keeps fallback local to the failed input and never simulates a disconnect", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 15,
+      pivotX: 50,
+      pivotY: 50,
+      feedback: { propertyId: "run", running: 1, offline: 0 },
+      parameter: { source: "direct", target: "rpm", propertyId: "speed", followMs: 0 },
+      fallback: {
+        parameter: {
+          empty: "hold",
+          missingField: { substitute: 15 },
+          wrongType: "alert",
+          expired: "restore",
+        },
+        feedback: { unmatched: "stop", missingDevice: "alert" },
+      },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  const angle = () => group.findOne<Konva.Rect>("Rect")!.rotation();
+  const label = () => group.findOne<Konva.Text>(".rotation-feedback")!.text();
+  const send = (speed?: number | null | string, run = 1) =>
+    handle.setBindingValues({}, { device: { run, ...(speed === undefined ? {} : { speed }) } });
+  expect(label()).not.toContain("替代");
+  send(30);
+  frame(0);
+  frame(1000);
+  send(null);
+  expect(angle()).toBe(180);
+  expect(label()).toMatch(/运行.*空值.*末态.*30/);
+  expect(pending.size).toBe(0);
+  send();
+  expect(label()).toMatch(/运行.*替代.*15/);
+  expect(label()).not.toContain("实测");
+  send("bad");
+  expect(label()).toContain("异常");
+  expect(pending.size).toBe(0);
+  send(30, 8);
+  expect(label()).toContain("停播");
+  handle.setBindingValues({}, {}, undefined, undefined, { device: "missingDevice" });
+  expect(label()).toContain("缺少设备");
+  expect(label()).toContain("异常");
+  handle.setBindingValues({}, {}, undefined, undefined, { device: "interrupted" });
+  expect(label()).toContain("通信中断");
+  expect(label()).not.toMatch(/模拟|停机/);
+  send(30);
+  expect(label()).toContain("实测");
+  send(30, 0);
+  expect(label()).toContain("离线");
+  expect(pending.size).toBe(0);
+});

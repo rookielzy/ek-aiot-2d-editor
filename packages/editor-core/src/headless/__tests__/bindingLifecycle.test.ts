@@ -306,3 +306,31 @@ it("loads independent style and level inputs without a device or text", () => {
     evaluateStyleRules(saved.nodes[0]!.motion!.styles!, live.nodeBindingValues.device!).decisions,
   ).toContainEqual(expect.objectContaining({ id: "hot", reason: "won" }));
 });
+
+it("round trips per-input fallback choices as one undoable change", () => {
+  const editor = setup();
+  const node = editor.exportDocument().nodes[0]!;
+  const rule = node.motion!.rotation!;
+  const fallback = {
+    feedback: { unmatched: "hold", empty: { substitute: 42 } },
+    parameter: { expired: "restore", wrongType: "alert" },
+  } as const;
+  editor.execute(
+    createSetRotationRuleCommand(node.id, {
+      ...rule,
+      parameter: { source: "direct", target: "rpm", propertyId: "speed", followMs: 0 },
+      fallback,
+    }),
+  );
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toEqual(rule);
+  editor.redo();
+  const initialDocument = editor.exportDocument();
+  expect(
+    createHeadlessEditor({ initialDocument }).exportDocument().nodes[0]?.motion?.rotation?.fallback,
+  ).toEqual(fallback);
+  Object.assign(initialDocument.nodes[0]!.motion!.rotation!, {
+    fallback: { parameter: { empty: { substitute: "fast" } } },
+  });
+  expect(() => createHeadlessEditor({ initialDocument })).toThrow();
+});
