@@ -2,7 +2,8 @@ import Konva from "konva";
 
 import type { MaterialRenderType, NodeInstance } from "../../types/schema";
 
-import { buildRegularPolygonPoints, resolvePipeArrowSize } from "../math";
+import { pathLineStyle } from "../nodeRenderer";
+import { buildRegularPolygonPoints } from "../math";
 import type { NodeRenderRef, StageUiMessages, StageUiTheme } from "../types";
 
 export interface NodeRenderUpdateHandle {
@@ -143,31 +144,17 @@ export function createNodeRenderUpdate(params: {
     const points: number[] = [];
     for (const point of geometry.points) points.push(point.x, point.y);
 
-    const rounded = geometry.kind === "connection_route" || geometry.cornerRadius === 0;
-    const strokeWidth = node.visual.strokeWidth;
-    const arrowSize = resolvePipeArrowSize(strokeWidth);
-    render.primaryShape.points(points);
-    render.primaryShape.stroke(node.visual.stroke);
-    render.primaryShape.fill(node.visual.stroke);
-    render.primaryShape.strokeWidth(strokeWidth);
-    render.primaryShape.dash(geometry.kind === "pipe_path" && geometry.dashed ? [12, 12] : []);
-    render.primaryShape.lineJoin(rounded ? "round" : "miter");
-    render.primaryShape.lineCap(rounded ? "round" : "butt");
-    render.primaryShape.pointerAtBeginning(!!geometry.arrowStart);
-    render.primaryShape.pointerAtEnding(!!geometry.arrowEnd);
-    render.primaryShape.pointerLength(arrowSize.pointerLength);
-    render.primaryShape.pointerWidth(arrowSize.pointerWidth);
-    render.primaryShape.hitStrokeWidth(Math.max(16, strokeWidth));
+    render.primaryShape.setAttrs(pathLineStyle(points, geometry, node.visual));
 
     const flowOverlay = render.flowOverlay;
     if (flowOverlay instanceof Konva.Line) {
       flowOverlay.points(points);
       flowOverlay.stroke(params.pipeFlowOverlayColor);
       flowOverlay.opacity(params.pipeFlowOverlayOpacity);
-      flowOverlay.strokeWidth(Math.max(2, strokeWidth - 2));
+      flowOverlay.strokeWidth(Math.max(2, node.visual.strokeWidth - 2));
       flowOverlay.dash(params.pipeFlowOverlayDash);
-      flowOverlay.lineJoin(rounded ? "round" : "miter");
-      flowOverlay.lineCap(rounded ? "round" : "butt");
+      flowOverlay.lineJoin(render.primaryShape.lineJoin());
+      flowOverlay.lineCap(render.primaryShape.lineCap());
     }
     return true;
   }

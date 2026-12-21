@@ -130,12 +130,13 @@ watch(activeTab, (tab) => {
   if (tab !== "motion") shortcut.value = undefined;
 });
 const isRoute = computed(() => selectedNode.value?.type === "connection_route");
+const supportsFlow = computed(() => isRoute.value || selectedRenderType.value === "pipe_path");
 const showMotionTab = computed(
   () =>
-    isRoute.value ||
+    supportsFlow.value ||
     (selectedRenderType.value &&
       selectedNode.value &&
-      (selectedRenderType.value === "pipe_path" || supportsBodyTransform(selectedNode.value.type))),
+      supportsBodyTransform(selectedNode.value.type)),
 );
 
 const selectedMaterialWarning = computed(() => {
@@ -210,7 +211,7 @@ const selectedMaterialWarning = computed(() => {
             @bind="bindDevice"
           />
           <PipeDataPanel
-            v-if="activeTab === 'motion' && (isRoute || selectedRenderType === 'pipe_path')"
+            v-if="activeTab === 'motion' && supportsFlow"
             :key="selectedNode.id"
             :node="selectedNode"
             :editable="editable"
@@ -230,7 +231,7 @@ const selectedMaterialWarning = computed(() => {
         >
           <template v-if="activeTab === 'data'">
             <PipeDataPanel
-              v-if="isRoute || selectedRenderType === 'pipe_path'"
+              v-if="supportsFlow"
               :key="selectedNode.id"
               :node="selectedNode"
               :editable="editable"

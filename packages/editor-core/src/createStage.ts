@@ -402,6 +402,7 @@ export function createStage(
   });
 
   const runtimeDisplay = createRuntimeDisplay({
+    routeCuts: connectionRouteCrossings.cuts,
     imageCache,
     resolveMaterialByType: material.resolveMaterialForNodeType,
     onRotationEnd: options.onRotationEnd,
@@ -815,6 +816,7 @@ export function createStage(
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       runtimeDisplay.clearStyles();
+      connectionRouteCrossings.sync(nodes, topologicalConnections);
       nodeRefresh.setNodes(nodes);
       bindings.refresh();
       if (connectionPortEditTarget) {
@@ -829,7 +831,6 @@ export function createStage(
           exitConnectionPortEdit("target-lost");
         }
       }
-      connectionRouteCrossings.sync(nodes, topologicalConnections);
       connectionRouteEdit?.syncHandles();
       agentHighlights.refresh();
       connectionPortOverlays.refresh();

@@ -40,6 +40,7 @@ import type {
   DataBindingItem,
   EditorDocument,
   NodeInstance,
+  PathStyle,
   PipeDataFieldBinding,
   RotationRule,
   RotationFeedback,
@@ -813,7 +814,7 @@ function parseFinitePoint(value: JsonValue, path: string): { x: number; y: numbe
   };
 }
 
-function parsePathStyle(geometryObj: JsonObject, geometryDataPath: string) {
+function parsePathStyle(geometryObj: JsonObject, geometryDataPath: string): PathStyle {
   const arrowStartPath = pathKey(geometryDataPath, "arrowStart");
   const arrowStartValue = getField(geometryObj, "arrowStart");
   const arrowStart =
@@ -884,6 +885,7 @@ function parsePathStyle(geometryObj: JsonObject, geometryDataPath: string) {
     ...(flowSpeedBinding ? { flowSpeedBinding } : {}),
   };
 }
+
 function parseConnectionRouteGeometry(
   value: JsonValue,
   path: string,

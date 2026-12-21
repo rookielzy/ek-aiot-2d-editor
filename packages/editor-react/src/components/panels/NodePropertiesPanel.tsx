@@ -98,8 +98,8 @@ function NodeTabs({
       setShortcut(request);
     }
   }, [request]);
-  const showMotionTab =
-    isRoute || (renderType && (renderType === "pipe_path" || supportsBodyTransform(node.type)));
+  const supportsFlow = isRoute || renderType === "pipe_path";
+  const showMotionTab = supportsFlow || (renderType && supportsBodyTransform(node.type));
   const common = { node, editable, messages };
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="ek-node-tabs">
@@ -128,7 +128,7 @@ function NodeTabs({
               }}
             />
           )}
-          {isRoute || renderType === "pipe_path" ? (
+          {supportsFlow ? (
             <PipeDataPanel {...common} />
           ) : (
             <RotationPanel key={JSON.stringify([editable, node.motion?.rotation])} {...common} />
@@ -136,7 +136,7 @@ function NodeTabs({
         </TabsContent>
       )}
       <TabsContent value="data" className="ek-property-stack">
-        {isRoute || renderType === "pipe_path" ? (
+        {supportsFlow ? (
           <PipeDataPanel {...common} />
         ) : (
           <div ref={bindingRef} tabIndex={-1}>

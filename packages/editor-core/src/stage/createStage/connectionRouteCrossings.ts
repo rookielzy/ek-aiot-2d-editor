@@ -20,6 +20,7 @@ interface RenderableConnectionRoute {
 }
 
 export interface ConnectionRouteCrossingRendererHandle {
+  readonly cuts: ReadonlyMap<string, ReadonlyMap<number, readonly number[]>>;
   sync: (nodes: readonly NodeInstance[], connections: readonly TopologicalConnection[]) => void;
 }
 
@@ -125,6 +126,21 @@ export function createConnectionRouteCrossingRenderer(params: {
   group: Konva.Group;
   getBackgroundColor: () => string;
 }): ConnectionRouteCrossingRendererHandle {
+  // Fractions along each segment are identical in world and node-local coordinates.
+  const cuts = new Map<string, Map<number, number[]>>();
+  function recordCut(route: RenderableConnectionRoute, index: number, point: PipePoint): void {
+    const a = route.points[index],
+      b = route.points[index + 1];
+    if (!a || !b) return;
+    const fraction = Math.hypot(point.x - a.x, point.y - a.y) / Math.hypot(b.x - a.x, b.y - a.y);
+    if (!(fraction > 0 && fraction < 1)) return;
+    const segments = cuts.get(route.nodeId) ?? new Map<number, number[]>();
+    const offsets = segments.get(index) ?? [];
+    offsets.push(fraction);
+    segments.set(index, offsets);
+    cuts.set(route.nodeId, segments);
+  }
+
   function appendCrossing(paramsForCrossing: {
     route: RenderableConnectionRoute;
     crossedRoute: RenderableConnectionRoute;
@@ -185,6 +201,7 @@ export function createConnectionRouteCrossingRenderer(params: {
     nodes: readonly NodeInstance[],
     connections: readonly TopologicalConnection[],
   ): void {
+    cuts.clear();
     params.group.destroyChildren();
     const routes = nodes.flatMap((node) => {
       const route = toRenderableRoute(node);
@@ -217,6 +234,8 @@ export function createConnectionRouteCrossingRenderer(params: {
         ) {
           continue;
         }
+        recordCut(route, crossing.routeSegmentIndex, crossing.point);
+        recordCut(crossedRoute, crossing.softRouteSegmentIndex, crossing.point);
         appendCrossing({
           route,
           crossedRoute,
@@ -225,7 +244,9 @@ export function createConnectionRouteCrossingRenderer(params: {
         });
       }
     }
+    for (const segments of cuts.values())
+      for (const offsets of segments.values()) offsets.sort((a, b) => a - b);
   }
 
-  return { sync };
+  return { sync, cuts };
 }

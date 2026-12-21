@@ -2096,3 +2096,51 @@ it("plays route and pipe independently, follows new bends and releases the route
   expect(overlay(handle.stage, "route").visible()).toBe(true);
   expect(pending.size).toBe(1);
 });
+
+it("keeps both static direction arrows clear of a central crossing after rerouting", () => {
+  const { handle } = setup();
+  const path = (id: string, vertical: boolean) => ({
+    ...pipe(id),
+    type: "connection_route",
+    visual: { ...pipe(id).visual, x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, strokeWidth: 16 },
+    geometryData: {
+      kind: "connection_route" as const,
+      mode: "orthogonal" as const,
+      connectionId: id,
+      waypoints: [],
+      clearance: 8,
+      leadLength: 16,
+      points: vertical
+        ? [
+            { x: 100, y: 0 },
+            { x: 100, y: 200 },
+          ]
+        : [
+            { x: 0, y: 100 },
+            { x: 200, y: 100 },
+          ],
+      flowEnabled: true,
+      flowSpeedMode: "signed" as const,
+      flowSpeedBinding: { connectionId: "station", deviceId: "pump", propertyId: "speed" },
+    },
+  });
+  const horizontal = path("horizontal", false);
+  handle.setNodes([horizontal]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionViewer({ mode: "static" });
+  handle.setBindingValues({ "pump:speed": -25 });
+  const arrow = (id: string) =>
+    handle.stage.findOne<Konva.Group>("#" + id)!.findOne<Konva.Arrow>(".pipe-runtime-arrow")!;
+  expect(arrow("horizontal").points()).toEqual([expect.closeTo(110), 100, 90, 100]);
+  handle.setNodes([horizontal, path("vertical", true)]);
+  expect(handle.stage.find(".connection-route-crossing")).toHaveLength(1);
+  for (const id of ["horizontal", "vertical"]) {
+    const a = arrow(id);
+    expect(a.visible()).toBe(true);
+    const [x, y, endX, endY] = a.points();
+    expect(Math.hypot(x! - 100, y! - 100)).toBeGreaterThan(24);
+    expect(Math.hypot(endX! - 100, endY! - 100)).toBeGreaterThan(24);
+  }
+  handle.setNodes([horizontal]);
+  expect(arrow("horizontal").points()).toEqual([expect.closeTo(110), 100, 90, 100]);
+});

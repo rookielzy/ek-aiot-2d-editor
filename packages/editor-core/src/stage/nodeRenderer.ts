@@ -1,11 +1,37 @@
 import Konva from "konva";
 
-import type { DataBindingItem, MaterialRenderType, NodeInstance } from "../types/schema";
+import type {
+  DataBindingItem,
+  MaterialRenderType,
+  NodeGeometryData,
+  NodeInstance,
+} from "../types/schema";
 import { isSingleLineTextType, isTextNodeType, normalizeTextForNodeType } from "../utils/nodeTypes";
 
 import { formatBindingPreviewText } from "./bindingText";
 import { buildRegularPolygonPoints, resolvePipeArrowSize } from "./math";
 import type { BindingTextRenderRef, NodeRenderRef, StageUiMessages, StageUiTheme } from "./types";
+
+export function pathLineStyle(
+  points: number[],
+  geometry: NodeGeometryData,
+  { stroke, strokeWidth }: NodeInstance["visual"],
+): Konva.ArrowConfig {
+  const rounded = geometry.kind === "connection_route" || geometry.cornerRadius === 0;
+  return {
+    points,
+    stroke,
+    fill: stroke,
+    strokeWidth,
+    lineJoin: rounded ? "round" : "miter",
+    lineCap: rounded ? "round" : "butt",
+    dash: geometry.kind === "pipe_path" && geometry.dashed ? [12, 12] : [],
+    pointerAtBeginning: !!geometry.arrowStart,
+    pointerAtEnding: !!geometry.arrowEnd,
+    ...resolvePipeArrowSize(strokeWidth),
+    hitStrokeWidth: Math.max(16, strokeWidth),
+  };
+}
 
 export interface NodeRendererHandle {
   createNodeRenderForNode: (node: NodeInstance) => NodeRenderRef | null;
@@ -189,25 +215,11 @@ export function createNodeRenderer(params: {
       for (const point of geometry.points) points.push(point.x, point.y);
 
       const strokeWidth = node.visual.strokeWidth;
-      const rounded = geometry.kind === "connection_route" || geometry.cornerRadius === 0;
-      const arrowSize = resolvePipeArrowSize(strokeWidth);
-
       const line = new Konva.Arrow({
         x: 0,
         y: 0,
-        points,
-        stroke: node.visual.stroke,
-        fill: node.visual.stroke,
-        strokeWidth,
-        lineJoin: rounded ? "round" : "miter",
-        lineCap: rounded ? "round" : "butt",
-        dash: geometry.kind === "pipe_path" && geometry.dashed ? [12, 12] : [],
-        pointerAtBeginning: !!geometry.arrowStart,
-        pointerAtEnding: !!geometry.arrowEnd,
-        pointerLength: arrowSize.pointerLength,
-        pointerWidth: arrowSize.pointerWidth,
+        ...pathLineStyle(points, geometry, node.visual),
         listening: true,
-        hitStrokeWidth: Math.max(16, strokeWidth),
       });
 
       group.add(line);
@@ -223,8 +235,8 @@ export function createNodeRenderer(params: {
         strokeWidth: Math.max(2, strokeWidth - 2),
         dash: params.pipeFlowOverlayDash,
         dashOffset: 0,
-        lineJoin: rounded ? "round" : "miter",
-        lineCap: rounded ? "round" : "butt",
+        lineJoin: line.lineJoin(),
+        lineCap: line.lineCap(),
         visible: false,
         listening: false,
         opacity: params.pipeFlowOverlayOpacity,

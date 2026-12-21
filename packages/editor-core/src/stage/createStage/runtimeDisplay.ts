@@ -1,3 +1,4 @@
+import type { ConnectionRouteCrossingRendererHandle } from "./connectionRouteCrossings";
 import Konva from "konva";
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
 import { usesLiveInput, viewerPreference } from "../../runtime/motionViewer";
@@ -48,7 +49,12 @@ export interface RuntimeDisplayHandle {
 }
 
 // Keep the running arrow away from the design endpoints, even on bent pipes.
-function staticArrow(arrow: Konva.Arrow, points: number[], velocity: number) {
+function staticArrow(
+  arrow: Konva.Arrow,
+  points: number[],
+  velocity: number,
+  cuts?: ReadonlyMap<number, readonly number[]>,
+) {
   let longest = 0;
   for (let i = 2; i < points.length; i += 2) {
     const x = points[i - 2]!,
@@ -56,15 +62,25 @@ function staticArrow(arrow: Konva.Arrow, points: number[], velocity: number) {
       dx = points[i]! - x,
       dy = points[i + 1]! - y;
     const length = Math.hypot(dx, dy);
-    if (length <= longest) continue;
-    longest = length;
-    const half = Math.sign(velocity) * Math.min(0.3, 10 / length);
-    arrow.points([
-      x + dx * (0.5 - half),
-      y + dy * (0.5 - half),
-      x + dx * (0.5 + half),
-      y + dy * (0.5 + half),
-    ]);
+    // Put the arrow on the longest uninterrupted section, away from bridge masks.
+    let start = 0;
+    const offsets = cuts?.get(i / 2 - 1);
+    for (let j = 0; j <= (offsets?.length ?? 0); j++) {
+      const end = offsets?.[j] ?? 1;
+      const span = (end - start) * length;
+      if (span > longest) {
+        longest = span;
+        const center = (start + end) / 2;
+        const half = (Math.sign(velocity) * Math.min(0.3 * span, 10)) / length;
+        arrow.points([
+          x + dx * (center - half),
+          y + dy * (center - half),
+          x + dx * (center + half),
+          y + dy * (center + half),
+        ]);
+      }
+      start = end;
+    }
   }
   arrow.visible(longest > 0);
 }
@@ -88,6 +104,7 @@ export function createRuntimeDisplay(params: {
   getUiMessages: () => StageUiMessages;
   getMode: () => EditorModeValue;
   getEditPreview?: () => EditBindingOverlaysPayload | null;
+  routeCuts?: ConnectionRouteCrossingRendererHandle["cuts"];
   pipeFlowOverlayDash: number[];
 }): RuntimeDisplayHandle {
   let destroyed = false;
@@ -354,7 +371,7 @@ export function createRuntimeDisplay(params: {
       }
       if (signed || (measured && !factor)) {
         if (!factor && velocity && render.flowArrow)
-          staticArrow(render.flowArrow, overlay.points(), velocity);
+          staticArrow(render.flowArrow, overlay.points(), velocity, params.routeCuts?.get(id));
         const missingSpeed =
           (signed || geometry.flowSpeedMode === "value") && !Number.isFinite(inputs.speed);
         const status =
