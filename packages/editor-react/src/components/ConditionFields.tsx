@@ -25,7 +25,7 @@ export function ConditionFields({
       {row.select && (
         <DataFieldPicker
           editable
-          motionSlot="style"
+          motionSlot={row.numeric ? "parameter" : "style"}
           messages={messages}
           binding={row.binding}
           onSample={refresh}

@@ -1,3 +1,4 @@
+import { evaluateCondition } from "../../runtime/conditions";
 import { evaluateStyleRules } from "../../runtime/styleRules";
 // @vitest-environment node
 import { connectionUsage } from "../../data-sources/references";
@@ -380,4 +381,48 @@ it("round trips a nested gate as one undoable edit and rejects malformed ranges"
     values: [20, 10],
   };
   expect(() => createHeadlessEditor({ initialDocument: doc })).toThrow();
+});
+
+it("protects the denominator across reopen and refuses executable expressions", () => {
+  const doc = setup().exportDocument();
+  doc.dataSources.connections.remote = {
+    ...doc.dataSources.connections.station!,
+    id: "remote",
+    name: "Remote",
+  };
+  const rule = doc.nodes[0]!.motion!.rotation!;
+  delete rule.feedback;
+  const calculation = {
+    expression: "A/B",
+    unit: "kW",
+    inputs: [
+      { device: { connectionId: "remote", deviceId: "pump" }, propertyId: "rated", unit: "kW" },
+    ],
+  };
+  rule.conditions = {
+    op: "gt",
+    type: "number",
+    device: { connectionId: "station", deviceId: "pump" },
+    propertyId: "actual",
+    values: [0.5],
+    calculation,
+  };
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation?.conditions).toEqual(rule.conditions);
+  expect(
+    editor.execute(createDeleteDataConnectionCommand({ connectionId: "remote" })),
+  ).toMatchObject({ status: "failed" });
+  editor.execute(createSetRotationRuleCommand("device", null));
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation?.conditions).toBeUndefined();
+  editor.undo();
+  const restored = editor.exportDocument().nodes[0]!.motion!.rotation!.conditions!;
+  expect(
+    evaluateCondition(restored, (x) => ({ value: x.propertyId === "actual" ? 60 : 80 })),
+  ).toMatchObject({ value: 0.75, result: true });
+  editor.redo();
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation?.conditions).toBeUndefined();
+  for (const expression of ["A/B; globalThis.injected=true", "A/Z", "A/B" + "+1".repeat(80)]) {
+    calculation.expression = expression;
+    expect(() => createHeadlessEditor({ initialDocument: doc })).toThrow(/calculation/);
+  }
 });

@@ -1,3 +1,4 @@
+import { calculate, symbols, type Calculation } from "./calculation";
 import type { CoreDataService } from "../data-sources/service";
 import { projectPipeFields } from "../data-sources/runtime-bridge";
 import type { BindingSource } from "../types/runtime";
@@ -16,7 +17,9 @@ import {
   type MotionCondition,
 } from "./conditions";
 type Group = "all" | "any" | "not";
+type ExtraField = { binding?: BindingSource; unit: string; sample?: string };
 type DraftLeaf = {
+  calculation?: { expression: string; unit: string; inputs: ExtraField[] };
   binding?: BindingSource;
   op: ConditionLeaf["op"];
   type: ConditionLeaf["type"];
@@ -46,19 +49,44 @@ export function startConditions(feedback?: RotationFeedback, local?: MotionDevic
 }
 export function draftCondition(node: MotionCondition): ConditionDraft {
   if ("children" in node) return { op: node.op, children: node.children.map(draftCondition) };
-  const { device, propertyId, values, ...rest } = node;
-  return { ...rest, binding: { ...device, propertyId }, args: values.map(String) };
+  const { device, propertyId, values, calculation, ...rest } = node;
+  const calc = calculation && {
+    ...calculation,
+    inputs: calculation.inputs.map((x) => ({
+      binding: { ...x.device, propertyId: x.propertyId },
+      unit: x.unit,
+    })),
+  };
+  return {
+    ...rest,
+    calculation: calc,
+    binding: { ...device, propertyId },
+    args: values.map(String),
+  };
 }
 function scalar(type: ConditionLeaf["type"], raw: string) {
   if (type === "number") return raw.trim() ? Number(raw) : NaN;
   if (type === "boolean") return raw === "true" ? true : raw === "false" ? false : NaN;
   return raw;
 }
+function prepare(c: NonNullable<DraftLeaf["calculation"]>): Calculation | string {
+  const inputs: Calculation["inputs"] = [];
+  for (const [i, x] of c.inputs.entries()) {
+    if (!x.binding) return symbols[i + 1] + " · 请选择字段 / Select field";
+    const { propertyId, ...device } = x.binding;
+    inputs.push({ device, propertyId, unit: x.unit });
+  }
+  const calculation = { ...c, inputs };
+  return calculate(calculation).error ?? calculation;
+}
 function leaf(d: DraftLeaf): ConditionLeaf | null {
   if (!d.binding) return null;
   const { propertyId, ...device } = d.binding;
   const { op, type, openLeft, openRight } = d;
+  const calculation = d.calculation && prepare(d.calculation);
+  if (typeof calculation === "string") return null;
   const result = {
+    ...(calculation ? { calculation } : {}),
     device,
     propertyId,
     type,
@@ -90,18 +118,24 @@ function sample(d: DraftLeaf) {
   const v = scalar(d.type, d.sample);
   return typeof v === "number" && !Number.isFinite(v) ? undefined : v;
 }
+function simulated(node: ConditionLeaf, d: DraftLeaf) {
+  return evaluateCondition(node, (_, i) => {
+    if (i === 0) return { value: sample(d), issue: d.issue };
+    const raw = d.calculation?.inputs[i - 1]?.sample;
+    return { value: raw?.trim() ? Number(raw) : undefined };
+  });
+}
 export function conditionValue(d: ConditionDraft): boolean | null {
   if (!("children" in d)) {
     const node = leaf(d);
-    return node
-      ? evaluateCondition(node, () => ({ value: sample(d), issue: d.issue })).result
-      : null;
+    return node ? simulated(node, d).result : null;
   }
   return combine(d.op, d.children.map(conditionValue));
 }
 export { compile as compileConditions };
 type Choice = { key: string; label: string };
 export interface ConditionRow {
+  numeric?: boolean;
   path: string;
   title: string;
   result: string;
@@ -134,6 +168,7 @@ export function conditionForm(
     return projectPipeFields(service, b, b.connectionId, b.deviceId, "").field;
   }
   // Edit samples carry scalar values. Quality flags are only present in host readings.
+  const details = new Map<DraftLeaf, string>();
   const results = new Map<ConditionDraft, boolean | null>();
   function inspect(d: ConditionDraft): boolean | null {
     let result: boolean | null = null;
@@ -141,11 +176,30 @@ export function conditionForm(
     else {
       const node = leaf(d);
       if (node && d.binding && node.op !== "expired" && node.op !== "bad") {
-        const sample = service?.getEditRealtimeSample(node.device.connectionId);
-        if (sample?.status === "ready")
-          result = evaluateCondition(node, () => ({
-            value: field({ ...node.device, propertyId: node.propertyId })?.value,
-          })).result;
+        const ready = (id: string) => service?.getEditRealtimeSample(id)?.status === "ready";
+        if (node.calculation || ready(node.device.connectionId)) {
+          const live = evaluateCondition(node, (x) => ({
+            value: ready(x.device.connectionId)
+              ? field({ ...x.device, propertyId: x.propertyId })?.value
+              : undefined,
+          }));
+          result = live.result;
+          if (node.calculation) {
+            const trace = (q: typeof live) =>
+              [...(q.steps ?? []), q.error].filter(Boolean).join(" → ");
+            details.set(
+              d,
+              " · " +
+                t("采样", "Sample") +
+                " " +
+                trace(live) +
+                " · " +
+                t("模拟", "Simulated") +
+                " " +
+                trace(simulated(node, d)),
+            );
+          }
+        }
       }
     }
     results.set(d, result);
@@ -252,7 +306,68 @@ export function conditionForm(
         (!d.binding
           ? t("请选择设备字段", "Select a device field")
           : t("检查数值和区间端点", "Check values and bounds"));
-    const ops = operatorList(d.type);
+    const c = d.calculation;
+    if (d.type === "number" && operandKind(d.op) !== "none")
+      action(
+        "calculate",
+        c ? t("取消计算", "Remove calculation") : t("添加计算", "Calculate"),
+        () =>
+          set({
+            ...d,
+            calculation: c ? undefined : { unit: raw?.unit ?? "", expression: "A", inputs: [] },
+          }),
+      );
+    if (c) {
+      const update = (inputs: ExtraField[]) => set({ ...d, calculation: { ...c, inputs } });
+      row.numeric = true;
+      row.title += " · A (" + (c.unit || "—") + ") · " + c.expression;
+      row.result += details.get(d) ?? "";
+      const check = prepare(c);
+      if (typeof check === "string") row.error = path + " · " + check;
+      row.select = (b) =>
+        set({
+          ...d,
+          binding: b ?? undefined,
+          calculation: { ...c, unit: (b && field(b)?.unit) ?? "" },
+        });
+      control(
+        "expression",
+        t("表达式", "Expression") + " · A/B, + − * / ( ) min max abs round floor ceil clamp ratio",
+        c.expression,
+        (expression) => set({ ...d, calculation: { ...c, expression } }),
+      );
+      if (c.inputs.length < symbols.length - 1)
+        action("addInput", t("添加字段 ", "Add field ") + symbols[c.inputs.length + 1], () =>
+          update([...c.inputs, { unit: "" }]),
+        );
+      if (c.inputs.length)
+        action("removeInput", t("移除末字段", "Remove last field"), () =>
+          update(c.inputs.slice(0, -1)),
+        );
+      row.children = c.inputs.map((x, i) => {
+        const key = symbols[i + 1]!;
+        const replace = (next: ExtraField) =>
+          update(c.inputs.map((item, j) => (i === j ? next : item)));
+        return {
+          numeric: true,
+          path: path + "." + key,
+          title: key + " · " + (x.binding?.propertyId ?? "—") + " (" + (x.unit || "—") + ")",
+          binding: x.binding,
+          result: "",
+          actions: [],
+          select: (b) => replace({ binding: b ?? undefined, unit: (b && field(b)?.unit) ?? "" }),
+          controls: [
+            {
+              name: "sample" + key + "-" + path,
+              label: t("模拟", "Simulate") + " " + key,
+              value: x.sample ?? "",
+              change: (sample) => replace({ ...x, sample }),
+            },
+          ],
+        };
+      });
+    }
+    const ops = operatorList(d.type).filter((op) => !c || operandKind(op) !== "none");
     control(
       "operator",
       t("判断", "Operator"),

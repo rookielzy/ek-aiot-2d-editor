@@ -1084,6 +1084,23 @@ export async function verifyMechanical(
   expect(executor.mock.calls.length).toBe(before + 1);
 }
 
+async function pickOpening(details: Element, run: (action: () => void) => Promise<void>) {
+  const trigger = () =>
+    details.querySelector<HTMLElement>('button[aria-haspopup="listbox"],input[role="combobox"]');
+  await vi.waitFor(() => expect(trigger()).toBeTruthy(), { timeout: 4000 });
+  await run(() => trigger()!.click());
+  await run(() =>
+    details
+      .querySelector<HTMLElement>('[role="combobox"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  const field = () => details.querySelector<HTMLSelectElement>("select");
+  await vi.waitFor(() => expect(field()?.textContent).toContain("Opening"), { timeout: 4000 });
+  await run(() => {
+    field()!.value = "opening";
+    field()!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
 export async function verifyIndependent(
   container: HTMLElement,
   tabName: string,
@@ -1102,21 +1119,7 @@ export async function verifyIndependent(
     /独立参数来源|Independent parameter source/.test(item.textContent ?? ""),
   )!;
   await run(() => details.querySelector("summary")!.click());
-  const trigger = () =>
-    details.querySelector<HTMLElement>('button[aria-haspopup="listbox"],input[role="combobox"]');
-  await vi.waitFor(() => expect(trigger()).toBeTruthy(), { timeout: 4000 });
-  await run(() => trigger()!.click());
-  await run(() =>
-    details
-      .querySelector<HTMLElement>('[role="combobox"]')!
-      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
-  );
-  const field = () => details.querySelector<HTMLSelectElement>("select");
-  await vi.waitFor(() => expect(field()?.textContent).toContain("Opening"), { timeout: 4000 });
-  await run(() => {
-    field()!.value = "opening";
-    field()!.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await pickOpening(details, run);
   await set("parameter-empty", "hold");
   await set("feedback-unmatched", "alert");
   await set("parameter-expired", "substitute");
@@ -1149,6 +1152,13 @@ export async function verifyConditionGroups(
   );
   await click("editRotation");
   await set("rotationDriver", "conditions");
+  await click("calculate-1");
+  await set("expression-1", "A/2");
+  await set("sample-1", "84");
+  expect(container.querySelector('[name="result-1"]')?.textContent).toMatch(/A\/2 = 42/);
+  await set("expression-1", "A/Z");
+  expect(container.querySelector<HTMLButtonElement>('[name="applyRotation"]')?.disabled).toBe(true);
+  await click("calculate-1");
   await click("negate-1");
   await set("sample-1.1", "42");
   expect(container.querySelector('[name="result-1"]')?.textContent).toMatch(/未命中|No match/);
@@ -1161,12 +1171,26 @@ export async function verifyConditionGroups(
   await set("value1-1", "10");
   expect(container.querySelector<HTMLButtonElement>('[name="applyRotation"]')?.disabled).toBe(true);
   await set("operator-1", "eq");
+  await click("calculate-1");
+  await click("addInput-1");
+  await pickOpening(container.querySelector('[name="sampleB-1"]')!.closest("details")!, run);
+  await set("expression-1", "B/A");
+  await set("sample-1", "2");
+  await set("sampleB-1", "84");
+  expect(container.querySelector('[name="result-1"]')?.textContent).toContain("B/A = 42 %");
   await click("group-1");
   await set("operator-1", "any");
   await click("applyRotation");
   expect(read().nodes[0]?.motion?.rotation?.conditions).toMatchObject({
     op: "any",
-    children: [{ device: { connectionId: "station", deviceId: "pump" }, op: "eq", values: [42] }],
+    children: [
+      {
+        device: { connectionId: "station", deviceId: "pump" },
+        op: "eq",
+        values: [42],
+        calculation: { expression: "B/A", inputs: [{ propertyId: "opening", unit: "%" }] },
+      },
+    ],
   });
 }
 

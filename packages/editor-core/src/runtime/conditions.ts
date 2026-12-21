@@ -1,3 +1,4 @@
+import { calculate, type Calculation } from "./calculation";
 import type { DeepReadonly } from "../commands/types";
 import type { MotionDevice } from "../types/schema";
 import type { BindingRuntimeValue, FeedbackIssues } from "../types/runtime";
@@ -26,6 +27,7 @@ export const operators = {
 } as const;
 type Operator = keyof typeof operators;
 export type ConditionLeaf = {
+  calculation?: Calculation;
   device: MotionDevice;
   propertyId: string;
   type: "number" | "string" | "boolean";
@@ -39,12 +41,15 @@ export type MotionCondition =
   | { op: "all" | "any" | "not"; children: MotionCondition[] };
 type Reading = { value?: BindingRuntimeValue; issue?: FeedbackIssues[string] };
 export interface ConditionResult extends Reading {
+  steps?: string[];
+  unit?: string;
+  error?: string;
   result: boolean | null;
   children?: ConditionResult[];
 }
 export function evaluateCondition(
   node: DeepReadonly<MotionCondition>,
-  read: (leaf: DeepReadonly<ConditionLeaf>) => Reading,
+  read: (leaf: DeepReadonly<ConditionLeaf>, index: number) => Reading,
 ): ConditionResult {
   if ("children" in node) {
     const children = node.children.map((child) => evaluateCondition(child, read));
@@ -56,7 +61,15 @@ export function evaluateCondition(
       children,
     };
   }
-  const reading = read(node);
+  if (node.calculation) {
+    const inputs = leaves(node);
+    const q = calculate(node.calculation, (i) => {
+      const r = read(inputs[i]!, i);
+      return !r.issue && typeof r.value === "number" ? r.value : undefined;
+    });
+    return { ...q, result: q.error ? null : compare(node, q) };
+  }
+  const reading = read(node, 0);
   return { ...reading, result: compare(node, reading) };
 }
 export function combine(op: "all" | "any" | "not", results: (boolean | null)[]) {
@@ -125,12 +138,31 @@ export function copyCondition(
   node: DeepReadonly<MotionCondition>,
   remap = (device: MotionDevice) => ({ ...device }),
 ): MotionCondition {
-  return "children" in node
-    ? { op: node.op, children: node.children.map((child) => copyCondition(child, remap)) }
-    : { ...node, device: remap(node.device), values: [...node.values] };
+  if ("children" in node)
+    return { op: node.op, children: node.children.map((child) => copyCondition(child, remap)) };
+  const { calculation, ...rest } = node;
+  return {
+    ...rest,
+    device: remap(node.device),
+    ...(calculation
+      ? {
+          calculation: {
+            ...calculation,
+            inputs: calculation.inputs.map((x) => ({ ...x, device: remap(x.device) })),
+          },
+        }
+      : {}),
+    values: [...node.values],
+  };
 }
 export function leaves(node: DeepReadonly<MotionCondition>): DeepReadonly<ConditionLeaf>[] {
-  return "children" in node ? node.children.flatMap(leaves) : [node];
+  if ("children" in node) return node.children.flatMap(leaves);
+  if (!node.calculation) return [node];
+  const { calculation, ...first } = node;
+  return [
+    first,
+    ...calculation.inputs.map(({ device, propertyId }) => ({ ...first, device, propertyId })),
+  ];
 }
 export function operatorList(type: ConditionLeaf["type"]): Operator[] {
   const result: Operator[] = ["eq", "ne"];

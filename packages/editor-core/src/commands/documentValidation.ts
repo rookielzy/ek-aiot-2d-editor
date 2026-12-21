@@ -1,9 +1,11 @@
+import { calculate, symbols } from "../runtime/calculation";
 import {
   MAX_DEPTH,
   MAX_NODES,
   MAX_OPERANDS,
   operatorList,
   validOperands,
+  operandKind,
   type MotionCondition,
   type ConditionLeaf,
 } from "../runtime/conditions";
@@ -1335,6 +1337,31 @@ function parseMotionDevice(fields: JsonObject, path: string) {
   const obj = motionObject(raw, key, ["connectionId", "deviceId"]);
   return { device: parseDeviceIds(obj, key) };
 }
+function parseCalculation(value: JsonValue, path: string) {
+  const fields = motionObject(value, path, ["expression", "unit", "inputs"]);
+  function unitOf(obj: JsonObject, p: string) {
+    const unit = requireString(requireField(obj, "unit", p), p + ".unit");
+    if (unit.trim() !== unit || hasControlChars(unit) || unit.length > 64)
+      invalidValue(p + ".unit", "valid unit");
+    return unit;
+  }
+  const expression = requireString(requireField(fields, "expression", path), path + ".expression");
+  const raw = requireArray(requireField(fields, "inputs", path), path + ".inputs");
+  if (raw.length >= symbols.length) invalidValue(path + ".inputs", "too many fields");
+  const inputs = raw.map((v, i) => {
+    const p = path + ".inputs[" + i + "]";
+    const x = motionObject(v, p, ["device", "propertyId", "unit"]);
+    const device = parseMotionDevice(x, p).device;
+    const propertyId = requireNonBlankId(requireField(x, "propertyId", p), p + ".propertyId");
+    if (!device || propertyId.trim() !== propertyId || hasControlChars(propertyId))
+      invalidValue(p, "device and field");
+    return { device, propertyId, unit: unitOf(x, p) };
+  });
+  const calculation = { expression, inputs, unit: unitOf(fields, path) };
+  const { error } = calculate(calculation);
+  if (error) invalidValue(path + ".expression", error);
+  return calculation;
+}
 function parseConditions(
   value: JsonValue,
   path: string,
@@ -1369,6 +1396,7 @@ function parseConditions(
     "values",
     "openLeft",
     "openRight",
+    "calculation",
   ]);
   const device = parseMotionDevice(fields, path).device;
   const propertyId = requireNonBlankId(field("propertyId"), path + ".propertyId");
@@ -1392,6 +1420,11 @@ function parseConditions(
   for (const key of ["openLeft", "openRight"] as const)
     if (getField(fields, key) !== undefined)
       leaf[key] = requireBoolean(field(key), path + "." + key);
+  if (getField(fields, "calculation") !== undefined) {
+    if (type !== "number" || operandKind(operator) === "none")
+      invalidValue(path + ".calculation", "numeric comparison");
+    leaf.calculation = parseCalculation(field("calculation"), path + ".calculation");
+  }
   if (!validOperands(leaf)) invalidValue(path + ".values", "valid typed operands and interval");
   return leaf;
 }

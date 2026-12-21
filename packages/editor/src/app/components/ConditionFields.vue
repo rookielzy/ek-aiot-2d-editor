@@ -14,7 +14,7 @@ defineProps<{ row: ConditionRow; refresh: () => void }>();
     <DataFieldPicker
       v-if="row.select"
       editable
-      motion-slot="style"
+      :motion-slot="row.numeric ? 'parameter' : 'style'"
       :binding="row.binding"
       @change="row.select"
       @sample="refresh"

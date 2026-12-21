@@ -46,3 +46,51 @@ it("keeps bounds, membership, text and explicit quality tests typed", () => {
       })).result,
     ).toBe(op === "eq" ? null : true);
 });
+
+const power = {
+  device: { connectionId: "a", deviceId: "pump" },
+  propertyId: "actual",
+  type: "number",
+  op: "gt",
+  values: [0.5],
+  calculation: {
+    expression: "A/B",
+    unit: "kW",
+    inputs: [{ device: { connectionId: "b", deviceId: "pump" }, propertyId: "rated", unit: "kW" }],
+  },
+} as const;
+it("compares load fraction and reports intermediate values", () => {
+  const run = (expression: string) =>
+    evaluateCondition({ ...power, calculation: { ...power.calculation, expression } }, (x) => ({
+      value: x.propertyId === "actual" ? 60 : 80,
+    }));
+  expect(run("A/B")).toMatchObject({ result: true, value: 0.75, unit: "" });
+  expect(run("round(clamp(max(abs(A-B),min(A,B))/B*100+1,0,100))")).toMatchObject({
+    value: 76,
+    steps: expect.arrayContaining(["A = 60 kW", "B = 80 kW"]),
+  });
+  expect(run("ratio(A,B)")).toMatchObject({ value: 0.75 });
+});
+
+it("locates failed operations and preserves unknown under negation", () => {
+  for (const [expression, rated, unit, reason] of [
+    ["A/B", 0, "kW", "除零"],
+    ["A/B", 80, "bar", "单位"],
+    ["A/B", Infinity, "kW", "有限"],
+    ["A/B", undefined, "kW", "缺失"],
+    ["A/Z", 80, "kW", "未知"],
+    ["A/B" + "+1".repeat(70), 80, "kW", "复杂"],
+    ["A/B*1e308*10", 80, "kW", "有限"],
+  ] as const) {
+    const calculation = {
+      expression,
+      unit: "kW",
+      inputs: [{ ...power.calculation.inputs[0], unit }],
+    };
+    const r = evaluateCondition({ op: "not", children: [{ ...power, calculation }] }, (x) => ({
+      value: x.propertyId === "actual" ? 60 : rated,
+    }));
+    expect(r.result).toBeNull();
+    expect(r.children?.[0]?.error).toContain(reason);
+  }
+});
