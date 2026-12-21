@@ -3003,6 +3003,52 @@ it("shows cabinet feedback and preserves each exchanger path when its peer is mi
   handle.destroy();
 });
 
+it("stops rotation at the projected deadline without another sample", () => {
+  const { handle, angle } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  const deviceRef = { connectionId: "a", deviceId: "pump" };
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 60,
+      pivotX: 50,
+      pivotY: 50,
+      feedback: { device: deviceRef, propertyId: "run", running: true },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const readings = [
+    {
+      ...deviceRef,
+      propertyId: "run",
+      value: true,
+      sampledAt: 0,
+      reporting: "periodic" as const,
+      maxAgeMs: 300,
+    },
+  ];
+  const refresh = (now: number) =>
+    applyStageBindingValues(
+      handle,
+      projectDataSourceRuntimeValues({
+        now,
+        snapshot: { nodes: [node], dataSources: { bindings: {}, connections: {} } },
+        hostScopedBindingValues: readings,
+      }),
+    );
+  refresh(0);
+  frame(0);
+  frame(250);
+  expect(angle()).toBeCloseTo(90);
+  refresh(300);
+  expect(pending.size).toBe(0);
+  expect(handle.stage.findOne<Konva.Text>(".rotation-feedback")?.text()).toContain("过期");
+  handle.destroy();
+});
+
 it("drives an unbound shape from two stations with identical keys and retains valid feedback on speed loss", () => {
   const { handle } = setup();
   const node = device();

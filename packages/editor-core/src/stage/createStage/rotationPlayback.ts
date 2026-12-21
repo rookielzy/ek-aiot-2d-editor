@@ -78,20 +78,17 @@ function numericKey(rule?: RotationRule) {
 }
 function read(inputs: LiveInputs, id: string, key?: string) {
   const { values, issues } = inputs;
+  const fields =
+    values && Object.prototype.hasOwnProperty.call(values, id) ? values[id] : undefined;
+  const present = key && fields && Object.prototype.hasOwnProperty.call(fields, key);
+  // Independent inputs bypass unrelated device errors only when they supply a value.
   if (
-    !key?.startsWith("\0rotation.") &&
+    !(present && key.startsWith("\0rotation.")) &&
     Object.prototype.hasOwnProperty.call(issues, id) &&
     issues[id]
   )
     return { value: undefined, issue: issues[id] };
-
-  const fields =
-    values && Object.prototype.hasOwnProperty.call(values, id) ? values[id] : undefined;
-  return {
-    value:
-      key && fields && Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : undefined,
-    issue: undefined,
-  };
+  return { value: present ? fields[key] : undefined, issue: undefined };
 }
 
 // A live readout must not change the equipment's selection or alignment bounds.

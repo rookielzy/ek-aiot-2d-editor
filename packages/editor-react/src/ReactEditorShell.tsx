@@ -28,6 +28,7 @@ import {
   findBoundNodeIdsByDevice,
   listNodeDeviceBindings,
   projectEditBindingOverlays,
+  scheduleReadingExpiry,
   createRuntimeProjector,
   type ReadingDiagnostic,
   resolveConnectionPortCatalog,
@@ -834,13 +835,7 @@ function ReactEditorShellContent({
       previousAmbiguities.current = signature;
       onBindingAmbiguities?.(issues);
     }
-    const deadline = projected?.nextExpiryAt;
-    if (deadline === undefined) return;
-    const timer = setTimeout(
-      () => setTick((t) => t + 1),
-      Math.min(2147483647, Math.max(0, deadline - Date.now())),
-    );
-    return () => clearTimeout(timer);
+    return scheduleReadingExpiry(projected?.nextExpiryAt, () => setTick((t) => t + 1));
   }, [
     project,
     tick,
@@ -870,6 +865,7 @@ function ReactEditorShellContent({
     return controller.subscribeDocumentChanges((event) => {
       setRotationInvalidated(rotationEditor.documentChanged(event));
       if (event.kind === "lifecycle" || event.commandType === "document.replace") {
+        project.reset();
         setSelectedBinding(null);
         setConnectionPortEditTarget(null);
         setCopyNoticeDevices([]);
@@ -895,7 +891,7 @@ function ReactEditorShellContent({
       }
       prevBindingNodeIdsRef.current = new Set(Object.keys(event.document.dataSources.bindings));
     });
-  }, [controller, rotationEditor]);
+  }, [controller, rotationEditor, project]);
 
   useEffect(() => {
     if (agentWorkspaceEnabled) return;

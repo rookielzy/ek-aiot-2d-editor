@@ -122,7 +122,11 @@ export function createMechanicalPlayback(rate: (id: string) => number) {
         const error =
           !preview && Object.prototype.hasOwnProperty.call(errors, id) ? errors[id] : undefined;
         const issue =
-          error === "interrupted" || error === "authPaused" || error === "missingDevice"
+          error === "expired" ||
+          error === "bad" ||
+          error === "interrupted" ||
+          error === "authPaused" ||
+          error === "missingDevice"
             ? error
             : undefined;
         const fields =

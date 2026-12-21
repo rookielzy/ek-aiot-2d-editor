@@ -293,6 +293,17 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
     expect(result.nodeBindingValues.north).toEqual({ temp: true });
     expect(result.feedbackIssues.north).toBeUndefined();
   });
+  it("retains comparable evidence across packets without ordering metadata", () => {
+    const project = createRuntimeProjector();
+    const send = (value: number, sequence?: number) =>
+      project({
+        snapshot: twoStations(),
+        hostScopedBindingValues: [{ ...stationA, sequence, value }],
+      });
+    send(35, 9);
+    send(40);
+    expect(send(20, 8).nodeBindingValues.north).toEqual({ temp: 40 });
+  });
   it("locates a missing numeric parameter even with a separate valid run signal", () => {
     const snapshot = twoStations();
     snapshot.nodes.pop();

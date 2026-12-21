@@ -1229,6 +1229,11 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
         expect(latest(ui.stage)[1]?.["pump-1"]).toEqual({});
         expect(latest(ui.stage)[3]).toEqual({ pipe: {} });
         expect(latest(peer.stage)[3]).toEqual({ pipe: { flow: 7 } });
+        ui.store.resetDocument(documentForStations(), "test");
+        await nextTick();
+        ui.propsState.scopedBindingValues = [{ ...stationReadings[0]!, value: 17, sequence: 1 }];
+        await nextTick();
+        expect(latest(ui.stage)[3]).toEqual({ pipe: { flow: 17 } });
       } finally {
         vi.useRealTimers();
       }

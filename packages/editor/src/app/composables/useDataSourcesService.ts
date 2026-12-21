@@ -14,6 +14,7 @@ import {
   createCoreDataService,
   findBoundNodeIdsByDevice,
   listNodeDeviceBindings,
+  scheduleReadingExpiry,
   createRuntimeProjector,
   type ReadingDiagnostic,
   type AmbiguousBindingKey,
@@ -118,8 +119,10 @@ export function useDataSourcesService(
     revisionTick.value += 1;
   });
 
+  const project = createRuntimeProjector();
   const unsubscribeDocument = store.subscribeDocumentChanges((event) => {
     if (event.kind === "lifecycle" || event.commandType === "document.replace") {
+      project.reset();
       service.resetDeviceReads();
     }
   });
@@ -168,12 +171,11 @@ export function useDataSourcesService(
 
   const realtime = useDeviceRealtimeSubscriptions(() => service, displayConnectionIds);
 
-  let project = createRuntimeProjector();
   const tick = shallowRef(0);
   watch(
     live,
     () => {
-      project = createRuntimeProjector();
+      project.reset();
     },
     { flush: "sync" },
   );
@@ -218,14 +220,10 @@ export function useDataSourcesService(
   watch(
     projectedRuntime,
     ({ nextExpiryAt }, _, cleanup) => {
-      if (nextExpiryAt === undefined) return;
-      const timer = setTimeout(
-        () => {
-          tick.value++;
-        },
-        Math.min(2147483647, Math.max(0, nextExpiryAt - Date.now())),
-      );
-      cleanup(() => clearTimeout(timer));
+      const cancel = scheduleReadingExpiry(nextExpiryAt, () => {
+        tick.value++;
+      });
+      if (cancel) cleanup(cancel);
     },
     { immediate: true },
   );

@@ -316,6 +316,7 @@ export {
   parseDataIsoDateTime,
   parseParameterText,
   projectEditBindingOverlays,
+  scheduleReadingExpiry,
   createRuntimeProjector,
   projectDataSourceRuntimeValues,
   applyStageBindingValues,

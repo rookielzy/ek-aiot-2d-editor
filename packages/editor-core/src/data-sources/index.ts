@@ -149,6 +149,7 @@ export {
   projectMeasurementPoints,
   type MeasurementField,
   projectEditBindingOverlays,
+  scheduleReadingExpiry,
   createRuntimeProjector,
   projectDataSourceRuntimeValues,
   applyStageBindingValues,

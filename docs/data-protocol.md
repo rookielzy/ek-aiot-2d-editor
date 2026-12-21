@@ -219,7 +219,7 @@ const reading: ScopedBindingValue = {
 - `authority` 选 `host` 时仅采用该宿主字段，选 `realtime` 时仅采用该连接的实时接口。保留条目并传 `value: null` 和 `quality: "missingField"` 表示权威宿主缺项。删除条目会撤销该字段的指定并清除其排序记录。质量也可为 `bad` 或 `authPaused`。异常、过期均撤下读数，显式空值单独标记。
 - 同连接、设备、字段和 `sourceId` 优先比较序号，双方没有可比序号时按可比采样时间拒绝旧包。不同来源独立计数，接收时间不参与排序。源重启并重置序号后请更换来源标识。
 - `periodic` 从采样时间起算，缺少采样时间时采用接收时间。`change` 只按 `heartbeatAt` 计算，心跳时更新快照。没有时间依据或正的 `maxAgeMs` 时，时效为未知，仍按质量用值。
-- Vue 监听 `@reading-diagnostics`，React 使用 `onReadingDiagnostics`，可按字段显示 `ReadingDiagnostic` 的生效来源、状态、时效和迟到拒绝原因。双壳在实时模式下自动按最近截止时间更新。直接集成核心时每个实时会话复用一个 `const project = createRuntimeProjector()`，调用 `project({ snapshot: doc, hostScopedBindingValues: [reading], now: Date.now() })`，按返回的 `nextExpiryAt` 重新投影并读取 `readingDiagnostics`。原单次投影函数只比较本次快照内的包。
+- Vue 监听 `@reading-diagnostics`，React 使用 `onReadingDiagnostics`，可按字段显示 `ReadingDiagnostic` 的生效来源、状态、时效和迟到拒绝原因。双壳在实时模式下自动按最近截止时间更新。直接集成核心时每个实时会话复用一个 `const project = createRuntimeProjector()`，调用 `project({ snapshot: doc, hostScopedBindingValues: [reading], now: Date.now() })`，按返回的 `nextExpiryAt` 重新投影并读取 `readingDiagnostics`。换图后调用 `project.reset()` 清空排序记录。原单次投影函数只比较本次快照内的包。
 
 ## 6. 本地标准 IoT 模拟服务（联调与验收）
 

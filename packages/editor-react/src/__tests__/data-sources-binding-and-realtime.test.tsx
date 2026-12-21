@@ -1398,6 +1398,12 @@ describe("Device binding and realtime data", () => {
         expect(latest(stage)[1]?.["pump-1"]).toEqual({});
         expect(latest(stage)[3]).toEqual({ pipe: {} });
         expect(latest(peerStage)[3]).toEqual({ pipe: { flow: 7 } });
+        await act(async () => {
+          controller.importDocument(documentForStations());
+        });
+        const restarted = [{ ...stationReadings[0]!, value: 17, sequence: 1 }];
+        await render(restarted, false);
+        expect(latest(stage)[3]).toEqual({ pipe: { flow: 17 } });
       } finally {
         vi.useRealTimers();
       }

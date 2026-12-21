@@ -1,7 +1,16 @@
 export type BindingRuntimeValue = string | number | boolean | null;
 
 export type FeedbackIssues = Readonly<
-  Record<string, "ambiguous" | "interrupted" | "authPaused" | "missingDevice" | "missingField">
+  Record<
+    string,
+    | "expired"
+    | "bad"
+    | "ambiguous"
+    | "interrupted"
+    | "authPaused"
+    | "missingDevice"
+    | "missingField"
+  >
 >;
 
 export type BindingValues = Record<string, BindingRuntimeValue>;
@@ -12,13 +21,16 @@ export interface BindingSource {
   readonly propertyId: string;
 }
 
-export interface ReadingDiagnostic extends BindingSource {
+interface ReadingMetadata extends BindingSource {
   readonly sourceId?: string;
-  readonly freshness: "fresh" | "expired" | "unknown";
+
   readonly sampledAt?: number;
   readonly receivedAt?: number;
   readonly sequence?: number;
   readonly heartbeatAt?: number;
+}
+export interface ReadingDiagnostic extends ReadingMetadata {
+  readonly freshness: "fresh" | "expired" | "unknown";
   readonly origin: "host" | "realtime" | "legacy" | "none";
   readonly status:
     | "ok"
@@ -33,16 +45,11 @@ export interface ReadingDiagnostic extends BindingSource {
   readonly rejected?: "late";
 }
 
-export interface ScopedBindingValue extends BindingSource {
-  readonly sourceId?: string;
-  readonly receivedAt?: number;
+export interface ScopedBindingValue extends ReadingMetadata {
   readonly reporting?: "periodic" | "change";
   readonly maxAgeMs?: number;
-  readonly heartbeatAt?: number;
   readonly authority?: "host" | "realtime";
   readonly quality?: "good" | "bad" | "authPaused" | "missingField";
-  readonly sequence?: number;
-  readonly sampledAt?: number;
   readonly value: BindingRuntimeValue;
 }
 

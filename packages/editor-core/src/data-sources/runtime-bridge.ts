@@ -191,10 +191,33 @@ function fieldId(field: BindingSource) {
   return JSON.stringify([field.connectionId, field.deviceId, field.propertyId]);
 }
 
+/** Wake the shell even if no packet arrives. Longer waits are re-evaluated in chunks. */
+export function scheduleReadingExpiry(deadline: number | undefined, refresh: () => void) {
+  if (deadline === undefined) return;
+  const delay = Math.min(2_147_483_647, Math.max(0, deadline - Date.now()));
+  const timer = setTimeout(refresh, delay);
+  return () => clearTimeout(timer);
+}
+
 export function createRuntimeProjector() {
-  const history = new Map<string, ScopedBindingValue>();
+  const history = new Map<
+    string,
+    Pick<ScopedBindingValue, "sequence" | "sampledAt"> & { id: string }
+  >();
   let previous = new Map<string, ScopedBindingValue>();
-  return (input: ProjectDataSourceRuntimeValuesInput) => {
+  let lastSnapshot: readonly ScopedBindingValue[] | undefined;
+  let inherited: readonly ScopedBindingValue[] | undefined;
+  function reset() {
+    history.clear();
+    previous.clear();
+    inherited = lastSnapshot;
+  }
+  function project(input: ProjectDataSourceRuntimeValuesInput) {
+    // A replacement document can render before the host delivers its first new snapshot.
+    // Keep projecting unchanged props, but don't seed the new session's sequence counters.
+    lastSnapshot = input.hostScopedBindingValues;
+    if (inherited && inherited === lastSnapshot) return projectDataSourceRuntimeValues(input);
+    inherited = undefined;
     const active = new Map<string, ScopedBindingValue>();
     const rejected = new Set<string>();
 
@@ -213,18 +236,24 @@ export function createRuntimeProjector() {
             reading.sampledAt < last.sampledAt);
       if (late) {
         rejected.add(id);
-        if (!active.has(id)) active.set(id, previous.get(id) ?? last);
+        const current = previous.get(id);
+        if (!active.has(id) && current) active.set(id, current);
         continue;
       }
       const packet = { ...reading };
-      history.set(key, packet);
+      history.set(key, {
+        id,
+        sequence: packet.sequence ?? last?.sequence,
+        sampledAt: packet.sampledAt ?? last?.sampledAt,
+      });
       active.set(id, packet);
     }
-    for (const [key, packet] of history) if (!active.has(fieldId(packet))) history.delete(key);
+    for (const [key, packet] of history) if (!active.has(packet.id)) history.delete(key);
 
     previous = active;
     return projectSnapshot(input, active, rejected);
-  };
+  }
+  return Object.assign(project, { reset });
 }
 
 /** Resolve a single snapshot for both measurement overlays and pipe inputs. */
@@ -314,14 +343,14 @@ function projectSnapshot(
     const key = register(source, propertyId);
     const { values, labels } = resolveDevice(source);
     const realtime = Object.prototype.hasOwnProperty.call(values, propertyId);
-    const late = {
+    const diagnosticDefaults = {
       freshness: "unknown" as const,
       rejected: rejected.has(id) ? ("late" as const) : undefined,
     };
     if (authority !== "host" && realtime) {
       selected.set(id, {
         ...source,
-        ...late,
+        ...diagnosticDefaults,
         origin: "realtime",
         status: values[propertyId] === null ? "empty" : "ok",
       });
@@ -331,7 +360,12 @@ function projectSnapshot(
     delete labels[propertyId];
     delete values[propertyId];
     if (authority === "realtime") {
-      selected.set(id, { ...source, ...late, origin: "realtime", status: missingStatus(source) });
+      selected.set(id, {
+        ...source,
+        ...diagnosticDefaults,
+        origin: "realtime",
+        status: missingStatus(source),
+      });
       continue;
     }
     const { reporting, heartbeatAt, sampledAt, receivedAt, maxAgeMs, sequence } = packet;
@@ -362,7 +396,7 @@ function projectSnapshot(
             : "ok";
     selected.set(id, {
       ...source,
-      ...late,
+      ...diagnosticDefaults,
       sourceId,
       sequence,
       receivedAt,
@@ -480,7 +514,12 @@ function projectSnapshot(
               .map((rule) => rule.propertyId) ?? []);
         for (const propertyId of properties) {
           const status = selected.get(fieldId({ ...binding, propertyId }))?.status;
-          if (status === "authPaused" || status === "interrupted") {
+          if (
+            status === "authPaused" ||
+            status === "interrupted" ||
+            status === "expired" ||
+            status === "bad"
+          ) {
             defineSafeProperty(feedbackIssues, node.id, status);
             break;
           }
@@ -531,11 +570,7 @@ function projectSnapshot(
         )
           continue;
         if (status !== "ok" && status !== "empty")
-          defineSafeProperty(
-            feedbackIssues,
-            node.id,
-            status === "bad" || status === "expired" ? "interrupted" : status,
-          );
+          defineSafeProperty(feedbackIssues, node.id, status);
       }
       if (fields) defineSafeProperty(nodeBindingValues, node.id, fields);
       const geometry = node.geometryData;
