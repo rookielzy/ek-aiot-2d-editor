@@ -1,3 +1,4 @@
+import { createTransitions } from "./meter";
 import { createFillPlayback } from "./rangeFill";
 import { createTracePlayback } from "./pathTrace";
 import { createFlowPainter } from "./flowPaint";
@@ -122,7 +123,11 @@ export function createRuntimeDisplay(params: {
   let mode = params.getMode();
   const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const illustrations = new Map<string, Konva.Text>();
-  media?.addEventListener?.("change", syncMotionState);
+  function onMotionPreferenceChange() {
+    syncMotionState();
+    refreshBindingTexts();
+  }
+  media?.addEventListener?.("change", onMotionPreferenceChange);
   function motionMode(id: string) {
     const local = viewerPreference(viewer, id);
     if (viewer.mode === "static" || local.mode === "static") return "static";
@@ -154,6 +159,7 @@ export function createRuntimeDisplay(params: {
   const movingFlowOverlays = new Map<Konva.Line, number>();
   const styles = createStylePlayback(rate, params);
   const configureFlow = createFlowPainter();
+  const rolls = createTransitions();
   const fills = createFillPlayback(rate, (id) => motionMode(id) !== "full");
   const traces = createTracePlayback(rate, (id) => motionMode(id) !== "full");
   const transforms = createBodyPlayback(rate);
@@ -169,7 +175,10 @@ export function createRuntimeDisplay(params: {
     transforms.advance(seconds);
     if (rotation.advance(seconds)) syncClock();
     traces.advance(seconds);
+    const active = fills.active() || rolls.active();
     fills.advance(seconds);
+    rolls.advance(seconds);
+    if (active && !fills.active() && !rolls.active()) syncClock();
     if (!seconds) return;
     for (const [overlay, velocity] of movingFlowOverlays) {
       // Konva moves the dash pattern forward for a decreasing offset.
@@ -207,6 +216,7 @@ export function createRuntimeDisplay(params: {
       !(preview?.paused ?? paused) &&
         (styles.active() ||
           movingFlowOverlays.size > 0 ||
+          rolls.active() ||
           fills.active() ||
           traces.active() ||
           transforms.active() ||
@@ -219,6 +229,7 @@ export function createRuntimeDisplay(params: {
     clock.setRunning(false);
     for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
     styles.reset();
+    rolls.clear();
     fills.clear();
     traces.clear();
     transforms.clear();
@@ -228,9 +239,11 @@ export function createRuntimeDisplay(params: {
 
   function setMotionPreview(next: MotionPreview | null, action?: "trigger" | "stop") {
     if (destroyed || params.getMode() !== EditorMode.EDIT) return;
+    const updatePoints = (preview && "rangeFill" in preview) || (next && "rangeFill" in next);
     if (preview && preview.nodeId !== next?.nodeId) clearPreview();
     preview = next;
     syncMotionState();
+    if (updatePoints) refreshBindingTexts();
     if (action && preview) {
       const node = params.nodeIdToNode.get(preview.nodeId);
       if (node) {
@@ -444,10 +457,13 @@ export function createRuntimeDisplay(params: {
     if (destroyed || paused === next || params.getMode() !== EditorMode.DISPLAY) return;
     paused = next;
     syncMotionState();
+    refreshBindingTexts();
   }
 
   function refreshBindingTexts(): void {
     const mode = params.getMode();
+    rolls.reset();
+    const messages = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
     const bindingPreview = params.getEditPreview?.();
     const values = live() ? nodeBindingValues : bindingPreview?.editPreviewValues;
     const enums = live() ? nodeEnumLabels : bindingPreview?.editPreviewEnumLabels;
@@ -459,19 +475,50 @@ export function createRuntimeDisplay(params: {
         values && Object.prototype.hasOwnProperty.call(values, nodeId) ? values[nodeId] : undefined;
       const labels =
         enums && Object.prototype.hasOwnProperty.call(enums, nodeId) ? enums[nodeId] : undefined;
+      const draft = preview?.nodeId === nodeId && "rangeFill" in preview ? preview : null;
+      const meter = draft?.rangeFill ?? node.motion?.rangeFill;
       for (const bindingRef of render.bindingTextRefs) {
-        bindingRef.textShape.text(
-          formatBindingRuntimeText({
-            mode,
-            binding: bindingRef.binding,
-            bindingValues,
-            nodeValues,
-            nodeEnumLabels: labels,
-          }),
+        const selected =
+          meter?.kind === "meter" && meter.enabled && meter.pointId === bindingRef.bindingId;
+        const simulate = selected && draft && meter.propertyId === bindingRef.binding.propertyId;
+        const text = formatBindingRuntimeText({
+          mode,
+          binding: bindingRef.binding,
+          bindingValues,
+          nodeValues: simulate ? { [meter.propertyId]: draft.sample ?? null } : nodeValues,
+          nodeEnumLabels: simulate ? undefined : labels,
+        });
+        const shape = bindingRef.textShape;
+        shape.text(simulate ? messages.simulated + " · " + text : text);
+        shape.fontStyle(selected && meter.bold ? "bold" : "normal");
+        if (
+          !selected ||
+          !meter.rollMs ||
+          !live() ||
+          !shape.visible() ||
+          motionMode(nodeId) !== "full"
+        )
+          continue;
+        const { propertyId, format } = bindingRef.binding;
+        const value = nodeValues?.[propertyId];
+        if (typeof value !== "number" || !Number.isFinite(value) || labels?.[propertyId]) continue;
+        rolls.follow(
+          nodeId,
+          JSON.stringify([meter.pointId, propertyId]),
+          value,
+          meter.rollMs,
+          rate(nodeId),
+          (n, active) =>
+            shape.text(
+              active
+                ? text + "  (" + n.toFixed(format.precision) + (n < value ? " ↑)" : " ↓)")
+                : text,
+            ),
         );
       }
     }
-
+    rolls.finish();
+    syncClock();
     params.worldLayer.batchDraw();
   }
 
@@ -494,10 +541,11 @@ export function createRuntimeDisplay(params: {
 
   function destroy(): void {
     destroyed = true;
-    media?.removeEventListener?.("change", syncMotionState);
+    media?.removeEventListener?.("change", onMotionPreferenceChange);
     illustrations.clear();
     clock.setRunning(false);
     styles.reset();
+    rolls.clear();
     fills.clear();
     traces.clear();
     transforms.clear();

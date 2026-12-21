@@ -17,7 +17,9 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
   const labels = messages.sidebar.rotationFeedback;
   const [draft, setDraft] = useState(() => fillDraft(node.type, node.motion?.rangeFill));
   const rule = decodeFill(node.type, draft);
-  const ready = !!getNodeDeviceBinding(document, node.id) && !!draft.propertyId.trim();
+  const missing =
+    !!draft.pointId && !node.businessData.dataBindings.some((b) => b.id === draft.pointId);
+  const ready = !missing && !!getNodeDeviceBinding(document, node.id) && !!draft.propertyId.trim();
   useEffect(() => () => editor.previewFill(node.id, null), [editor, node.id, draft]);
   function save(remove = false) {
     if (!editable || (!remove && (!rule || !ready))) return;
@@ -30,7 +32,11 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
       className="ek-editor-react__panel-card ek-property-stack min-w-0"
     >
       <label className="ek-editor-react__field">
-        {node.type === "air_receiver_tank" ? labels.pressure : labels.rangeFill}
+        {node.type === "air_receiver_tank"
+          ? labels.pressure
+          : draft.kind === "meter"
+            ? labels.meter
+            : labels.rangeFill}
         <select
           className="ek-editor-react__select"
           name="fillKind"
@@ -72,7 +78,59 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
           </label>
         ))}
       </div>
-      {(!rule || !ready) && <p>{!rule ? labels.invalidNumber : labels.fillPending}</p>}
+      {draft.kind === "meter" && (
+        <>
+          <label className="ek-editor-react__field">
+            {labels.meterPoint}
+            <select
+              name="meterPoint"
+              className="ek-editor-react__select"
+              value={draft.pointId}
+              onChange={(e) => setDraft({ ...draft, pointId: e.target.value })}
+            >
+              <option value="">{labels.meterNone}</option>
+              {missing && <option value={draft.pointId}>{draft.pointId}</option>}
+              {node.businessData.dataBindings.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.propertyName} ({b.propertyId})
+                </option>
+              ))}
+            </select>
+          </label>
+          {missing && (
+            <p role="alert">
+              {labels.meterMissing} · {draft.pointId}
+            </p>
+          )}
+          <p>{labels.meterHint}</p>
+          {draft.pointId && !missing && (
+            <>
+              <label className="flex justify-between">
+                {labels.meterBold}
+                <input
+                  type="checkbox"
+                  name="meterBold"
+                  checked={draft.bold}
+                  onChange={(e) => setDraft({ ...draft, bold: e.target.checked })}
+                />
+              </label>
+              <label className="ek-editor-react__field">
+                {labels.meterRoll}
+                <input
+                  className="ek-editor-react__input"
+                  name="meterRoll"
+                  type="number"
+                  min="0"
+                  max="10000"
+                  value={draft.rollMs}
+                  onChange={(e) => setDraft({ ...draft, rollMs: e.target.value })}
+                />
+              </label>
+            </>
+          )}
+        </>
+      )}
+      {!missing && (!rule || !ready) && <p>{!rule ? labels.invalidNumber : labels.fillPending}</p>}
       <div className="ek-property-stack">
         <Button
           type="button"

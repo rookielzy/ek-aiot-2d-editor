@@ -20,10 +20,15 @@ const labels = computed(() => runtime.messages.sidebar.rotationFeedback);
 const editor = inject(rotationEditorKey)!;
 const draft = reactive(fillDraft(props.node.type, props.node.motion?.rangeFill));
 const rule = computed(() => decodeFill(props.node.type, draft));
+const missing = computed(
+  () =>
+    !!draft.pointId && !props.node.businessData.dataBindings.some((b) => b.id === draft.pointId),
+);
 const ready = computed(
   () =>
     !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id) &&
-    !!draft.propertyId.trim(),
+    !!draft.propertyId.trim() &&
+    !missing.value,
 );
 const stop = () => editor.previewFill(props.node.id, null);
 watch(draft, stop);
@@ -37,7 +42,13 @@ function save(remove = false) {
 <template>
   <fieldset :disabled="!editable" :class="[ui.card, 'ek-property-stack min-w-0']">
     <label :class="ui.fieldLabel"
-      >{{ node.type === "air_receiver_tank" ? labels.pressure : labels.rangeFill }}
+      >{{
+        node.type === "air_receiver_tank"
+          ? labels.pressure
+          : draft.kind === "meter"
+            ? labels.meter
+            : labels.rangeFill
+      }}
       <select v-model="draft.kind" :class="ui.select" name="fillKind">
         <option v-for="k in fillKinds(node.type)" :key="k" :value="k">{{ labels[k] }}</option>
       </select></label
@@ -57,7 +68,36 @@ function save(remove = false) {
           @input="draft[f.key] = ($event.target as HTMLInputElement).value"
       /></label>
     </div>
-    <p v-if="!rule || !ready" :class="ui.helperText">
+    <template v-if="draft.kind === 'meter'">
+      <label :class="ui.fieldLabel"
+        >{{ labels.meterPoint }}
+        <select v-model="draft.pointId" name="meterPoint" :class="ui.select">
+          <option value="">{{ labels.meterNone }}</option>
+          <option v-if="missing" :value="draft.pointId">{{ draft.pointId }}</option>
+          <option v-for="b in node.businessData.dataBindings" :key="b.id" :value="b.id">
+            {{ b.propertyName }} ({{ b.propertyId }})
+          </option>
+        </select></label
+      >
+      <p v-if="missing" role="alert">{{ labels.meterMissing }} · {{ draft.pointId }}</p>
+      <p :class="ui.helperText">{{ labels.meterHint }}</p>
+      <template v-if="draft.pointId && !missing">
+        <label :class="ui.rowCard"
+          >{{ labels.meterBold }}<input v-model="draft.bold" type="checkbox" name="meterBold"
+        /></label>
+        <label :class="ui.fieldLabel"
+          >{{ labels.meterRoll
+          }}<input
+            :class="ui.input"
+            name="meterRoll"
+            type="number"
+            min="0"
+            max="10000"
+            :value="draft.rollMs"
+            @input="draft.rollMs = ($event.target as HTMLInputElement).value"
+        /></label> </template
+    ></template>
+    <p v-if="!missing && (!rule || !ready)" :class="ui.helperText">
       {{ !rule ? labels.invalidNumber : labels.fillPending }}
     </p>
     <div class="ek-property-stack">

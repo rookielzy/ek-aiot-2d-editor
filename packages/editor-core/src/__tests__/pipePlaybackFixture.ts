@@ -930,7 +930,37 @@ export async function verifyChiller(
   expect(read().nodes[0]?.motion?.styles?.[2]?.enabled).toBe(true);
 }
 
+async function verifyMeter(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+) {
+  const { click, set, control } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("addMotion");
+  await click("motion-meter");
+  expect(control("meterPoint")).toBeTruthy();
+  await set("fill-propertyId", "opening");
+  await set("fill-endAngle", "135");
+  expect(control("fillApply").disabled).toBe(true);
+  await set("fill-endAngle", "-135");
+  await click("fillPreview");
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(stage.findOne(".meter-needle")?.rotation()).toBe(0);
+  await click("fillApply");
+  expect(read().nodes[0]?.motion?.rangeFill).toMatchObject({
+    kind: "meter",
+    endAngle: -135,
+    unit: "MPa",
+  });
+}
 export const presetCases = [
+  ["pressure_sensor", verifyMeter],
   ["pump", verifyPump],
   ["cooling_tower", verifyPump],
   ["valve", verifyValve],

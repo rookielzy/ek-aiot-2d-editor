@@ -2490,3 +2490,146 @@ it("maps both liquid directions to the circle diameter in a tall box", () => {
     expect(wave.points().at(-1)).toBe(reverse ? 0 : 80);
   }
 });
+
+it("moves the meter through the signed arc, keeping the exact reading and direction visible", () => {
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: type,
+    category: MaterialCategory.HVAC,
+    thumbnail: "",
+    defaultVisual: { renderType: "image", width: 100, height: 60, src: "meter.svg" },
+  }));
+  const { frame } = manualFrames();
+  const rangeFill = {
+    kind: "meter" as const,
+    enabled: true,
+    propertyId: "q",
+    min: -10,
+    max: 10,
+    unit: "L/s",
+    startAngle: 135,
+    endAngle: 405,
+    precision: 2,
+    durationMs: 200,
+  };
+  handle.setNodes([{ ...device(), type: "flow_meter", motion: { rangeFill } }]);
+  handle.setMode(EditorMode.DISPLAY);
+  const set = (q: number | null) => handle.setBindingValues({}, { device: { q } });
+  const needle = () => handle.stage.findOne<Konva.Line>(".meter-needle");
+  const read = () => handle.stage.findOne<Konva.Text>(".range-feedback")!.text();
+  set(-10);
+  expect(needle()?.rotation()).toBe(135);
+  expect(read()).toContain("←");
+  set(10);
+  expect(read()).toContain("10.00 L/s");
+  frame(0);
+  frame(100);
+  expect(needle()?.rotation()).toBeCloseTo(270);
+  frame(200);
+  expect(needle()?.rotation()).toBe(405);
+  set(null);
+  expect(needle()).toBeUndefined();
+  set(0);
+  expect(read()).toContain("0.00 L/s");
+  expect(needle()?.rotation()).toBe(270);
+});
+
+it("keeps independent meter channels and rolls only the selected point alongside its current value", () => {
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: type,
+    category: MaterialCategory.HVAC,
+    thumbnail: "",
+    defaultVisual: { renderType: "image", width: 100, height: 60, src: "meter.svg" },
+  }));
+  const { frame } = manualFrames();
+  const node = device();
+  node.businessData.dataBindings.push({
+    ...node.businessData.dataBindings[0]!,
+    id: "hum",
+    propertyId: "h",
+    propertyName: "Humidity",
+    format: { precision: 0, unit: "%" },
+  });
+  const rangeFill = {
+    kind: "meter" as const,
+    enabled: true,
+    propertyId: "t",
+    min: 0,
+    max: 100,
+    unit: "°C",
+    startAngle: 135,
+    endAngle: -135,
+    precision: 1,
+    durationMs: 0,
+    pointId: "hum",
+    bold: true,
+    rollMs: 200,
+  };
+  handle.setNodes([{ ...node, type: "thermo_hygrometer" }]);
+  handle.setMotionPreview({
+    nodeId: "device",
+    scope: "rule",
+    paused: false,
+    rate: 1,
+    sample: 42,
+    rangeFill: { ...rangeFill, propertyId: "h" },
+  });
+  const previewText = () =>
+    handle.stage.find<Konva.Text>("Text").find((t) => t.text().includes("Humidity"))!;
+  expect(previewText().text()).toContain("42 %");
+  expect(previewText().fontStyle()).toBe("bold");
+  handle.setMotionPreview(null);
+  expect(previewText().fontStyle()).toBe("normal");
+  expect(previewText().text()).not.toContain("42");
+  handle.setNodes([{ ...node, type: "thermo_hygrometer", motion: { rangeFill } }]);
+  handle.setMode(EditorMode.DISPLAY);
+  const set = (t: number | null, h: number | null) =>
+    handle.setBindingValues({}, { device: { t, h } });
+  const point = () =>
+    handle.stage.find<Konva.Text>("Text").find((t) => t.text().startsWith("Humidity"))!;
+  set(null, 0);
+  expect(point().text()).toContain("0 %");
+  expect(point().fontStyle()).toBe("bold");
+  set(50, 80);
+  frame(0);
+  frame(100);
+  expect(point().text()).toContain("80 %");
+  expect(point().text()).toContain("40");
+  expect(handle.stage.findOne(".meter-needle")!.rotation()).toBe(0);
+  set(0, null);
+  expect(point().text()).toContain("--");
+  expect(handle.stage.findOne(".meter-needle")!.rotation()).toBe(135);
+});
+
+it.each([
+  ["pressure_sensor", 120, "120.0 MPa · 超限", 405],
+  ["electricity_meter", 65, "65.0 kW · 负载 65%", 310.5],
+] as const)("retains the static meter reading on %s", (type, value, text, angle) => {
+  const { handle } = setup(true, (name) => ({
+    type: name,
+    name,
+    category: MaterialCategory.HVAC,
+    thumbnail: "",
+    defaultVisual: { renderType: "image", width: 100, height: 60, src: "meter.svg" },
+  }));
+  const rangeFill = {
+    kind: "meter" as const,
+    enabled: true,
+    propertyId: "v",
+    min: 0,
+    max: 100,
+    unit: type === "electricity_meter" ? "kW" : "MPa",
+    startAngle: 135,
+    endAngle: 405,
+    precision: 1,
+    durationMs: 200,
+  };
+  handle.setNodes([{ ...device(), type, motion: { rangeFill } }]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionViewer({ mode: "static" });
+  handle.setBindingValues({}, { device: { v: 0 } });
+  handle.setBindingValues({}, { device: { v: value } });
+  expect(handle.stage.findOne<Konva.Text>(".range-feedback")?.text()).toBe(text);
+  expect(handle.stage.findOne(".meter-needle")?.rotation()).toBeCloseTo(angle);
+});

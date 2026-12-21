@@ -3,6 +3,8 @@ import { collectRequiredBindingSources } from "../../runtime/requiredBindingKeys
 import { expect, it } from "vitest";
 import {
   createHeadlessEditor,
+  createUpdateNodeDataBindingCommand,
+  createRemoveNodeDataBindingCommand,
   createSetRangeFillCommand,
   createClearNodeDeviceBindingCommand,
 } from "../../headless";
@@ -40,4 +42,42 @@ it("persists volume feedback, rejects invalid scales and disables on unbind", ()
   );
   editor.execute(createClearNodeDeviceBindingCommand({ nodeId: "device" }));
   expect(editor.exportDocument().nodes[0]?.motion?.rangeFill?.enabled).toBe(false);
+});
+
+it("retains the meter point identity through rename, deletion, undo and reopen", () => {
+  const initialDocument = playbackDocument(createHeadlessEditor().exportDocument());
+  const node = initialDocument.nodes[0]!;
+  node.type = "thermo_hygrometer";
+  const editor = createHeadlessEditor({ initialDocument });
+  const rule = {
+    kind: "meter" as const,
+    enabled: true,
+    propertyId: "t",
+    min: -10,
+    max: 50,
+    unit: "°C",
+    startAngle: 135,
+    endAngle: 405,
+    precision: 1,
+    durationMs: 250,
+    pointId: "temp",
+    bold: true,
+    rollMs: 200,
+  };
+  expect(editor.execute(createSetRangeFillCommand("device", rule)).status).toBe("changed");
+  expect(
+    editor.execute(createSetRangeFillCommand("device", { ...rule, endAngle: 500 })).status,
+  ).toBe("failed");
+  const binding = { ...node.businessData.dataBindings[0]!, propertyName: "Outlet" };
+  expect(
+    editor.execute(createUpdateNodeDataBindingCommand({ nodeId: "device", binding })).status,
+  ).toBe("changed");
+  editor.execute(createRemoveNodeDataBindingCommand({ nodeId: "device", bindingId: "temp" }));
+  expect(editor.exportDocument().nodes[0]?.businessData.dataBindings).toEqual([]);
+  expect(editor.exportDocument().nodes[0]?.motion?.rangeFill).toEqual(rule);
+  editor.undo();
+  const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  if (!parsed.ok) throw Error(parsed.error);
+  expect(parsed.value.nodes[0]?.businessData.dataBindings[0]?.propertyName).toBe("Outlet");
+  expect(parsed.value.nodes[0]?.motion?.rangeFill).toEqual(rule);
 });

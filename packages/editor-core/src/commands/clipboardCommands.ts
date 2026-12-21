@@ -194,6 +194,13 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
       id: remapIdentity(binding.id, "Pasted binding ID"),
     }));
 
+    const meter = clone.motion?.rangeFill;
+    if (
+      meter?.kind === "meter" &&
+      meter.pointId &&
+      sourceNode.businessData.dataBindings.some((b) => b.id === meter.pointId)
+    )
+      meter.pointId = identityMap.get(meter.pointId)!;
     if (clone.geometryData?.kind === "connection_route") {
       clone.geometryData.connectionId = remapIdentity(
         clone.geometryData.connectionId,

@@ -1,3 +1,4 @@
+import { createMeters, meterText } from "./meter";
 import Konva from "konva";
 import type { NodeInstance } from "../../types/schema";
 import type { NodeBindingValues } from "../../types/runtime";
@@ -47,6 +48,7 @@ function liquid(group: Konva.Group, w: number, h: number, ratio: number, reverse
   };
 }
 export function createFillPlayback(rate: (id: string) => number, still: (id: string) => boolean) {
+  const meters = createMeters();
   const layers = new Set<Konva.Group>();
   const phases = new Map<string, number>();
   const follow = new Map<Konva.Group, Konva.Rect>();
@@ -59,6 +61,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
   function reset() {
     for (const layer of layers) layer.destroy();
     layers.clear();
+    meters.reset();
     waves.clear();
     follow.clear();
   }
@@ -97,15 +100,23 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       layer.zIndex(render.primaryShape.zIndex() + 1);
       const text = [
         preview ? labels.simulated : "",
-        labels[rule.kind],
-        reading ? [reading.value, rule.unit].join(" ").trim() : labels.unknownSignal,
-        reading?.outside ? labels.clamped : "",
+        ...(rule.kind === "meter"
+          ? [meterText(node.type, rule, reading, labels)]
+          : [
+              labels[rule.kind],
+              reading ? [reading.value, rule.unit].join(" ").trim() : labels.unknownSignal,
+              reading?.outside ? labels.clamped : "",
+            ]),
       ]
         .filter(Boolean)
         .join(" · ");
       const marker = badge(layer, { x: 0, y: height + 4 }, text, "range-feedback");
       const maxWidth = Math.max(96, width);
       if (marker.width() > maxWidth) marker.width(maxWidth);
+      if (rule.kind === "meter") {
+        meters.draw(id, rule, reading, layer, w, h, rate(id), still(id));
+        continue;
+      }
       if (!reading) continue;
       const group = new Konva.Group({
         x: (width - w) / 2,
@@ -178,15 +189,18 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
           paint(phase, amplitude);
         });
     }
+    meters.finish();
   }
   return {
     sync,
     clear() {
       reset();
       phases.clear();
+      meters.clear();
     },
-    active: () => waves.size > 0,
+    active: () => waves.size > 0 || meters.active(),
     advance(seconds: number) {
+      meters.advance(seconds);
       for (const [mask, body] of follow) align(mask, body);
       for (const draw of waves.values()) draw(seconds);
     },

@@ -104,6 +104,7 @@ export type {
   BodyTransform,
   FlowStyle,
   PathTrace,
+  MeterRule,
   RangeFill,
   RotationRule,
   RotationTiming,

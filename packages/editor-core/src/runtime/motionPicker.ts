@@ -31,6 +31,7 @@ export type MotionChoice =
   | "deviceStates"
   | "styles"
   | "blank"
+  | "meter"
   | "rangeFill"
   | "pressure"
   | "trace"
@@ -77,7 +78,13 @@ export function motionChoices(
     const effects: MotionChoice[] = ["breathe", "move", "scale", "opacity", "turn"];
     if (type === "rect") effects.unshift("rotation");
     if (fillKinds(type).length)
-      effects.push(type === "air_receiver_tank" ? "pressure" : "rangeFill");
+      effects.push(
+        fillKinds(type)[0] === "meter"
+          ? "meter"
+          : type === "air_receiver_tank"
+            ? "pressure"
+            : "rangeFill",
+      );
     if (supportsTrace(type)) effects.push("trace");
     if (styles) effects.push("styles");
     group(labels.individual, ...effects);
@@ -173,7 +180,8 @@ export function createMotionPicker(
         for (const listener of listeners) listener({ deviceStates: true });
         return '[name="style-name-0"]';
       }
-      if (choice === "rangeFill" || choice === "pressure") return '[name="fillKind"]';
+      if (choice === "meter" || choice === "rangeFill" || choice === "pressure")
+        return '[name="fillKind"]';
       if (choice === "trace") return '[name="pathTrace"]';
       if (choice === "flow") return '[name="flowEnabled"]';
       if (choice === "styles" || choice === "blank") {
