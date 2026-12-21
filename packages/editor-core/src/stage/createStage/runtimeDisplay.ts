@@ -176,6 +176,10 @@ export function createRuntimeDisplay(params: {
     rate,
     params.onRotationEnd,
     params.resolveMaterialByType,
+    () => {
+      syncClock();
+      params.worldLayer.batchDraw();
+    },
   );
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);

@@ -509,6 +509,7 @@ export type RotationRule = {
   /** Omitted for the original fixed rpm rule. */
   parameter?: RotationParameter;
   conditions?: MotionCondition;
+  trigger?: import("../runtime/temporal").TemporalTrigger;
   feedback?: RotationFeedback;
   enabled: boolean;
   direction: "clockwise" | "counterclockwise";

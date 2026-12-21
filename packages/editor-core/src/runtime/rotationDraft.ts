@@ -1,4 +1,5 @@
 import type { DeepReadonly } from "../commands/types";
+import { triggerChoices, validTrigger, type TemporalTrigger } from "./temporal";
 import { copyRotation } from "./conditions";
 import {
   startConditions,
@@ -49,7 +50,11 @@ type MappingValues = Record<
   parameterSource: RotationParameter["source"];
   follow: "instant" | "smooth";
 };
-type Values = { conditions?: ConditionDraft; policies: PolicyDraft } & TimingValues &
+type Values = {
+  trigger?: TemporalTrigger;
+  conditions?: ConditionDraft;
+  policies: PolicyDraft;
+} & TimingValues &
   MappingValues &
   Record<Field, string> &
   Pick<RotationRule, "direction" | "enabled" | "feedback" | "target">;
@@ -67,6 +72,7 @@ function fields(rule: RotationRule): Values {
   const range = parameter?.source === "linear" ? parameter : undefined;
   const duration = parameter && parameter.source !== "constant" ? parameter.followMs : 0;
   return {
+    trigger: rule.trigger,
     conditions: rule.conditions ? draftCondition(rule.conditions) : undefined,
     policies: policyDraft(rule.fallback),
     ...timingFields(rule.timing),
@@ -434,6 +440,8 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
   if (rpm === null || pivotX === null || pivotY === null) return null;
   const conditions = values.conditions && compileConditions(values.conditions);
   if (conditions === null) return null;
+  const trigger = conditions && values.trigger;
+  if (trigger && !validTrigger(trigger, conditions)) return null;
   const feedback = values.feedback;
   const pending =
     !bound &&
@@ -457,6 +465,7 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
     pivotX,
     pivotY,
     ...(conditions ? { conditions } : {}),
+    ...(trigger ? { trigger } : {}),
     ...(feedback ? { feedback } : {}),
   };
 }
@@ -663,9 +672,17 @@ export function createRotationEditor(
           : undefined;
       update({
         ...draft,
-        values: { ...draft.values, conditions, feedback: mode === "feedback" ? {} : undefined },
+        values: {
+          ...draft.values,
+          trigger: undefined,
+          conditions,
+          feedback: mode === "feedback" ? {} : undefined,
+        },
         preview: null,
       });
+    },
+    changeTrigger(trigger: TemporalTrigger) {
+      if (draft) update({ ...draft, values: { ...draft.values, trigger }, preview: null });
     },
     refreshConditions() {
       if (!draft?.values.conditions) return;
@@ -673,12 +690,22 @@ export function createRotationEditor(
       for (const listener of listeners) listener();
     },
     changeConditions(conditions: ConditionDraft) {
-      if (draft)
-        update({
-          ...draft,
-          values: { ...draft.values, conditions },
-          preview: compileConditions(conditions) ? draft.preview : null,
-        });
+      if (!draft) return;
+      let trigger = draft.values.trigger;
+      if (trigger) {
+        const { options, keys } = triggerChoices(conditions, trigger);
+        if (!options.includes(trigger.mode)) trigger = undefined;
+        else {
+          const next: TemporalTrigger = { mode: trigger.mode };
+          for (const k of keys) if (trigger[k] !== undefined) next[k] = trigger[k];
+          trigger = next;
+        }
+      }
+      update({
+        ...draft,
+        values: { ...draft.values, trigger, conditions },
+        preview: compileConditions(conditions) ? draft.preview : null,
+      });
     },
     changeFeedback(feedback?: RotationFeedback) {
       if (draft)

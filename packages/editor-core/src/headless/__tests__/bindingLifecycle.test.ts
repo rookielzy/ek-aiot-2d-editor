@@ -392,6 +392,7 @@ it("protects the denominator across reopen and refuses executable expressions", 
   };
   const rule = doc.nodes[0]!.motion!.rotation!;
   delete rule.feedback;
+  rule.trigger = { mode: "continuous", enterMs: 3000, exitThreshold: 0.4 };
   const calculation = {
     expression: "A/B",
     unit: "kW",
@@ -415,12 +416,16 @@ it("protects the denominator across reopen and refuses executable expressions", 
   editor.execute(createSetRotationRuleCommand("device", null));
   expect(editor.exportDocument().nodes[0]?.motion?.rotation?.conditions).toBeUndefined();
   editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation?.trigger).toEqual(rule.trigger);
   const restored = editor.exportDocument().nodes[0]!.motion!.rotation!.conditions!;
   expect(
     evaluateCondition(restored, (x) => ({ value: x.propertyId === "actual" ? 60 : 80 })),
   ).toMatchObject({ value: 0.75, result: true });
   editor.redo();
   expect(editor.exportDocument().nodes[0]?.motion?.rotation?.conditions).toBeUndefined();
+  rule.trigger.exitThreshold = 0.8;
+  expect(() => createHeadlessEditor({ initialDocument: doc })).toThrow();
+  rule.trigger.exitThreshold = 0.4;
   for (const expression of ["A/B; globalThis.injected=true", "A/Z", "A/B" + "+1".repeat(80)]) {
     calculation.expression = expression;
     expect(() => createHeadlessEditor({ initialDocument: doc })).toThrow(/calculation/);

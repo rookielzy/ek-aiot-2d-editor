@@ -1821,6 +1821,26 @@ function parseFallback(value: JsonValue, path: string, feedback?: RotationFeedba
   }
   return result;
 }
+import {
+  fields as triggerFields,
+  modes as triggerModes,
+  validTrigger,
+  type TemporalTrigger,
+} from "../runtime/temporal";
+function parseTrigger(raw: JsonValue, path: string, conditions?: MotionCondition) {
+  const obj = motionObject(raw, path, ["mode", ...triggerFields]);
+  const mode = triggerModes.find((m) => m === getField(obj, "mode"));
+  if (!mode || !conditions) invalidValue(path, "condition trigger");
+  const trigger: TemporalTrigger = { mode };
+  for (const key of triggerFields) {
+    const n = getField(obj, key);
+    if (n === undefined) continue;
+    if (typeof n !== "number") invalidValue(pathKey(path, key), "number");
+    trigger[key] = n;
+  }
+  if (!validTrigger(trigger, conditions)) invalidValue(path, "compatible trigger settings");
+  return trigger;
+}
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
   const motion = motionObject(value, path, motionKeys);
   const base = pathKey(path, "rotation");
@@ -1828,6 +1848,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
     "target",
     "fallback",
     "conditions",
+    "trigger",
     "parameterPending",
     "timing",
     "feedback",
@@ -1844,6 +1865,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   if (timing !== undefined && parameter !== undefined)
     invalidValue(pathKey(base, "timing"), "fixed rpm only");
   const feedback = getField(rule, "feedback");
+  const trigger = getField(rule, "trigger");
   const rawConditions = getField(rule, "conditions");
   const conditions =
     rawConditions === undefined ? undefined : parseConditions(rawConditions, base + ".conditions");
@@ -1899,6 +1921,9 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
       ...(timing === undefined ? {} : { timing: parseTiming(timing, pathKey(base, "timing")) }),
       ...(mapping ? { parameter: mapping } : {}),
       ...(conditions ? { conditions } : {}),
+      ...(trigger === undefined
+        ? {}
+        : { trigger: parseTrigger(trigger, base + ".trigger", conditions) }),
       ...(condition ? { feedback: condition } : {}),
       enabled: requireBoolean(field("enabled"), pathKey(base, "enabled")),
       direction,

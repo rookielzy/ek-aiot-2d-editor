@@ -1,3 +1,4 @@
+export { triggerForm, createTemporalTrigger, type TemporalTrigger } from "./runtime/temporal";
 export { copyRotation } from "./runtime/conditions";
 export { conditionForm, type ConditionRow } from "./runtime/conditionForm";
 export { evaluateCondition, type MotionCondition, type ConditionLeaf } from "./runtime/conditions";

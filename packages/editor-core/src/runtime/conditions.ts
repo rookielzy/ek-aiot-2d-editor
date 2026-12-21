@@ -130,8 +130,14 @@ export const MAX_DEPTH = 8,
   MAX_NODES = 64,
   MAX_OPERANDS = 128;
 export function copyRotation(rule: DeepReadonly<import("../types/schema").RotationRule>) {
-  const { conditions, ...rest } = rule;
-  return conditions ? { ...rule, conditions: copyCondition(conditions) } : rest;
+  const { conditions, trigger, ...rest } = rule;
+  return conditions
+    ? {
+        ...rest,
+        ...(trigger ? { trigger: { ...trigger } } : {}),
+        conditions: copyCondition(conditions),
+      }
+    : rest;
 }
 export function copyCondition(
   node: DeepReadonly<MotionCondition>,

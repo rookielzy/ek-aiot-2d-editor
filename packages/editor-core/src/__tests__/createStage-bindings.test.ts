@@ -3265,3 +3265,55 @@ it("gates rotation on scoped conditions and does not negate a missing sample int
   expect(send(true)).toBe(0);
   expect(send(true, true)).toBe(35);
 });
+
+it.each(["continuous", "enter"] as const)(
+  "wakes delayed %s and preserves same-frame edges",
+  (mode) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { handle } = setup(),
+      node = device(),
+      deviceRef = { connectionId: "a", deviceId: "pump" };
+    node.motion = {
+      rotation: {
+        enabled: true,
+        rpm: 15,
+        direction: "clockwise",
+        pivotX: 50,
+        pivotY: 50,
+        parameter: { source: "constant", target: "angle", value: 35 },
+        conditions: { device: deviceRef, propertyId: "v", type: "number", op: "gt", values: [80] },
+        trigger: mode === "continuous" ? { mode, enterMs: 3000 } : { mode, pulseMs: 400 },
+      },
+    };
+    handle.setNodes([node]);
+    handle.setMode(EditorMode.DISPLAY);
+    const angle = () =>
+      handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
+    function send(value: number) {
+      applyStageBindingValues(
+        handle,
+        projectDataSourceRuntimeValues({
+          snapshot: { nodes: [node], dataSources: { bindings: {}, connections: {} } },
+          hostScopedBindingValues: [{ ...deviceRef, propertyId: "v", value }],
+        }),
+      );
+    }
+    send(75);
+    send(82);
+    if (mode === "continuous") {
+      vi.advanceTimersByTime(2999);
+      expect(angle()).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(angle()).toBe(35);
+    } else {
+      send(85);
+      send(76);
+      expect(angle()).toBe(35);
+      vi.advanceTimersByTime(400);
+      expect(angle()).toBe(0);
+    }
+  },
+);

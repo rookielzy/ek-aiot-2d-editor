@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ConditionFields from "./ConditionFields.vue";
-import { conditionForm } from "@ek-aiot/2d-editor-core";
+import { triggerForm, conditionForm } from "@ek-aiot/2d-editor-core";
 import PolicyFields from "./panels/node/PolicyFields.vue";
 import MotionFieldPicker from "./panels/node/MotionFieldPicker.vue";
 import { useDeviceEndpoint } from "../composables/useDeviceEndpoint";
@@ -29,6 +29,14 @@ const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
 const draft = shallowRef(editor.getSnapshot());
+const trigger = computed(() =>
+  triggerForm(
+    draft.value?.values.conditions,
+    draft.value?.values.trigger,
+    msg.value.rotationFeedback.conditionLocale,
+    editor.changeTrigger,
+  ),
+);
 const form = ref<HTMLFormElement>();
 const target = computed(() => store.nodes.find((n) => n.id === draft.value?.nodeId));
 function changeDriver(event: Event) {
@@ -310,6 +318,31 @@ function resume() {
             )
           "
         />
+        <fieldset v-if="trigger" class="grid min-w-0 gap-2">
+          <label class="grid gap-1"
+            >{{ trigger.title
+            }}<select
+              class="w-full"
+              name="triggerMode"
+              :value="trigger.mode"
+              @change="trigger.select(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="option in trigger.options" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select></label
+          >
+          <label v-for="field in trigger.inputs" :key="field.key" class="grid min-w-0 gap-1"
+            >{{ field.label
+            }}<input
+              class="w-full"
+              type="number"
+              step="any"
+              :name="field.key"
+              :value="field.value"
+              @input="field.input(($event.target as HTMLInputElement).value)"
+          /></label>
+        </fieldset>
         <template v-if="feedback">
           <MotionFieldPicker
             :title="msg.rotationFeedback.independentFeedback"

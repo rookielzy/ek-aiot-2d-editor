@@ -1,5 +1,5 @@
 import { ConditionFields } from "./ConditionFields";
-import { conditionForm } from "@ek-aiot/2d-editor-core";
+import { triggerForm, conditionForm } from "@ek-aiot/2d-editor-core";
 import { PolicyFields } from "./panels/node/PolicyFields";
 import { SourcePicker, DataFieldPicker } from "./panels/node/DataFieldPicker";
 import { useDeviceEndpoint } from "../hooks/useDataSourcesService";
@@ -89,6 +89,12 @@ export function RotationDrawer({
     "deviceRealtime",
   );
   if (!editable || !draft) return null;
+  const trigger = triggerForm(
+    draft.values.conditions,
+    draft.values.trigger,
+    msg.rotationFeedback.conditionLocale,
+    editor.changeTrigger,
+  );
   const pending =
     feedbackPending(feedback, !!binding) ||
     (numeric && !binding && !draft.values.parameterDevice) ||
@@ -319,6 +325,36 @@ export function RotationDrawer({
                   editor.changeConditions,
                 )}
               />
+            )}
+            {trigger && (
+              <fieldset className="grid min-w-0 gap-2">
+                <label className="ek-editor-react__field">
+                  {trigger.title}
+                  <select
+                    name="triggerMode"
+                    value={trigger.mode}
+                    onChange={(e) => trigger.select(e.target.value)}
+                  >
+                    {trigger.options.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {trigger.inputs.map((f) => (
+                  <label key={f.key} className="ek-editor-react__field">
+                    {f.label}
+                    <input
+                      type="number"
+                      step="any"
+                      name={f.key}
+                      value={f.value}
+                      onChange={(e) => f.input(e.target.value)}
+                    />
+                  </label>
+                ))}
+              </fieldset>
             )}
             {feedback && (
               <>

@@ -20,6 +20,14 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 **组合条件（v6）**　在 Vue 或 React 的旋转规则抽屉中，把驱动切换为「组合条件」，选择连接、设备和字段。用「包成组」添加同级条件，再选择全部或任意。「取反」作用于当前项或整组。展开可分别查看编辑采样和模拟判断。模拟值留空表示缺值，模拟质量可以选择过期或质量差。试播只使用模拟输入。取消放弃草稿，应用后可一次撤销。由单条反馈切换时沿用运行值并固定当前来源，原离线标记和反馈失效策略仅适用于单条反馈。
 
 `motion.rotation.conditions` 与单条反馈互斥，不适用于阀位。叶子例如 `{"device":{"connectionId":"station","deviceId":"pump"},"propertyId":"temperature","type":"number","op":"gt","values":[80]}`。组使用 `op`（all、any 或 not）和非空 children，not 只取一项。含根最多 8 层、64 项，多值最多 128 个。区间默认闭合，openLeft / openRight 为 true 时排除对应端点。无画布调用 `evaluateCondition(tree, read)`，回调按叶子返回 value 和可选 issue。result 为 true、false 或 null，可传给 evaluateRotation 的第四个参数。缺值、质量异常和类型错误使普通比较未知，取反仍未知。全部中有假则假，任意中有真则真。可显式判断可用、不可用、缺值、质量差和过期。文档仅存配置。
+
+**时序触发（v6）**　在旋转抽屉的组合条件下选择触发方式。省略 `motion.rotation.trigger` 时持续跟随当前结果。首次有效输入和未知后的首包只建立基准。条件预览显示瞬时判断，运行时按以下配置控制画面，不修改读数或宿主告警。
+
+- 例如温度大于 80 时配置 `{"mode":"enter","enterMs":3000,"exitThreshold":75,"cooldownMs":5000}`。从未命中变为连续超限 3 秒后提示一次，回落到 75 或以下才退出。低于型比较的退出阈值应高于进入阈值。等待期间反向即取消。退出延迟 `exitMs` 与命中后的最短保持 `holdMs` 同时满足才退出。
+- `continuous` 持续跟随，`enter` 和 `exit` 分别响应进入和退出，`crossUp` 与 `crossDown` 根据单个数值比较的方向识别上下穿越。事件提示时长 `pulseMs` 默认 500 毫秒，冷却期间不补发。所有时间单位为毫秒，最长一天。
+- 单字段 `change` 比较原值，数字可设正的最小变化量 `minDelta`。`delta` 要求该值，取最近 `windowSamples` 次有效输入的首尾绝对差，默认 2 次，可设 2 至 1024 次。样本不足为未知，相邻值相同不重播。变化模式使用原值，不要求比较结果为真。
+- 无画布时每条规则创建独立的 `createTemporalTrigger(trigger, conditions.op)`。每个新快照调用一次 `sample(evaluateCondition(conditions, read), nowMs)`，按返回的 `due` 调用 `advance(nowMs)`。使用同一单调时钟，读取 `active` 和 `fired`。断线时传入 `{result:null}`。只持久化配置。
+
 数字比较叶子可附加 `calculation`。例如实际功率为主字段 A，额定功率为 B，使用 `{"expression":"A/B","unit":"kW","inputs":[{"device":{"connectionId":"station","deviceId":"pump"},"propertyId":"rated","unit":"kW"}]}`。60 kW 除以 80 kW 得 0.75，可与 `values:[0.5]` 比较。额外字段按顺序命名为 B 到 H，所有已选字段都须使用。单位随选择保存，空串表示无单位。实时设备字段和提供 `unit` 的求值回调会核对保存的单位，发生变化时返回未知。宿主只提供读数时沿用保存的单位。无量纲比例不能与带单位的读数相加减。同单位相除消去单位，可用常数缩放、偏移或限幅。不换算不同单位，不生成复合单位。
 
 表达式支持十进制数、括号、一元正负号、按通常优先级的 `+ - * /`、二元 min/max/ratio（ratio 等价于除法）、一元 abs/round/floor/ceil 和 clamp(值, 下限, 上限)。最多 512 字符、64 次子表达式解析、递归深度 16。导入拒绝非法表达式。求值返回 steps、unit 和可选 error，运行时除零、读数不可用、非有限或运算错误返回未知，错误位置从 1 开始。模拟输入与中间结果不写入文档。

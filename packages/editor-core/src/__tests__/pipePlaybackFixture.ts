@@ -1180,7 +1180,12 @@ export async function verifyConditionGroups(
   expect(container.querySelector('[name="result-1"]')?.textContent).toContain("B/A = 42 %");
   await click("group-1");
   await set("operator-1", "any");
+  await set("triggerMode", "enter");
+  await set("enterMs", "-1");
+  expect(container.querySelector<HTMLButtonElement>('[name="applyRotation"]')?.disabled).toBe(true);
+  await set("enterMs", "3000");
   await click("applyRotation");
+  expect(read().nodes[0]?.motion?.rotation?.trigger).toEqual({ mode: "enter", enterMs: 3000 });
   expect(read().nodes[0]?.motion?.rotation?.conditions).toMatchObject({
     op: "any",
     children: [

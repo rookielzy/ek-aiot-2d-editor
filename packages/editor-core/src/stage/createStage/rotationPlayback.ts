@@ -1,3 +1,4 @@
+import { createTemporalTrigger } from "../../runtime/temporal";
 import { evaluateCondition } from "../../runtime/conditions";
 import { motionUnitKey, motionFieldKey, motionIssueKey } from "../../types/schema";
 import { mountValveHandle } from "./valveHandle";
@@ -61,6 +62,9 @@ function needsRotationFrame({ state, ended, stopping }: Body) {
 }
 
 interface FeedbackTarget {
+  gate?: ReturnType<typeof createTemporalTrigger>;
+  timer?: ReturnType<typeof setTimeout>;
+  until?: number;
   render: NodeRenderRef;
   marker: Konva.Text;
   part?: ReturnType<typeof mountImpeller>;
@@ -106,14 +110,21 @@ function readParameter(inputs: LiveInputs, id: string, rule?: RotationRule) {
     issue: feedback.issue ?? (feedback.value !== undefined ? ("missingField" as const) : undefined),
   };
 }
-function readRun(inputs: LiveInputs, id: string, rule?: RotationRule) {
+function readRun(
+  inputs: LiveInputs,
+  id: string,
+  rule?: RotationRule,
+  gate?: FeedbackTarget["gate"],
+): ReturnType<typeof read> & {
+  event?: ReturnType<NonNullable<FeedbackTarget["gate"]>["advance"]>;
+} {
   if (!rule?.conditions)
     return read(
       inputs,
       id,
       rule?.feedback?.device ? rotationReadingKey("feedback") : rotationFeedbackProperty(rule),
     );
-  const { result } = evaluateCondition(rule.conditions, (leaf) => {
+  const reading = evaluateCondition(rule.conditions, (leaf) => {
     const scoped = { values: inputs.values, issues: {} };
     const unit = read(scoped, id, motionUnitKey(leaf)).value;
     return {
@@ -122,7 +133,11 @@ function readRun(inputs: LiveInputs, id: string, rule?: RotationRule) {
       issue: inputs.issues[motionIssueKey(id, leaf)],
     };
   });
-  return { value: result, issue: undefined };
+  return {
+    value: reading.result,
+    issue: undefined,
+    event: gate?.sample(reading, performance.now()),
+  };
 }
 function read(inputs: LiveInputs, id: string, key?: string) {
   const { values, issues } = inputs;
@@ -185,6 +200,7 @@ export function createRotationPlayback(
   rate: (id: string) => number,
   onEnd?: CreateStageOptions["onRotationEnd"],
   material?: CreateStageOptions["resolveMaterialByType"],
+  wake?: () => void,
 ) {
   // A material refresh keeps the same node snapshot. A new document replaces it.
   const bodies = new Map<NodeInstance, Body>();
@@ -200,6 +216,7 @@ export function createRotationPlayback(
     pivotHandle?.();
     pivotHandle = undefined;
     for (const target of targets.values()) {
+      clearTimeout(target.timer);
       target.part?.face.destroy();
       target.marker.getParent()?.destroy();
     }
@@ -448,16 +465,50 @@ export function createRotationPlayback(
     placeBody(body, frame.pivotX, frame.pivotY);
   }
 
+  // Only packets feed the sample window. A deadline advances the existing state.
+  function project(
+    node: NodeInstance,
+    target: FeedbackTarget,
+    event: ReturnType<NonNullable<FeedbackTarget["gate"]>["advance"]>,
+  ) {
+    const trigger = node.motion!.rotation!.trigger!;
+    const now = performance.now();
+    if (event.active === null) target.until = undefined;
+    if (event.fired) target.until = now + (trigger.pulseMs ?? 500);
+    const pulse = (target.until ?? 0) > now;
+    const deadline = Math.min(event.due ?? Infinity, pulse ? target.until! : Infinity);
+    clearTimeout(target.timer);
+    if (Number.isFinite(deadline))
+      target.timer = setTimeout(
+        () => {
+          const next = target.gate!.advance(performance.now());
+          const value = project(node, target, next);
+          if (value === target.value && !next.fired) return;
+          target.value = value;
+          apply(node, node, target.render, bodies.get(node));
+          if (next.fired) control(node, "trigger");
+          updateLegend();
+          uiLayer.batchDraw();
+          wake?.();
+        },
+        Math.ceil(deadline - now),
+      );
+    return trigger.mode === "continuous" || event.active === null ? event.active : pulse;
+  }
+
   function updateReadings(inputs: LiveInputs) {
     let changed = false;
     for (const [node, target] of targets) {
-      const { value, issue } = readRun(inputs, node.id, node.motion?.rotation);
+      const input = readRun(inputs, node.id, node.motion?.rotation, target.gate);
+      const { issue, event } = input;
+      const value = event ? project(node, target, event) : input.value;
       const { value: numeric, issue: numericIssue } = readParameter(
         inputs,
         node.id,
         node.motion?.rotation,
       );
       if (
+        !event?.fired &&
         value === target.value &&
         numeric === target.numeric &&
         issue === target.issue &&
@@ -472,6 +523,7 @@ export function createRotationPlayback(
       if (value !== undefined) target.received = true;
       const previous = bodies.get(node);
       apply(node, node, target.render, previous);
+      if (event?.fired) control(node, "trigger");
       if (
         target.numericId ||
         node.motion?.rotation?.timing ||
@@ -544,15 +596,23 @@ export function createRotationPlayback(
                   : limit === "openLimit" || limit === "conflict"
                 : preview?.numericSample,
             );
+        const old = lastReadings.get(node);
+        const gate =
+          live && rule.trigger
+            ? (old?.gate ?? createTemporalTrigger(rule.trigger, rule.conditions?.op))
+            : undefined;
         const input = live
-          ? readRun(live, id, rule)
+          ? readRun(live, id, rule, old?.gate ? undefined : gate)
           : {
+              event: undefined,
               value: sample(
                 propertyId,
                 limit ? limit === "closedLimit" || limit === "conflict" : preview?.sample,
               ),
             };
-        targets.set(node, {
+        const target: FeedbackTarget = {
+          gate,
+          until: old?.until,
           part:
             rule.target?.kind === "valve"
               ? mountValveHandle(render.imageShape, rule, material?.(node.type)?.valveHandle)
@@ -570,7 +630,10 @@ export function createRotationPlayback(
           render,
           received: !!live && (input.value !== undefined || !!lastReadings.get(node)?.received),
           marker: badge(render.group, { x: 0, y: node.visual.height + 4 }, "", "rotation-feedback"),
-        });
+        };
+        targets.set(node, target);
+        if (gate)
+          target.value = project(node, target, input.event || gate.advance(performance.now()));
       }
       const part = targets.get(node)?.part;
       if (simulated && preview.rotation && preview.onPivot && part && render.imageShape)
