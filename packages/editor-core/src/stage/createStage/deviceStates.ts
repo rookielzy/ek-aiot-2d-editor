@@ -32,7 +32,12 @@ export function mountDeviceStates(
 ) {
   const labels = messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
   const lost = issue === "interrupted" || issue === "authPaused" || issue === "missingDevice";
-  const result = evaluateStyleRules(rules, lost ? {} : values);
+  const result = evaluateStyleRules(
+    rules,
+    lost
+      ? Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith("\0motion.")))
+      : values,
+  );
   const overlay = new StateOverlay({ listening: false });
   render.group.add(overlay);
   const setImage = render.setStateImage;

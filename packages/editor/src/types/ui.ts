@@ -95,6 +95,8 @@ export interface EditorMessages {
     dataDisplaysOne: string;
     dataDisplaysOther: string;
     appliedTo: string;
+    feedbackUsage: string;
+    parameterUsage: string;
     deviceUsage: string;
     directionUsage: string;
     speedUsage: string;

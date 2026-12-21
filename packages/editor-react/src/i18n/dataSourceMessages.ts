@@ -36,6 +36,8 @@ export interface DataSourcesMessages {
   dataDisplaysOne: string;
   dataDisplaysOther: string;
   appliedTo: string;
+  feedbackUsage: string;
+  parameterUsage: string;
   deviceUsage: string;
   directionUsage: string;
   speedUsage: string;
@@ -228,6 +230,8 @@ export const ZH_CN_DATA_SOURCES_MESSAGES: DataSourcesMessages = {
   dataDisplaysOne: "1 个管道绑定",
   dataDisplaysOther: "{count} 个管道绑定",
   appliedTo: "应用于 {names}",
+  feedbackUsage: "运行条件",
+  parameterUsage: "动效参数",
   deviceUsage: "设备",
   directionUsage: "方向",
   speedUsage: "速度",
@@ -434,6 +438,8 @@ export const EN_US_DATA_SOURCES_MESSAGES: DataSourcesMessages = {
   dataDisplaysOne: "1 pipe binding",
   dataDisplaysOther: "{count} pipe bindings",
   appliedTo: "Applied to {names}",
+  feedbackUsage: "Run condition",
+  parameterUsage: "Motion parameter",
   deviceUsage: "Device",
   directionUsage: "Direction",
   speedUsage: "Speed",

@@ -16,7 +16,7 @@ import { Button } from "../../../../components/ui/button";
 const props = defineProps<{
   binding?: PipeDataFieldBinding;
   editable: boolean;
-  motionSlot?: "feedback" | "parameter";
+  motionSlot?: "feedback" | "parameter" | "style";
   speed?: boolean;
 }>();
 const emit = defineEmits<{ change: [binding: PipeDataFieldBinding | null] }>();

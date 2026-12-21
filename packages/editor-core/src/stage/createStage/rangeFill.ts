@@ -1,3 +1,4 @@
+import { motionFieldKey } from "../../types/schema";
 import { alignLocalOverlay } from "./localOverlay";
 import { createMeters, meterText } from "./meter";
 import Konva from "konva";
@@ -82,8 +83,8 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
         rule,
         preview
           ? preview.sample
-          : values && Object.prototype.hasOwnProperty.call(values, rule.propertyId)
-            ? values[rule.propertyId]
+          : values && Object.prototype.hasOwnProperty.call(values, motionFieldKey(rule))
+            ? values[motionFieldKey(rule)]
             : undefined,
       );
       const { width, height } = node.visual;

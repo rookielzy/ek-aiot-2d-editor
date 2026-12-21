@@ -215,6 +215,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
           async (action) => {
             await act(async () => {
               action();
+              if (_name === "independent") await new Promise((resolve) => setTimeout(resolve, 0));
             });
           },
           () => controller.getSnapshot().document,

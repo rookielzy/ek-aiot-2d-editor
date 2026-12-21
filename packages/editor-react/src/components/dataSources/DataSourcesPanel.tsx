@@ -159,7 +159,7 @@ function ConnectionRow({
         <button
           type="button"
           className="text-left break-all underline"
-          key={JSON.stringify([link.nodeId, link.slot])}
+          key={JSON.stringify([link.nodeId, link.slot, link.fields])}
           onClick={() => controller.actions.setSelectedNodeIds([link.nodeId])}
         >
           {[link.nodeName, link.nodeId, msg[link.slot], link.deviceId, link.fields]

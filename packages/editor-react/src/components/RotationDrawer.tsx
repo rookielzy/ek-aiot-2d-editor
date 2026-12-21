@@ -1,14 +1,7 @@
-import { DataFieldPicker } from "./panels/node/DataFieldPicker";
+import { SourcePicker, DataFieldPicker } from "./panels/node/DataFieldPicker";
 import { useDeviceEndpoint } from "../hooks/useDataSourcesService";
 import { useDataSourcesContext } from "../dataSources/DataSourcesContext";
-import {
-  useState,
-  createContext,
-  useContext,
-  useLayoutEffect,
-  useRef,
-  useSyncExternalStore,
-} from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import {
   MOTION_PREVIEW_RATES,
   MOTION_PREVIEW_SCOPES,
@@ -299,7 +292,9 @@ export function RotationDrawer({
                 <option value="auto">
                   {numeric ? msg.rotationFeedback.ungated : msg.autonomous}
                 </option>
-                <option value="feedback">{msg.currentDevice}</option>
+                <option value="feedback">
+                  {independent ? msg.rotationFeedback.independentFeedback : msg.currentDevice}
+                </option>
               </select>
             </label>
             {feedback && (
@@ -624,23 +619,5 @@ export function RotationDrawer({
         </>
       )}
     </form>
-  );
-}
-
-function SourcePicker({
-  title,
-  selected,
-  children,
-}: {
-  title: string;
-  selected: boolean;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(selected);
-  return (
-    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{title}</summary>
-      {open && children}
-    </details>
   );
 }

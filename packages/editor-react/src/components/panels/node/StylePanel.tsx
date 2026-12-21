@@ -1,3 +1,4 @@
+import { SourcePicker, DataFieldPicker } from "./DataFieldPicker";
 import { useContext, useState, useSyncExternalStore, useLayoutEffect, useRef } from "react";
 import {
   getNodeDeviceBinding,
@@ -77,7 +78,7 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
         )}
         {!!rows.length && (
           <p className="text-xs">
-            {l.styleHelp} {!bound && l.unboundStyle}
+            {l.styleHelp} {!bound && rows.some((r) => !r.device) && l.unboundStyle}
           </p>
         )}
         {rows.map((row, i) => (
@@ -134,6 +135,15 @@ export function StylePanel({ node, editable, messages }: NodeIdentityPanelProps)
               <summary className="cursor-pointer text-xs">
                 {l.condition} · {row.propertyId}
               </summary>
+              <SourcePicker selected={!!row.device} title={l.independentCondition}>
+                <DataFieldPicker
+                  editable={editable}
+                  messages={messages}
+                  motionSlot="style"
+                  binding={row.device ? { ...row.device, propertyId: row.propertyId } : undefined}
+                  onChange={(binding) => update(form.source(i, binding))}
+                />
+              </SourcePicker>
               <div className="grid grid-cols-2 gap-2">
                 {form.fields[i]!.map(({ key, choices, color }) => {
                   const name = "style-" + key + "-" + i;

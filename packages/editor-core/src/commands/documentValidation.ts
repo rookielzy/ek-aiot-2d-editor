@@ -21,7 +21,7 @@ import {
   CanvasUnderlayKind,
   ConnectionPortRole,
   EditorSchemaVersion,
-  rotationInputs,
+  motionInputs,
   hasExternalPivot,
   ROTATION_LIMITS,
   ROTATION_EASINGS,
@@ -1317,7 +1317,7 @@ function motionObject(value: JsonValue, path: string, keys: string[]): JsonObjec
   return obj;
 }
 
-function parseRotationDevice(fields: JsonObject, path: string) {
+function parseMotionDevice(fields: JsonObject, path: string) {
   const raw = getField(fields, "device");
   if (raw === undefined) return {};
   const key = pathKey(path, "device");
@@ -1326,7 +1326,7 @@ function parseRotationDevice(fields: JsonObject, path: string) {
 }
 function parseFeedback(value: JsonValue, path: string): RotationFeedback {
   const fields = motionObject(value, path, ["device", "propertyId", "running", "offline"]);
-  const feedback: RotationFeedback = parseRotationDevice(fields, path);
+  const feedback: RotationFeedback = parseMotionDevice(fields, path);
   const id = getField(fields, "propertyId");
   if (id !== undefined) {
     const key = pathKey(path, "propertyId");
@@ -1379,7 +1379,7 @@ function parseParameter(
   );
   if (source === "direct") {
     motionObject(value, path, keys);
-    return { ...parseRotationDevice(obj, path), source, target, propertyId, followMs };
+    return { ...parseMotionDevice(obj, path), source, target, propertyId, followMs };
   }
   motionObject(value, path, [...keys, "inputStart", "inputEnd", "outputStart", "outputEnd"]);
   const inputStart = numeric("inputStart"),
@@ -1391,7 +1391,7 @@ function parseParameter(
   if (!Number.isFinite(outputEnd - outputStart))
     invalidValue(pathKey(path, "outputEnd"), "finite output span");
   return {
-    ...parseRotationDevice(obj, path),
+    ...parseMotionDevice(obj, path),
     source,
     target,
     propertyId,
@@ -1536,6 +1536,7 @@ function parseStyle(value: JsonValue, path: string, type: string): StyleRule {
     "id",
     "name",
     "enabled",
+    "device",
     "propertyId",
     "priority",
     "equals",
@@ -1562,6 +1563,7 @@ function parseStyle(value: JsonValue, path: string, type: string): StyleRule {
     return text;
   }
   const rule: StyleRule = {
+    ...parseMotionDevice(obj, path),
     id: label("id"),
     name: label("name"),
     propertyId: label("propertyId"),
@@ -1683,6 +1685,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
     "target",
+    "parameterPending",
     "timing",
     "feedback",
     "parameter",
@@ -1721,17 +1724,28 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
     )
       invalidValue(base, "valve feedback and distinct travel endpoints");
   } else if (target !== undefined && feedback === undefined) invalidValue(base, "run feedback");
+  const condition =
+    feedback === undefined ? undefined : parseFeedback(feedback, pathKey(base, "feedback"));
+  const pending = getField(rule, "parameterPending");
+  if (
+    pending !== undefined &&
+    (pending !== true ||
+      !mapping ||
+      mapping.source === "constant" ||
+      mapping.device ||
+      !condition?.device)
+  )
+    invalidValue(base, "local parameter with independent feedback");
   const direction = field("direction");
   if (direction !== "clockwise" && direction !== "counterclockwise")
     invalidValue(pathKey(base, "direction"), "clockwise|counterclockwise");
   return {
     rotation: {
+      ...(pending ? { parameterPending: true as const } : {}),
       ...(target === undefined ? {} : { target }),
       ...(timing === undefined ? {} : { timing: parseTiming(timing, pathKey(base, "timing")) }),
       ...(mapping ? { parameter: mapping } : {}),
-      ...(feedback === undefined
-        ? {}
-        : { feedback: parseFeedback(feedback, pathKey(base, "feedback")) }),
+      ...(condition ? { feedback: condition } : {}),
       enabled: requireBoolean(field("enabled"), pathKey(base, "enabled")),
       direction,
       rpm: requireNumberInRange(field("rpm"), pathKey(base, "rpm"), 0, ROTATION_LIMITS.rpm),
@@ -1816,9 +1830,15 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           result.motion.mechanical = { ...mechanical };
         }
         if (fill !== undefined) {
-          if (!isRangeFill(result.type, fill))
+          const obj = requireObject(fill, pathKey(field, "rangeFill"));
+          const rest = { ...obj };
+          delete rest.device;
+          if (!isRangeFill(result.type, rest))
             invalidValue(pathKey(field, "rangeFill"), "valid range and compatible shape");
-          result.motion.rangeFill = { ...fill };
+          result.motion.rangeFill = {
+            ...rest,
+            ...parseMotionDevice(obj, pathKey(field, "rangeFill")),
+          };
         }
         if (emphasis !== undefined) {
           if (!supportsBodyTransform(result.type) || !isEmphasis(emphasis))
@@ -1872,12 +1892,13 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     validatePipeDataBindings(nodes, dataSources);
     nodes.forEach((node, index) => {
       if (
-        node.motion?.styles?.some((item) => item.enabled) &&
+        node.motion?.styles?.some((item) => item.enabled && !item.device) &&
         !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
       )
         invalidValue(`nodes[${index}].motion.styles`, "bound device");
       if (
         node.motion?.rangeFill?.enabled &&
+        !node.motion.rangeFill.device &&
         !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
       )
         invalidValue(`nodes[${index}].motion.rangeFill`, "bound device");
@@ -1887,7 +1908,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       )
         invalidValue(`nodes[${index}].motion.mechanical`, "bound device");
       const rule = node.motion?.rotation;
-      for (const { device } of rotationInputs(rule))
+      for (const { device } of motionInputs(node.motion))
         if (
           device &&
           !Object.prototype.hasOwnProperty.call(dataSources.connections, device.connectionId)
@@ -1898,6 +1919,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
         rule.parameter &&
         rule.parameter.source !== "constant" &&
         !rule.parameter.device &&
+        !rule.parameterPending &&
         !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
       )
         invalidValue(`nodes[${index}].motion.rotation.parameter.propertyId`, "bound device");

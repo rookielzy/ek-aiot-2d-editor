@@ -1,11 +1,12 @@
 import { mechanicalProperties } from "../runtime/mechanical";
 import type { DataDeviceReadResult } from "./service";
-import { rotationInputs } from "../types/schema";
+import { motionInputs } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { NodeInstance } from "../types/schema";
 import type { DataConnectionId, EditorDataSources, NodeDeviceBinding } from "./types";
 
 export interface DataBindingReference {
+  motionSlot?: "feedbackUsage" | "parameterUsage";
   motionFields?: readonly string[];
   nodeId: string;
   nodeName: string;
@@ -102,7 +103,7 @@ export function buildDataConnectionReferenceModel(
   const pipeBindings: DataPipeBindingReference[] = [];
   const sortedNodes = [...snapshot.nodes].sort((left, right) => left.id.localeCompare(right.id));
   for (const node of sortedNodes) {
-    for (const { device, propertyId, slot } of rotationInputs(node.motion?.rotation)) {
+    for (const { device, propertyId, slot, id } of motionInputs(node.motion)) {
       if (device?.connectionId === connectionId)
         bindings.push({
           nodeId: node.id,
@@ -110,7 +111,8 @@ export function buildDataConnectionReferenceModel(
           nodeType: node.type,
           connectionId,
           deviceId: device.deviceId,
-          motionFields: [slot + " · " + (propertyId ?? "")],
+          motionSlot: slot === "feedback" || slot === "style" ? "feedbackUsage" : "parameterUsage",
+          motionFields: propertyId ? [id ? id + " · " + propertyId : propertyId] : [],
         });
     }
     const geometry = node.geometryData;
@@ -152,29 +154,23 @@ export function motionBindingFields(
   node: DeepReadonly<NodeInstance>,
   disabledOnly = false,
 ): string[] {
-  const rotation = node.motion?.rotation;
   const fields = new Set<string>();
-  if (rotation && (!disabledOnly || !rotation.enabled)) {
-    for (const { device, propertyId } of rotationInputs(rotation))
-      if (!device && propertyId) fields.add(propertyId);
-  }
+  for (const input of motionInputs(node.motion))
+    if (!input.device && input.propertyId && (!disabledOnly || !input.enabled))
+      fields.add(input.propertyId);
   const mechanical = node.motion?.mechanical;
   if (mechanical && (!disabledOnly || !mechanical.enabled))
     for (const id of mechanicalProperties(mechanical)) fields.add(id);
-  const fill = node.motion?.rangeFill;
-  if (fill && (!disabledOnly || !fill.enabled)) fields.add(fill.propertyId);
-  for (const rule of node.motion?.styles ?? [])
-    if (!disabledOnly || !rule.enabled) fields.add(rule.propertyId);
   return [...fields];
 }
 
 export function connectionUsage(snapshot: ReferenceSnapshot, connectionId: string) {
   const model = buildDataConnectionReferenceModel(snapshot, connectionId);
-  const links = model.bindings.map(({ nodeId, nodeName, deviceId, motionFields }) => ({
+  const links = model.bindings.map(({ nodeId, nodeName, deviceId, motionFields, motionSlot }) => ({
     nodeId,
     nodeName,
     deviceId,
-    slot: "deviceUsage" as const,
+    slot: motionSlot ?? ("deviceUsage" as const),
     fields: motionFields?.join(", ") ?? "",
   }));
   return {

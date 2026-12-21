@@ -1,4 +1,4 @@
-import { rotationInputs } from "../types/schema";
+import { motionInputs } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { NodeInstance } from "../types/schema";
 import { hasStandardDeviceEndpoints } from "./device-realtime";
@@ -105,7 +105,7 @@ export function countDataConnectionReferences(
   let pipeBindingCount = 0;
   if (nodes) {
     for (const node of nodes) {
-      for (const { device } of rotationInputs(node.motion?.rotation))
+      for (const { device } of motionInputs(node.motion))
         if (device?.connectionId === connectionId) bindingCount++;
       const geometry = node.geometryData;
       if (!geometry) continue;

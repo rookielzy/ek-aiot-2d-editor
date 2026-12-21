@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import DataFieldPicker from "./panels/node/DataFieldPicker.vue";
+import MotionFieldPicker from "./panels/node/MotionFieldPicker.vue";
 import { useDeviceEndpoint } from "../composables/useDeviceEndpoint";
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import {
@@ -87,17 +87,6 @@ const options = computed(() => {
     numericFields: local.numericFields,
   };
 });
-const expanded = ref({ feedback: false, parameter: false });
-watch(
-  () => draft.value?.nodeId,
-  () => {
-    expanded.value = {
-      feedback: !!independent.value,
-      parameter: !!draft.value?.values.parameterDevice,
-    };
-  },
-  { immediate: true },
-);
 const pivot = computed(
   () =>
     draft.value &&
@@ -262,24 +251,18 @@ function resume() {
               fill="none"
             /></svg
         ></component>
-        <details
+        <MotionFieldPicker
           v-if="numeric && !fields.limitSamples"
-          :open="expanded.parameter"
-          @toggle="expanded.parameter = ($event.target as HTMLDetailsElement).open"
-        >
-          <summary>{{ msg.rotationFeedback.independentParameter }}</summary>
-          <DataFieldPicker
-            v-if="expanded.parameter"
-            motion-slot="parameter"
-            :editable="editable"
-            :binding="
-              draft.values.parameterDevice
-                ? { ...draft.values.parameterDevice, propertyId: draft.values.parameterField }
-                : undefined
-            "
-            @change="editor.changeSource('parameter', $event)"
-          />
-        </details>
+          :title="msg.rotationFeedback.independentParameter"
+          motion-slot="parameter"
+          :editable="editable"
+          :binding="
+            draft.values.parameterDevice
+              ? { ...draft.values.parameterDevice, propertyId: draft.values.parameterField }
+              : undefined
+          "
+          @change="editor.changeSource('parameter', $event)"
+        />
         <p v-if="pending && draft.values.target?.kind === 'valve'" :class="ui.helperText">
           {{ msg.rotationFeedback.pendingValve }}
         </p>
@@ -300,27 +283,23 @@ function resume() {
             <option value="auto">
               {{ numeric ? msg.rotationFeedback.ungated : msg.autonomous }}
             </option>
-            <option value="feedback">{{ msg.currentDevice }}</option>
+            <option value="feedback">
+              {{ independent ? msg.rotationFeedback.independentFeedback : msg.currentDevice }}
+            </option>
           </select>
         </label>
         <template v-if="feedback">
-          <details
-            :open="expanded.feedback"
-            @toggle="expanded.feedback = ($event.target as HTMLDetailsElement).open"
-          >
-            <summary>{{ msg.rotationFeedback.independentFeedback }}</summary>
-            <DataFieldPicker
-              v-if="expanded.feedback"
-              motion-slot="feedback"
-              :editable="editable"
-              :binding="
-                independent && feedback.propertyId
-                  ? { ...independent, propertyId: feedback.propertyId }
-                  : undefined
-              "
-              @change="editor.changeSource('feedback', $event)"
-            />
-          </details>
+          <MotionFieldPicker
+            :title="msg.rotationFeedback.independentFeedback"
+            motion-slot="feedback"
+            :editable="editable"
+            :binding="
+              independent && feedback.propertyId
+                ? { ...independent, propertyId: feedback.propertyId }
+                : undefined
+            "
+            @change="editor.changeSource('feedback', $event)"
+          />
           <label v-if="!independent" :class="ui.fieldLabel"
             >{{ msg.feedbackField }}
             <select

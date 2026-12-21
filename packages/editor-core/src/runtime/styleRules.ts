@@ -1,3 +1,4 @@
+import { motionFieldKey } from "../types/schema";
 import { supportsDeviceStates, type StyleRule } from "../types/schema";
 import type { BindingValues } from "../types/runtime";
 
@@ -136,8 +137,8 @@ export function evaluateStyleRules(
   const missing: string[] = [];
   const active = rules.filter((rule) => {
     if (!rule.enabled) return false;
-    const value = Object.prototype.hasOwnProperty.call(values, rule.propertyId)
-      ? values[rule.propertyId]
+    const value = Object.prototype.hasOwnProperty.call(values, motionFieldKey(rule))
+      ? values[motionFieldKey(rule)]
       : null;
     if (
       value == null ||
@@ -168,7 +169,7 @@ export function evaluateStyleRules(
         icon: rule.signalIcon,
         text:
           (rule.signalText ?? rule.name) +
-          (rule.loadPercent ? " " + values[rule.propertyId] + "%" : ""),
+          (rule.loadPercent ? " " + values[motionFieldKey(rule)] + "%" : ""),
       };
     });
   let stateImage: string | undefined, panelVisible: boolean | undefined;
@@ -189,7 +190,7 @@ export function evaluateStyleRules(
     else if (property === "fill" || property === "stroke") {
       let color = best[property]!;
       if (best.gradientTo) {
-        const value = Number(values[best.propertyId]);
+        const value = Number(values[motionFieldKey(best)]);
         color = mix(color, best.gradientTo, (value - best.min!) / (best.max! - best.min!));
       } else if (best.alternateWith && best.periodMs) {
         moving = true;

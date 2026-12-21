@@ -1,7 +1,7 @@
 import { mechanicalProperties } from "../runtime/mechanical";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
-import { rotationInputs } from "../types/schema";
+import { motionInputs, rotationInputs } from "../types/schema";
 import { isBindableDeviceNode, validateNodeDeviceBindingInput } from "../data-sources/bindings";
 import {
   createUniqueDataConnectionName,
@@ -466,7 +466,7 @@ export function createDeleteDataConnectionCommand(
         .map((binding) => binding.nodeId)
         .sort((left, right) => left.localeCompare(right));
       for (const node of draft.nodes)
-        for (const { device } of rotationInputs(node.motion?.rotation))
+        for (const { device } of motionInputs(node.motion))
           if (device?.connectionId === frozenIntent.connectionId) referencingNodeIds.push(node.id);
       const referencingPipeIds: string[] = [];
       let pipeBindingCount = 0;
@@ -602,6 +602,21 @@ function compatibleFields(previous: DataDeviceRealtimeItem, target: DataDeviceRe
     .map((field) => field.key);
 }
 
+function suspendLocalRotation(
+  rule: import("../types/schema").RotationRule | undefined,
+  compatible?: ReadonlySet<string>,
+) {
+  if (
+    !rule ||
+    !rotationInputs(rule).some(
+      ({ device, propertyId }) => !device && propertyId && !compatible?.has(propertyId),
+    )
+  )
+    return;
+  // Keep independent feedback visible, but never bypass a missing run condition.
+  if (rule.feedback?.device) rule.parameterPending = true;
+  else rule.enabled = false;
+}
 export function createSetNodeDeviceBindingCommand(
   input: SetNodeDeviceBindingCommandInput,
 ): DocumentCommand {
@@ -686,17 +701,10 @@ export function createSetNodeDeviceBindingCommand(
         if (mechanical && mechanicalProperties(mechanical).some((id) => !compatible.has(id)))
           mechanical.enabled = false;
         const fill = targetNode.motion?.rangeFill;
-        if (fill && !compatible.has(fill.propertyId)) fill.enabled = false;
+        if (fill && !fill.device && !compatible.has(fill.propertyId)) fill.enabled = false;
         for (const rule of targetNode.motion?.styles ?? [])
-          if (!compatible.has(rule.propertyId)) rule.enabled = false;
-        const rotation = targetNode.motion?.rotation;
-        if (
-          rotation &&
-          rotationInputs(rotation).some(
-            ({ device, propertyId }) => !device && propertyId && !compatible.has(propertyId),
-          )
-        )
-          rotation.enabled = false;
+          if (!rule.device && !compatible.has(rule.propertyId)) rule.enabled = false;
+        suspendLocalRotation(targetNode.motion?.rotation, compatible);
       }
       draft.dataSources.bindings[binding.nodeId] = {
         nodeId: binding.nodeId,
@@ -733,14 +741,10 @@ export function createClearNodeDeviceBindingCommand(
       const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
       const targetNode = draft.nodes[nodeIndex];
       if (targetNode?.motion?.mechanical) targetNode.motion.mechanical.enabled = false;
-      if (targetNode?.motion?.rangeFill) targetNode.motion.rangeFill.enabled = false;
-      for (const rule of targetNode?.motion?.styles ?? []) rule.enabled = false;
-      const rotation = targetNode?.motion?.rotation;
-      if (
-        rotation &&
-        rotationInputs(rotation).some(({ device, propertyId }) => !device && propertyId)
-      )
-        rotation.enabled = false;
+      if (targetNode?.motion?.rangeFill && !targetNode.motion.rangeFill.device)
+        targetNode.motion.rangeFill.enabled = false;
+      for (const rule of targetNode?.motion?.styles ?? []) if (!rule.device) rule.enabled = false;
+      suspendLocalRotation(targetNode?.motion?.rotation);
       if (targetNode && targetNode.businessData.dataBindings.length > 0) {
         const nextNodes = [...draft.nodes];
         nextNodes.splice(nodeIndex, 1, {

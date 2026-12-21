@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MotionFieldPicker from "./MotionFieldPicker.vue";
 import { computed, inject, reactive, onBeforeUnmount, watch } from "vue";
 import {
   fillDraft,
@@ -27,7 +28,7 @@ const missing = computed(
 );
 const ready = computed(
   () =>
-    !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id) &&
+    (!!draft.device || !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id)) &&
     !!draft.propertyId.trim() &&
     !missing.value,
 );
@@ -58,8 +59,25 @@ function save(remove = false) {
     <label v-if="draft.kind === 'level' || draft.kind === 'volume'" :class="ui.rowCard"
       >{{ labels.flowReverse }}<input v-model="draft.reverse" type="checkbox"
     /></label>
+    <MotionFieldPicker
+      :title="labels.independentParameter"
+      motion-slot="parameter"
+      :editable="editable"
+      :binding="draft.device ? { ...draft.device, propertyId: draft.propertyId } : undefined"
+      @change="
+        (binding) => {
+          draft.device = binding
+            ? { connectionId: binding.connectionId, deviceId: binding.deviceId }
+            : undefined;
+          draft.propertyId = binding?.propertyId ?? '';
+        }
+      "
+    />
     <div class="grid grid-cols-2 gap-2">
-      <label v-for="f in fillInputs(draft.kind)" :key="f.key" :class="[ui.fieldLabel, 'min-w-0']"
+      <label
+        v-for="f in fillInputs(draft.kind).filter((f) => !draft.device || f.key !== 'propertyId')"
+        :key="f.key"
+        :class="[ui.fieldLabel, 'min-w-0']"
         >{{ labels[f.label] }}
         <input
           :class="ui.input"

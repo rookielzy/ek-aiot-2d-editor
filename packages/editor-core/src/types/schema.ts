@@ -74,6 +74,7 @@ export interface PipeGeometryData extends PathStyle {
 }
 
 export type MeterRule = {
+  device?: MotionDevice;
   kind: "meter";
   enabled: boolean;
   propertyId: string;
@@ -118,6 +119,7 @@ export type Mechanical = { enabled: boolean; propertyId: string } & (
 export type RangeFill =
   | MeterRule
   | {
+      device?: MotionDevice;
       reverse?: boolean;
       kind: "level" | "volume" | "horizontal" | "vertical" | "ring" | "segmented" | "pressure";
       enabled: boolean;
@@ -230,9 +232,9 @@ export interface CanvasUnderlay {
 export type CanvasPurpose = "monitoring" | "process";
 
 /** A disabled draft may still need a field or a running value. */
-export type RotationDevice = { connectionId: string; deviceId: string };
+export type MotionDevice = { connectionId: string; deviceId: string };
 export type RotationFeedback = {
-  device?: RotationDevice;
+  device?: MotionDevice;
   propertyId?: string;
   running?: DataParameterValue;
   offline?: DataParameterValue;
@@ -240,7 +242,7 @@ export type RotationFeedback = {
 
 export type RotationParameter =
   | { source: "constant"; target: "angle"; value: number }
-  | ({ device?: RotationDevice; target: "angle" | "rpm"; propertyId: string; followMs: number } & (
+  | ({ device?: MotionDevice; target: "angle" | "rpm"; propertyId: string; followMs: number } & (
       | { source: "direct" }
       | {
           source: "linear";
@@ -265,6 +267,39 @@ export function rotationInputs(rule?: RotationRule) {
       propertyId: rotationFeedbackProperty(rule),
     },
   ] as const;
+}
+export function motionInputs(motion?: {
+  rotation?: RotationRule;
+  rangeFill?: RangeFill;
+  styles?: readonly StyleRule[];
+}) {
+  const rotation = motion?.rotation;
+  const inputs: {
+    slot: "parameter" | "feedback" | "style" | "rangeFill";
+    device?: MotionDevice;
+    propertyId?: string;
+    enabled: boolean;
+    id?: string;
+  }[] = [];
+  if (rotation)
+    for (const input of rotationInputs(rotation))
+      inputs.push({
+        ...input,
+        enabled: rotation.enabled && !(input.slot === "parameter" && rotation.parameterPending),
+      });
+  if (motion?.rangeFill) {
+    const { device, enabled, propertyId } = motion.rangeFill;
+    inputs.push({ device, enabled, propertyId, slot: "rangeFill" });
+  }
+  for (const { id, propertyId, enabled, device } of motion?.styles ?? [])
+    inputs.push({ id, propertyId, enabled, device, slot: "style" });
+  return inputs;
+}
+export function motionFieldKey(input: { device?: MotionDevice; propertyId: string }) {
+  return input.device
+    ? "\0motion." +
+        JSON.stringify([input.device.connectionId, input.device.deviceId, input.propertyId])
+    : input.propertyId;
 }
 // Field IDs cannot contain control characters. Keep independent slots out of local field space.
 export function rotationReadingKey(slot: "parameter" | "feedback") {
@@ -382,6 +417,7 @@ export function supportsBodyTransform(type: string) {
 }
 
 export type StyleRule = {
+  device?: MotionDevice;
   lamp?: string;
   signalText?: string;
   signalIcon?: string;
@@ -423,6 +459,7 @@ export function supportsStyleRules(type: string) {
 }
 
 export type RotationRule = {
+  parameterPending?: true;
   target?:
     | {
         kind: "valve";

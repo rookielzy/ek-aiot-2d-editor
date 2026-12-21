@@ -17,7 +17,7 @@ import { HelperText } from "../panelShared";
 type PickerProps = {
   binding?: PipeDataFieldBinding;
   editable: boolean;
-  motionSlot?: "feedback" | "parameter";
+  motionSlot?: "feedback" | "parameter" | "style";
   speed?: boolean;
   messages: ReactEditorMessages;
   children?: (
@@ -228,5 +228,23 @@ export function DataFieldPicker({
       )}
       {binding && children?.(field, offline)}
     </div>
+  );
+}
+
+export function SourcePicker({
+  title,
+  selected,
+  children,
+}: {
+  title: string;
+  selected: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(selected);
+  return (
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{title}</summary>
+      {open && children}
+    </details>
   );
 }

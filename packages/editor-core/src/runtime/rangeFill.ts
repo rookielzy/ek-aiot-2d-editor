@@ -134,6 +134,7 @@ export function fillDraft(type: string, saved?: RangeFill) {
     durationMs: String(meter?.durationMs ?? 300),
     reverse: fill?.reverse ?? false,
     kind: saved?.kind ?? fillKinds(type)[0] ?? "level",
+    device: saved?.device,
     propertyId: saved?.propertyId ?? "",
     unit: saved?.unit ?? unit,
     min: String(saved?.min ?? 0),
@@ -201,5 +202,5 @@ export function decodeFill(type: string, d: Draft) {
         }
       : { amplitude: liquid ? numeric(d.amplitude) : 0, speed: liquid ? numeric(d.speed) : 0 }),
   };
-  return isRangeFill(type, rule) ? rule : null;
+  return isRangeFill(type, rule) ? (d.device ? { ...rule, device: d.device } : rule) : null;
 }

@@ -1067,7 +1067,7 @@ export async function verifyIndependent(
   );
   await click("editRotation");
   await set("parameterSource", "direct");
-  const details = [...container.querySelectorAll("details")].find((item) =>
+  const details = [...container.querySelectorAll(".ek-rotation-drawer details")].find((item) =>
     /独立参数来源|Independent parameter source/.test(item.textContent ?? ""),
   )!;
   await run(() => details.querySelector("summary")!.click());

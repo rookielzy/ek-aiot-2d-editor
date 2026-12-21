@@ -1,4 +1,4 @@
-import { supportsDeviceStates } from "../types/schema";
+import { motionFieldKey, supportsDeviceStates } from "../types/schema";
 import { createUuid } from "@ek-aiot/uuid";
 import type { StyleRule } from "../types/schema";
 import type { BindingValues } from "../types/runtime";
@@ -21,6 +21,7 @@ function styleFields(rule?: StyleRule) {
     id: rule?.id ?? createUuid(),
     name: rule?.name ?? "",
     priority: String(rule?.priority ?? 50),
+    device: rule?.device,
     propertyId: rule?.propertyId ?? "run",
     styleEnabled: rule?.enabled === false ? "no" : "yes",
     condition: range ? "range" : "equals",
@@ -43,8 +44,8 @@ export function styleRows(rules: readonly StyleRule[] = []) {
   const samples = new Map<string, string>();
   return rules.map((rule) => {
     const row = styleFields(rule);
-    const sample = samples.get(row.propertyId) ?? row.simulated;
-    samples.set(row.propertyId, sample);
+    const sample = samples.get(motionFieldKey(row)) ?? row.simulated;
+    samples.set(motionFieldKey(row), sample);
     return { ...row, simulated: sample };
   });
 }
@@ -62,13 +63,13 @@ export function editStyle(
         next.colorMode = "solid";
       if (key === "simulated") return next;
       if (key === "propertyId") {
-        const existing = rows.find((r) => r.propertyId.trim() === value.trim());
+        const existing = rows.find((r) => motionFieldKey(r) === motionFieldKey(next));
         if (existing) next.simulated = existing.simulated;
       }
       return next;
     })
     .map((row) =>
-      key === "simulated" && row.propertyId.trim() === rows[index]?.propertyId.trim()
+      key === "simulated" && rows[index] && motionFieldKey(row) === motionFieldKey(rows[index])
         ? { ...row, simulated: value }
         : row,
     );
@@ -107,6 +108,7 @@ function decode(row: StyleFields, device: boolean): StyleRule | null {
   )
     return null;
   const rule: StyleRule = {
+    ...(row.device ? { device: row.device } : {}),
     id: row.id,
     name,
     propertyId,
@@ -217,12 +219,12 @@ export function styleForm(
   const values: BindingValues = Object.create(null);
   const rules: StyleRule[] = [];
   const fields = rows.map((row) => {
-    const key = row.propertyId.trim();
+    const key = motionFieldKey({ ...row, propertyId: row.propertyId.trim() });
     const sample = !Object.prototype.hasOwnProperty.call(values, key);
     if (sample) values[key] = scalar(row.simulated);
     const rule = decode(row, device);
     if (rule) rules.push(rule);
-    return controls(row, sample, type);
+    return controls(row, sample, type).filter((item) => !row.device || item.key !== "propertyId");
   });
   const result = evaluateStyleRules(solo ? [solo] : rules, values);
   const reasons = rows.map((row) => {
@@ -250,6 +252,19 @@ export function styleForm(
         : labels.signalStates
       : undefined,
     restoreStates: () => styleRows(deviceStates(type, labels)),
+    source(index: number, binding: import("../types/schema").PipeDataFieldBinding | null) {
+      return rows.map((row, i) =>
+        i !== index
+          ? row
+          : {
+              ...row,
+              device: binding
+                ? { connectionId: binding.connectionId, deviceId: binding.deviceId }
+                : undefined,
+              propertyId: binding?.propertyId ?? "",
+            },
+      );
+    },
     add(propertyId = "run", blank = false) {
       return [
         ...rows,
@@ -275,6 +290,6 @@ export function styleForm(
     },
     reasons,
     valid: rules.length === rows.length,
-    saved: bound ? rules : rules.map((r) => ({ ...r, enabled: false })),
+    saved: bound ? rules : rules.map((r) => (r.device ? r : { ...r, enabled: false })),
   };
 }

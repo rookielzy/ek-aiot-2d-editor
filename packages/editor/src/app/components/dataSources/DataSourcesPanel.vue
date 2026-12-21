@@ -388,7 +388,7 @@ function hasEndpoint(connectionId: string, kind: DataDeviceEndpointKind): boolea
             </span>
             <button
               v-for="link in usage.get(connection.id)?.links"
-              :key="JSON.stringify([link.nodeId, link.slot])"
+              :key="JSON.stringify([link.nodeId, link.slot, link.fields])"
               type="button"
               class="text-left break-all underline"
               @click="store.setSelectedNodeIds([link.nodeId])"

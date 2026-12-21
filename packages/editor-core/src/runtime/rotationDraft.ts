@@ -119,14 +119,15 @@ export function restoredPumpRule(
 }
 
 export function rotationInputField(
-  slot: "feedback" | "parameter",
+  slot: "feedback" | "parameter" | "style",
   field: ReturnType<typeof discoverDeviceRealtimeProperties>[number],
 ) {
   return (
     !hasControlChars(field.key) &&
-    (slot === "feedback"
-      ? field.valueType === "boolean" || field.enumEntries.length > 0
-      : field.valueType === "number" && !field.enumEntries.length && field.source === "data")
+    (slot === "style" ||
+      (slot === "feedback"
+        ? field.valueType === "boolean" || field.enumEntries.length > 0
+        : field.valueType === "number" && !field.enumEntries.length && field.source === "data"))
   );
 }
 /** Keep typed values behind select keys, including when reopening without a fresh sample. */
@@ -412,12 +413,19 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
   const pivotY = parseField("pivotY", values.pivotY, hasExternalPivot(target));
   if (rpm === null || pivotX === null || pivotY === null) return null;
   const feedback = values.feedback;
+  const pending =
+    !bound &&
+    !!feedback?.device &&
+    !!parameter &&
+    parameter.source !== "constant" &&
+    !parameter.device;
   return {
+    ...(pending ? { parameterPending: true as const } : {}),
     enabled:
       values.enabled &&
       !(target?.kind === "valve" && !values.parameterField) &&
       !feedbackPending(feedback, bound) &&
-      (bound || !!values.parameterDevice || values.parameterSource === "constant"),
+      (pending || bound || !!values.parameterDevice || values.parameterSource === "constant"),
     ...(timing ? { timing } : {}),
     ...(parameter ? { parameter } : {}),
     ...(target ? { target } : {}),

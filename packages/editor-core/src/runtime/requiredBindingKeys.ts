@@ -1,5 +1,5 @@
 import { mechanicalProperties } from "../runtime/mechanical";
-import { rotationInputs } from "../types/schema";
+import { motionInputs } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 import type { BindingSource } from "../types/runtime";
 import type { EditorDocument } from "../types/schema";
@@ -28,36 +28,21 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
       bindings && Object.prototype.hasOwnProperty.call(bindings, node.id)
         ? bindings[node.id]
         : undefined;
-    const rotation = node.motion?.rotation;
-    if (rotation?.enabled)
-      for (const input of rotationInputs(rotation)) {
-        const source = input.device ?? device;
-        if (source && input.propertyId)
-          add({
-            connectionId: source.connectionId,
-            deviceId: source.deviceId,
-            propertyId: input.propertyId,
-          });
-      }
+    for (const input of motionInputs(node.motion)) {
+      if (!input.enabled) continue;
+      const source = input.device ?? device;
+      if (source && input.propertyId)
+        add({
+          connectionId: source.connectionId,
+          deviceId: source.deviceId,
+          propertyId: input.propertyId,
+        });
+    }
     if (device) {
       const mechanical = node.motion?.mechanical;
       if (mechanical?.enabled)
         for (const propertyId of mechanicalProperties(mechanical))
           add({ connectionId: device.connectionId, deviceId: device.deviceId, propertyId });
-      const fill = node.motion?.rangeFill;
-      if (fill?.enabled)
-        add({
-          connectionId: device.connectionId,
-          deviceId: device.deviceId,
-          propertyId: fill.propertyId,
-        });
-      for (const rule of node.motion?.styles ?? [])
-        if (rule.enabled)
-          add({
-            connectionId: device.connectionId,
-            deviceId: device.deviceId,
-            propertyId: rule.propertyId,
-          });
       for (const { propertyId } of node.businessData.dataBindings) {
         add({ connectionId: device.connectionId, deviceId: device.deviceId, propertyId });
       }

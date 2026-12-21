@@ -1,4 +1,6 @@
+import { evaluateStyleRules } from "../../runtime/styleRules";
 // @vitest-environment node
+import { connectionUsage } from "../../data-sources/references";
 import { collectRequiredBindingSources } from "../../runtime/requiredBindingKeys";
 import { projectDataSourceRuntimeValues } from "../../data-sources/runtime-bridge";
 import { expect, it } from "vitest";
@@ -191,6 +193,10 @@ it("retains independent slots when clearing ownership and releases deduplicated 
   expect(editor.exportDocument().nodes[0]?.motion?.rotation).toEqual(rule);
   editor.setSelectedNodeIds(["device"]);
   editor.copySelectedNodes();
+  expect(connectionUsage(editor.exportDocument(), "station").links).toMatchObject([
+    { slot: "parameterUsage", fields: "pressure" },
+    { slot: "feedbackUsage", fields: "run" },
+  ]);
   expect(editor.pasteClipboard()).toMatchObject({ status: "changed" });
   expect(editor.exportDocument().nodes).toHaveLength(2);
   expect(collectRequiredBindingSources(editor.exportDocument())).toHaveLength(2);
@@ -203,4 +209,100 @@ it("retains independent slots when clearing ownership and releases deduplicated 
   expect(collectRequiredBindingSources(editor.exportDocument())).toEqual([]);
   editor.redo();
   expect(collectRequiredBindingSources(editor.exportDocument())).toHaveLength(2);
+});
+
+it("retains remote pressure when the local run condition loses its device", () => {
+  const doc = setup().exportDocument();
+  const node = doc.nodes[0]!;
+  node.businessData.dataBindings = [];
+  const parameter = {
+    device: { connectionId: "station", deviceId: "gauge" },
+    propertyId: "pressure",
+    source: "direct",
+    target: "rpm",
+    followMs: 0,
+  } as const;
+  node.motion!.rotation!.parameter = parameter;
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  editor.execute(
+    createSetNodeDeviceBindingCommand({
+      nodeId: "device",
+      connectionId: "station",
+      deviceId: "next",
+      comparison: {
+        previousConnectionId: "station",
+        previous: source,
+        target: { ...source, deviceId: "next", data: [] },
+      },
+    }),
+  );
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toMatchObject({
+    enabled: true,
+    parameter,
+  });
+  editor.execute(createClearNodeDeviceBindingCommand({ nodeId: "device" }));
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation).toMatchObject({
+    enabled: false,
+    parameter,
+  });
+  expect(connectionUsage(editor.exportDocument(), "station").links).toMatchObject([
+    { deviceId: "gauge", fields: "pressure" },
+  ]);
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation?.enabled).toBe(true);
+});
+
+it("keeps the independent run indicator when unbinding local speed", () => {
+  const doc = setup().exportDocument();
+  const rotation = doc.nodes[0]!.motion!.rotation!;
+  rotation.feedback = {
+    ...rotation.feedback,
+    device: { connectionId: "station", deviceId: "remote" },
+  };
+  rotation.parameter = { source: "direct", target: "rpm", propertyId: "speed", followMs: 0 };
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  editor.execute(createClearNodeDeviceBindingCommand({ nodeId: "device" }));
+  const saved = editor.exportDocument();
+  expect(collectRequiredBindingSources(saved)).toEqual([
+    { connectionId: "station", deviceId: "remote", propertyId: "runningStatus" },
+  ]);
+  expect(
+    createHeadlessEditor({ initialDocument: saved }).exportDocument().nodes[0]?.motion?.rotation,
+  ).toMatchObject({ enabled: true, parameter: rotation.parameter });
+});
+
+it("loads independent style and level inputs without a device or text", () => {
+  const doc = setup().exportDocument();
+  const node = doc.nodes[0]!;
+  doc.dataSources.bindings = {};
+  node.businessData.dataBindings = [];
+  delete node.motion!.rotation;
+  const device = { connectionId: "station", deviceId: "gauge" };
+  node.motion!.styles![0]!.device = device;
+  node.motion!.rangeFill = {
+    device,
+    enabled: true,
+    kind: "level",
+    min: 0,
+    max: 100,
+    amplitude: 1,
+    speed: 1,
+    unit: "%",
+    propertyId: "pressure",
+  };
+  const saved = createHeadlessEditor({ initialDocument: doc }).exportDocument();
+  expect(collectRequiredBindingSources(saved)).toEqual(
+    expect.arrayContaining([
+      { ...device, propertyId: "pressure" },
+      { ...device, propertyId: "t" },
+    ]),
+  );
+  expect(connectionUsage(saved, "station").links).toHaveLength(2);
+  const live = projectDataSourceRuntimeValues({
+    snapshot: saved,
+    hostScopedBindingValues: [{ ...device, propertyId: "t", value: 42 }],
+  });
+  expect(
+    evaluateStyleRules(saved.nodes[0]!.motion!.styles!, live.nodeBindingValues.device!).decisions,
+  ).toContainEqual(expect.objectContaining({ id: "hot", reason: "won" }));
 });

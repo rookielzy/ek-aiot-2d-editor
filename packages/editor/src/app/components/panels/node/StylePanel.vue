@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MotionFieldPicker from "./MotionFieldPicker.vue";
 import { shallowRef, computed, inject, onBeforeUnmount } from "vue";
 import {
   getNodeDeviceBinding,
@@ -80,7 +81,9 @@ function save() {
       @click="update(form.restoreStates())"
       >{{ l.restoreStates }}</Button
     >
-    <p v-if="rows.length" class="text-xs">{{ l.styleHelp }} {{ !bound ? l.unboundStyle : "" }}</p>
+    <p v-if="rows.length" class="text-xs">
+      {{ l.styleHelp }} {{ !bound && rows.some((r) => !r.device) ? l.unboundStyle : "" }}
+    </p>
     <section
       v-for="(row, i) in rows"
       :key="row.id"
@@ -124,6 +127,13 @@ function save() {
       </div>
       <details open>
         <summary class="cursor-pointer text-xs">{{ l.condition }} · {{ row.propertyId }}</summary>
+        <MotionFieldPicker
+          :title="l.independentCondition"
+          motion-slot="style"
+          :editable="editable"
+          :binding="row.device ? { ...row.device, propertyId: row.propertyId } : undefined"
+          @change="update(form.source(i, $event))"
+        />
         <div class="grid grid-cols-2 gap-2">
           <div v-for="{ key, choices, color } in form.fields[i]" :key="key" class="min-w-0 text-xs">
             <input

@@ -71,13 +71,18 @@ interface LiveInputs {
 }
 
 function numericKey(rule?: RotationRule) {
+  if (rule?.parameterPending) return undefined;
   return rule?.parameter?.source !== "constant" && rule?.parameter?.device
     ? rotationReadingKey("parameter")
     : rotationProperty(rule);
 }
 function read(inputs: LiveInputs, id: string, key?: string) {
   const { values, issues } = inputs;
-  if (Object.prototype.hasOwnProperty.call(issues, id) && issues[id])
+  if (
+    !key?.startsWith("\0rotation.") &&
+    Object.prototype.hasOwnProperty.call(issues, id) &&
+    issues[id]
+  )
     return { value: undefined, issue: issues[id] };
 
   const fields =
