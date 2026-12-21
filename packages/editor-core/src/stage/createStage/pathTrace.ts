@@ -24,22 +24,22 @@ function contour(node: NodeInstance, shape: Konva.Shape) {
 interface Track {
   line: Konva.Line;
   rule: PathTrace;
+  body: Konva.Shape;
   total: number;
   phase: number;
   rate: number;
 }
-function paint({ line, rule, total, phase, rate }: Track) {
-  if (!rate) {
-    line.dash([]);
-    return;
-  }
+function paint({ line, rule, total, phase }: Track) {
   const distance = ((total * rule.progress) / 100) * phase;
   const span = rule.length ? Math.min(distance, (total * rule.length) / 100) : distance;
   line.visible(span > 0);
   line.dash([span, total - span]);
   line.dashOffset((rule.reverse ? distance : span - distance) - (total * rule.start) / 100);
 }
-export function createTracePlayback(rate: (id: string) => number) {
+export function createTracePlayback(
+  rate: (id: string) => number,
+  staticOutline: (id: string) => boolean,
+) {
   const tracks = new Map<string, Track>();
   function clear() {
     for (const track of tracks.values()) track.line.destroy();
@@ -59,6 +59,7 @@ export function createTracePlayback(rate: (id: string) => number) {
       if (!total || !Number.isFinite(total)) continue;
       const line = new Konva.Line({
         name: "path-trace",
+        dash: [],
         listening: false,
         points,
         stroke: rule.color,
@@ -66,8 +67,16 @@ export function createTracePlayback(rate: (id: string) => number) {
         lineJoin: "round",
       });
       render.primaryShape.getParent()!.add(line);
-      const track = { line, total, rule, phase: previous.get(id)?.phase ?? 0, rate: rate(id) };
-      paint(track);
+      line.zIndex(render.primaryShape.zIndex() + 1);
+      const track = {
+        body: render.primaryShape,
+        line,
+        total,
+        rule,
+        phase: previous.get(id)?.phase ?? 0,
+        rate: rate(id),
+      };
+      if (!staticOutline(id)) paint(track);
       tracks.set(id, track);
     }
   }
@@ -78,7 +87,13 @@ export function createTracePlayback(rate: (id: string) => number) {
     active: () => Array.from(tracks.values()).some((t) => t.rate && t.rule.progress),
     advance(seconds: number) {
       for (const track of tracks.values()) {
-        if (!track.rate) continue;
+        const { body, line } = track;
+        if (body instanceof Konva.Rect) {
+          line.position(body.position());
+          line.offset(body.offset());
+          line.rotation(body.rotation());
+        }
+        if (!seconds || !track.rate) continue;
         track.phase = (track.phase + (seconds * track.rate) / 2) % 1;
         paint(track);
       }

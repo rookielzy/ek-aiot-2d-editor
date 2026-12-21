@@ -2192,6 +2192,10 @@ it("traces a rectangle from a quarter turn in reverse and shows the full outline
   expect(trace().listening()).toBe(false);
   expect(trace().dash()[0]).toBeCloseTo(8);
   expect(trace().dashOffset()).toBeCloseTo(-72);
+  handle.setMotionViewer({ paused: true });
+  frame(500);
+  expect(trace().dash()[0]).toBeCloseTo(8);
+  expect(trace().dashOffset()).toBeCloseTo(-72);
   handle.setMotionViewer({ mode: "static" });
   expect(trace().dash()).toEqual([]);
   expect(pending.size).toBe(0);
@@ -2243,4 +2247,59 @@ it("keeps the sign and raw reading visible when particle playback is reduced", (
   expect(handle.stage.findOne<Konva.Arrow>(".pipe-runtime-arrow")!.points()).toEqual([
     60, 0, 40, 0,
   ]);
+});
+
+it("shows missing direction and speed during full playback and clears the warning on recovery", () => {
+  const { handle } = setup();
+  handle.setNodes([
+    measuredPipe,
+    pipe("speedOnly", {
+      flowSpeedMode: "value",
+      flowSpeedBinding: { connectionId: "a", deviceId: "pump", propertyId: "speed" },
+    }),
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  const direction = () => handle.stage.findOne<Konva.Text>(".pipe-state");
+  const speed = () => handle.stage.findOne<Konva.Text>(".pipe-illustration")!.text();
+  handle.setBindingValues({}, undefined, undefined, { measured: { speed: 40 }, speedOnly: {} });
+  expect(direction()?.isVisible()).toBe(true);
+  expect(direction()?.text()).toContain("等待");
+  expect(speed()).toContain("等待");
+  handle.setBindingValues({}, undefined, undefined, {
+    measured: { flow: 1, speed: 40 },
+    speedOnly: { speed: 42 },
+  });
+  expect(direction()?.isVisible()).toBe(false);
+  expect(speed()).not.toContain("等待");
+});
+
+it("keeps a rotating contour on its body and renders the static arrow above a wide trace", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const trace = { color: "#ffdd00", width: 32, start: 0, progress: 100, length: 0, reverse: false };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([
+    {
+      ...device(),
+      motion: {
+        trace,
+        rotation: { enabled: true, direction: "clockwise", rpm: 15, pivotX: 50, pivotY: 50 },
+      },
+    },
+    { ...pipe("wide"), motion: { trace } },
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  frame(0);
+  frame(1000);
+  const body = handle.stage.findOne<Konva.Group>("#device")!;
+  const outline = body.findOne<Konva.Line>(".path-trace")!;
+  expect(outline.rotation()).toBe(90);
+  expect(outline.getAbsoluteTransform().getMatrix()).toEqual(
+    body.findOne<Konva.Rect>("Rect")!.getAbsoluteTransform().getMatrix(),
+  );
+  handle.setMotionViewer({ mode: "static" });
+  const path = handle.stage.findOne<Konva.Group>("#wide")!;
+  expect(path.findOne(".pipe-runtime-arrow")!.zIndex()).toBeGreaterThan(
+    path.findOne(".path-trace")!.zIndex(),
+  );
 });

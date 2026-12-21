@@ -11,11 +11,7 @@ export function isFlowStyle(value: unknown): value is FlowStyle {
       ["kind", "color", "spacing", "width", "reverse"].includes(key),
     ) &&
     (value.reverse === undefined || typeof value.reverse === "boolean") &&
-    (value.kind === "dash" ||
-      value.kind === "arrows" ||
-      value.kind === "particles" ||
-      value.kind === "pulse" ||
-      value.kind === "glow") &&
+    flowKinds.some((kind) => kind === value.kind) &&
     typeof value.color === "string" &&
     /^#[a-f0-9]{6}$/i.test(value.color) &&
     within(value.width, 1, 64) &&

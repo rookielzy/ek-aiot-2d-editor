@@ -1,5 +1,5 @@
 import { createTracePlayback } from "./pathTrace";
-import { configureFlow } from "./flowPaint";
+import { createFlowPainter } from "./flowPaint";
 import type { ConnectionRouteCrossingRendererHandle } from "./connectionRouteCrossings";
 import Konva from "konva";
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
@@ -122,18 +122,17 @@ export function createRuntimeDisplay(params: {
   const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const illustrations = new Map<string, Konva.Text>();
   media?.addEventListener?.("change", syncMotionState);
+  function motionMode(id: string) {
+    const local = viewerPreference(viewer, id);
+    if (viewer.mode === "static" || local.mode === "static") return "static";
+    if (media?.matches || viewer.mode === "reduced" || local.mode === "reduced") return "reduced";
+    return "full";
+  }
   function rate(id: string, measured = false) {
     const local = viewerPreference(viewer, id);
-    if (
-      paused ||
-      viewer.paused ||
-      local?.paused ||
-      viewer.mode === "static" ||
-      local?.mode === "static"
-    )
-      return 0;
-    if (!measured && (media?.matches || viewer.mode === "reduced" || local?.mode === "reduced"))
-      return 0;
+    const preference = motionMode(id);
+    if (paused || viewer.paused || local.paused || preference === "static") return 0;
+    if (!measured && preference === "reduced") return 0;
     return local?.rate ?? viewer.rate ?? 1;
   }
   function live() {
@@ -153,7 +152,8 @@ export function createRuntimeDisplay(params: {
   >();
   const movingFlowOverlays = new Map<Konva.Line, number>();
   const styles = createStylePlayback(rate, params);
-  const traces = createTracePlayback(rate);
+  const configureFlow = createFlowPainter();
+  const traces = createTracePlayback(rate, (id) => motionMode(id) !== "full");
   const transforms = createBodyPlayback(rate);
   const rotation = createRotationPlayback(
     params.uiLayer,
@@ -164,9 +164,9 @@ export function createRuntimeDisplay(params: {
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
     styles.advance(seconds);
-    traces.advance(seconds);
     transforms.advance(seconds);
     if (rotation.advance(seconds)) syncClock();
+    traces.advance(seconds);
     if (!seconds) return;
     for (const [overlay, velocity] of movingFlowOverlays) {
       // Konva moves the dash pattern forward for a decreasing offset.
@@ -283,6 +283,7 @@ export function createRuntimeDisplay(params: {
         transforms.replacesRotation,
         live() ? { values: nodeBindingValues, issues: feedbackIssues } : undefined,
       );
+    traces.advance(0);
     syncStylesAndPipeFlow(true);
   }
 
@@ -365,12 +366,9 @@ export function createRuntimeDisplay(params: {
       else previousFlow.delete(overlay);
       const factor = rate(id, measured);
       const labels = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
-      const reduced =
-        media?.matches ||
-        viewer.mode === "reduced" ||
-        viewerPreference(viewer, id)?.mode === "reduced";
+      const reduced = motionMode(id) !== "full";
       const showReading = !factor || reduced || !budget;
-      if (refreshIllustrations && (signed || !measured || showReading || geometry.flowStyle)) {
+      if (refreshIllustrations) {
         const [x = 0, y = 0] = overlay.points();
         illustrations.set(
           id,
@@ -387,27 +385,41 @@ export function createRuntimeDisplay(params: {
       if (measured) {
         const missingSpeed =
           (signed || geometry.flowSpeedMode === "value") && !Number.isFinite(inputs.speed);
-        const status =
-          (!signed && inputs.flow == null) || missingSpeed
-            ? labels.waiting
-            : direction > 0
-              ? labels.flowForward
-              : direction < 0
-                ? labels.flowReverse
-                : labels.flowStill;
+        const waiting =
+          missingSpeed ||
+          (!signed &&
+            (inputs.flow == null ||
+              (typeof inputs.flow === "number" && !Number.isFinite(inputs.flow))));
+        const status = waiting
+          ? labels.waiting
+          : direction > 0
+            ? labels.flowForward
+            : direction < 0
+              ? labels.flowReverse
+              : labels.flowStill;
         const marker = illustrations.get(id);
         marker?.text(
           showReading && Number.isFinite(inputs.speed) ? status + " · " + inputs.speed : status,
         );
-        marker?.getParent()?.visible(showReading || missingSpeed);
+        marker?.getParent()?.visible(showReading || waiting);
       } else if (geometry.flowSpeedMode === "value") {
         const reading = Number.isFinite(inputs.speed) ? inputs.speed : labels.waiting;
         illustrations
           .get(id)
-          ?.text(showReading ? labels.illustrated + " · " + reading : labels.illustrated);
+          ?.text(
+            showReading || !Number.isFinite(inputs.speed)
+              ? labels.illustrated + " · " + reading
+              : labels.illustrated,
+          );
       }
       const speed = velocity * factor;
-      budget -= configureFlow(overlay, geometry.flowStyle, speed, reduced ? 0 : budget);
+      budget -= configureFlow(
+        overlay,
+        geometry.flowStyle,
+        velocity,
+        reduced ? 0 : budget,
+        refreshIllustrations,
+      );
       if (speed) movingFlowOverlays.set(overlay, speed);
     }
     syncClock();

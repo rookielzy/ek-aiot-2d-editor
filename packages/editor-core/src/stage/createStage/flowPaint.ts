@@ -2,7 +2,26 @@ import type Konva from "konva";
 import type { FlowStyle } from "../../types/schema";
 
 // One existing Line per path, no particle nodes or independent timers.
-export function configureFlow(
+export function createFlowPainter() {
+  const cache = new WeakMap<Konva.Line, { sign: number; limit: number; count: number }>();
+  return (
+    line: Konva.Line,
+    style: FlowStyle | undefined,
+    velocity: number,
+    budget: number,
+    refresh: boolean,
+  ) => {
+    // Node and viewer changes force a refresh. Readings only affect direction and available slots.
+    const sign = Math.sign(velocity);
+    const limit = Math.min(64, budget);
+    const saved = cache.get(line);
+    if (!refresh && saved?.sign === sign && saved.limit === limit) return saved.count;
+    const count = configureFlow(line, style, sign, limit);
+    cache.set(line, { sign, limit, count });
+    return count;
+  };
+}
+function configureFlow(
   line: Konva.Line,
   style: FlowStyle | undefined,
   velocity: number,
@@ -29,7 +48,7 @@ export function configureFlow(
     total += size;
   }
   if (!total || !Number.isFinite(total)) return 0;
-  const count = Math.min(64, budget, Math.ceil(total / spacing));
+  const count = Math.min(budget, Math.ceil(total / spacing));
   const step = Math.max(spacing, total / count);
   line.dash([step / 2, step / 2]);
   const sign = Math.sign(velocity);
