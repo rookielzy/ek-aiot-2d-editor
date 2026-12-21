@@ -1,3 +1,6 @@
+import { ReactEditorShell } from "@ek-aiot/2d-editor-react";
+import { createStationDocument } from "../../shared/station";
+import { mountStationControls } from "../../shared/stationControls";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
@@ -9,4 +12,10 @@ if (!root) {
   throw new Error("Missing #root element");
 }
 
-createRoot(root).render(<App />);
+const app = createRoot(root);
+if (new URLSearchParams(location.search).get("demo") === "station") {
+  const initialDocument = createStationDocument();
+  mountStationControls(root, (props) =>
+    app.render(<ReactEditorShell initialDocument={initialDocument} {...props} />),
+  );
+} else app.render(<App />);

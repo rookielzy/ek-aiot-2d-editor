@@ -44,7 +44,7 @@ export function createDemoDataConnection(): DataConnection {
   };
 }
 
-function createVisual(params: {
+export function createVisual(params: {
   x: number;
   y: number;
   width: number;
@@ -71,7 +71,7 @@ function createVisual(params: {
   };
 }
 
-function createDataBinding(params: {
+export function createDataBinding(params: {
   id: string;
   propertyId: string;
   propertyName: string;

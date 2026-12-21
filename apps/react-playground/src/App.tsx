@@ -264,6 +264,7 @@ export function App() {
             <div>
               <h2 id="react-playground-controls-title">Playground 控制</h2>
               <p>ReactEditorShell props、运行态数据与示例状态</p>
+              <a href="?demo=station">智慧冷站 · 模拟</a>
             </div>
             <button
               className="react-playground__drawer-close"
