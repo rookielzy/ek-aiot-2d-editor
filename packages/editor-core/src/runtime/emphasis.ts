@@ -1,6 +1,6 @@
 import type { Emphasis } from "../types/schema";
 export const emphasisDefaults = {
-  glow: { kind: "glow", radius: 8, intensity: 0.7 },
+  glow: { kind: "glow", target: "marker", radius: 8, intensity: 0.7 },
   blink: { kind: "blink", mode: "visibility" },
   shake: { kind: "shake", direction: "horizontal", amplitude: 3 },
 } as const;
@@ -11,11 +11,14 @@ export const emphasisLimits = {
   intensity: [0, 1, 0.05],
   amplitude: [1, 6, 1],
 } as const;
+function isKind(kind: unknown): kind is Emphasis["kind"] {
+  return typeof kind === "string" && Object.prototype.hasOwnProperty.call(emphasisDefaults, kind);
+}
 export function isEmphasis(value: unknown): value is Emphasis {
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;
   const { kind, color } = v;
-  if (kind !== "glow" && kind !== "blink" && kind !== "shake") return false;
+  if (!isKind(kind)) return false;
   const keys = ["frequency", "count", "color", ...Object.keys(emphasisDefaults[kind])];
   if (
     Object.keys(v).some((k) => !keys.includes(k)) ||
@@ -30,12 +33,14 @@ export function isEmphasis(value: unknown): value is Emphasis {
   }
   if (!Number.isInteger(v.count)) return false;
   if (kind === "blink") return v.mode === "visibility" || v.mode === "color";
-  return (
-    kind === "glow" ||
-    v.direction === "horizontal" ||
-    v.direction === "vertical" ||
-    v.direction === "random"
-  );
+  if (kind === "glow")
+    return (
+      v.target === undefined ||
+      v.target === "marker" ||
+      v.target === "body" ||
+      v.target === "outline"
+    );
+  return v.direction === "horizontal" || v.direction === "vertical" || v.direction === "random";
 }
 
 export const emphasisKinds = {
@@ -61,6 +66,16 @@ export function emphasisFields(rule: Emphasis) {
   });
 }
 export function emphasisOptions(rule: Emphasis) {
+  if (rule.kind === "glow")
+    return {
+      key: "target",
+      value: rule.target ?? "marker",
+      options: [
+        ["marker", "glowMarker"],
+        ["body", "glowBody"],
+        ["outline", "glowOutline"],
+      ],
+    } as const;
   if (rule.kind === "blink")
     return {
       key: "mode",
@@ -84,7 +99,7 @@ export function emphasisOptions(rule: Emphasis) {
 }
 export function changeEmphasis(rule: Emphasis | undefined, key: string, value: string) {
   if (key === "kind") {
-    if (value !== "glow" && value !== "shake" && value !== "blink") return null;
+    if (!isKind(value)) return null;
     return {
       ...emphasisDefaults[value],
       frequency: rule?.frequency ?? 1,
@@ -92,6 +107,9 @@ export function changeEmphasis(rule: Emphasis | undefined, key: string, value: s
       color: rule?.color ?? "#ff9900",
     };
   }
-  const next = { ...rule, [key]: Object.hasOwn(emphasisLimits, key) ? Number(value) : value };
+  const next = {
+    ...rule,
+    [key]: Object.prototype.hasOwnProperty.call(emphasisLimits, key) ? Number(value) : value,
+  };
   return isEmphasis(next) ? next : (rule ?? null);
 }

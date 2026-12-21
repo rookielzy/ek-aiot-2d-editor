@@ -107,7 +107,7 @@ export type RangeFill =
       speed: number;
     };
 export type Emphasis = { color: string; frequency: number; count: number } & (
-  | { kind: "glow"; radius: number; intensity: number }
+  | { kind: "glow"; target?: "marker" | "body" | "outline"; radius: number; intensity: number }
   | { kind: "blink"; mode: "visibility" | "color" }
   | { kind: "shake"; amplitude: number; direction: "horizontal" | "vertical" | "random" }
 );

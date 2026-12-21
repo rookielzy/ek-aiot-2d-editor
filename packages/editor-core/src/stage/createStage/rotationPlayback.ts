@@ -97,8 +97,7 @@ export function badge(
   text: string,
   name: string,
 ) {
-  const Label =
-    name === "rotation-feedback" || name === "host-alarm" ? RotationReadout : Konva.Label;
+  const Label = name === "rotation-feedback" ? RotationReadout : Konva.Label;
   const label = new Label({ ...position, listening: false });
   const marker = new Konva.Text({ name, text, padding: 6, fontSize: 13, fill: "#ffffff" });
   label.add(new Konva.Tag({ fill: "#78350f", cornerRadius: 4 }));

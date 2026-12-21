@@ -40,7 +40,7 @@ function change(key: string, event: Event) {
     <template v-if="rule">
       <p class="text-xs">{{ labels.emphasisHint }}</p>
       <label v-if="option" class="flex items-center justify-between"
-        >{{ labels[rule.kind === "blink" ? "blink" : "shake"] }}
+        >{{ labels[emphasisKinds[rule.kind]] }}
         <select :value="option.value" :disabled="!editable" @change="change(option.key, $event)">
           <option v-for="[key, label] in option.options" :key="key" :value="key">
             {{ labels[label] }}

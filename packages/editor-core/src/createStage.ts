@@ -402,6 +402,7 @@ export function createStage(
   });
 
   const runtimeDisplay = createRuntimeDisplay({
+    worldGroup,
     routeCuts: connectionRouteCrossings.cuts,
     imageCache,
     resolveMaterialByType: material.resolveMaterialForNodeType,

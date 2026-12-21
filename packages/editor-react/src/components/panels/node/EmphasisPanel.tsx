@@ -4,9 +4,9 @@ import {
   emphasisOptions,
   changeEmphasis,
 } from "@ek-aiot/2d-editor-core";
-import type { PipeStylePanelProps } from "./PipeStylePanel";
+import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
 import { useEditorController } from "../../../hooks/useEditorController";
-export function EmphasisPanel({ node, editable, messages }: PipeStylePanelProps) {
+export function EmphasisPanel({ node, editable, messages }: NodeIdentityPanelProps) {
   const { actions } = useEditorController();
   const labels = messages.sidebar.rotationFeedback;
   const rule = node.motion?.emphasis;
@@ -36,7 +36,7 @@ export function EmphasisPanel({ node, editable, messages }: PipeStylePanelProps)
           <p className="text-xs">{labels.emphasisHint}</p>
           {option && (
             <label className="flex items-center justify-between">
-              {labels[rule.kind === "blink" ? "blink" : "shake"]}
+              {labels[emphasisKinds[rule.kind]]}
               <select
                 value={option.value}
                 disabled={!editable}

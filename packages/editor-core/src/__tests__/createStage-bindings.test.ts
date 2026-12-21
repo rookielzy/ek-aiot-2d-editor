@@ -2665,6 +2665,8 @@ it("limits emphasis across the scene and keeps active host alarms independent of
   expect(pending.size).toBe(0);
   handle.setMotionViewer({}, { device: { active: true, acknowledged: false } });
   expect(alarm().text()).toContain("未确认");
+  expect(alarm().getAbsoluteRotation()).toBeCloseTo(0);
+  expect(marker().getAbsoluteScale()).toEqual(alarm().getLayer()!.getAbsoluteScale());
   handle.setMotionPaused(true);
   handle.setMotionViewer({}, { device: { active: true, acknowledged: true } });
   expect(alarm().text()).toContain("已确认");
@@ -2758,4 +2760,43 @@ it("keeps a blink static when another object cycles opacity", () => {
   frame(0);
   frame(500);
   expect(handle.stage.findOne<Konva.Text>(".emphasis")?.visible()).toBe(true);
+});
+
+it("shows a fixed glow frame with alternating style colors and restores the body on completion", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const emphasis = {
+    kind: "glow",
+    target: "body",
+    frequency: 1,
+    count: 1,
+    color: "#ff9900",
+    radius: 8,
+    intensity: 0.6,
+  } as const;
+  const styles = [
+    {
+      id: "run",
+      name: "Run",
+      priority: 1,
+      enabled: true,
+      propertyId: "run",
+      equals: true,
+      fill: "#111111",
+      alternateWith: "#eeeeee",
+      periodMs: 1000,
+    },
+  ];
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([{ ...device(), motion: { emphasis, styles } }]);
+  handle.setMode(EditorMode.PREVIEW);
+  const border = () => handle.stage.findOne<Konva.Rect>(".emphasis-frame")!;
+  expect(border().stroke()).toBe("#ff9900");
+  expect(pending.size).toBe(0);
+  handle.setNodes([{ ...device(), motion: { emphasis } }]);
+  frame(0);
+  frame(500);
+  expect(border().shadowOpacity()).toBeCloseTo(0.6);
+  frame(1000);
+  expect(border()).toBeUndefined();
 });

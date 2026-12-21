@@ -6,13 +6,59 @@ import type { HostAlarms } from "./publicTypes";
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
 import { badge } from "./rotationPlayback";
 
-class Marker extends Konva.Text {
-  override getClientRect(options: Parameters<Konva.Text["getClientRect"]>[0] = {}) {
-    if (options.relativeTo === this.getParent()) return { x: 0, y: 0, width: 0, height: 0 };
-    return super.getClientRect(options);
-  }
+// Keep labels upright and independent of design opacity, rotation and scaling.
+function anchor(render: NodeRenderRef, node: NodeInstance) {
+  const { width, height } = node.visual;
+  const matrix = render.group.getTransform();
+  const corners = [
+    { x: 0, y: 0 },
+    { x: width, y: 0 },
+    { x: 0, y: height },
+    { x: width, y: height },
+  ].map((p) => matrix.point(p));
+  const top = Math.min(...corners.map((p) => p.y));
+  const bottom = Math.max(...corners.map((p) => p.y));
+  const x = Math.max(0, Math.min(...corners.map((p) => p.x)));
+  const gap = node.motion?.styles?.length ? 36 : 0;
+  return { x, y: top >= gap + 60 ? top - gap : bottom + 96 };
 }
-function paint(marker: Marker, rule: Emphasis, cycles: number) {
+
+function glowFrame(node: NodeInstance, render: NodeRenderRef, outline: boolean, color: string) {
+  const { x, y, width, height, rotation, scaleX, scaleY } = node.visual;
+  const attrs = {
+    name: "emphasis-frame",
+    x,
+    y,
+    rotation,
+    scaleX,
+    scaleY,
+    stroke: color,
+    strokeWidth: 2,
+    strokeScaleEnabled: false,
+    listening: false,
+  };
+  const shape = render.primaryShape;
+  if (outline && shape instanceof Konva.Circle)
+    return new Konva.Ellipse({
+      ...attrs,
+      offsetX: -width / 2,
+      offsetY: -height / 2,
+      radiusX: width / 2,
+      radiusY: height / 2,
+    });
+  if (outline && shape instanceof Konva.Line)
+    return new Konva.Line({ ...attrs, points: shape.points(), closed: shape.closed() });
+  const gap = outline ? 0 : 4;
+  return new Konva.Rect({
+    ...attrs,
+    offsetX: gap,
+    offsetY: gap,
+    width: width + gap * 2,
+    height: height + gap * 2,
+    cornerRadius: gap,
+  });
+}
+function paint(marker: Konva.Shape, rule: Emphasis, cycles: number) {
   const phase = cycles % 1;
   const wave = Math.sin(phase * Math.PI * 2);
   switch (rule.kind) {
@@ -31,7 +77,10 @@ function paint(marker: Marker, rule: Emphasis, cycles: number) {
     }
     case "blink":
       if (rule.mode === "visibility") marker.visible(phase < 0.5);
-      else marker.fill(phase < 0.5 ? rule.color : "#ffffff");
+      else {
+        const contrast = parseInt(rule.color.slice(3, 5), 16) > 128 ? "#101010" : "#ffffff";
+        marker.fill(phase < 0.5 ? rule.color : contrast);
+      }
       break;
     case "glow":
       marker.shadowColor(rule.color);
@@ -40,10 +89,10 @@ function paint(marker: Marker, rule: Emphasis, cycles: number) {
   }
 }
 
-export function createEmphasisPlayback(rate: (id: string) => number) {
+export function createEmphasisPlayback(world: Konva.Group, rate: (id: string) => number) {
   const overlays: Konva.Node[] = [];
   let current:
-    | { marker: Marker; rule: Emphasis; speed: number; cycles: number; id: string }
+    | { marker: Konva.Shape; rule: Emphasis; speed: number; cycles: number; id: string }
     | undefined;
   function clear() {
     for (const overlay of overlays) overlay.destroy();
@@ -66,9 +115,10 @@ export function createEmphasisPlayback(rate: (id: string) => number) {
     for (const node of nodes.values()) {
       if (!single) break;
       if (!node.visual.visible) continue;
-      const { emphasis, transform } = node.motion ?? {};
+      const { emphasis, transform, styles } = node.motion ?? {};
       if (
         (emphasis && seen) ||
+        styles?.some((rule) => rule.enabled && rule.alternateWith) ||
         transformEffects(transform).some(
           (effect) => effect.enabled && (effect.kind === "opacity" || effect.kind === "breathe"),
         )
@@ -79,31 +129,40 @@ export function createEmphasisPlayback(rate: (id: string) => number) {
     for (const [id, node] of nodes) {
       const render = renders.get(id);
       if (!render || !node.visual.visible) continue;
-      const alarm = alarms && Object.hasOwn(alarms, id) ? alarms[id] : undefined;
-      if (alarm?.active) {
-        const text = badge(
-          render.group,
+      const alarm =
+        alarms && Object.prototype.hasOwnProperty.call(alarms, id) ? alarms[id] : undefined;
+      const rule = node.motion?.emphasis;
+      if (!alarm?.active && !rule) continue;
+      const group = new Konva.Group({ ...anchor(render, node), listening: false });
+      world.add(group);
+      overlays.push(group);
+      if (alarm?.active)
+        badge(
+          group,
           { x: 0, y: -56 },
           alarm.acknowledged ? labels.alarmActive : labels.alarmNew,
           "host-alarm",
         );
-        overlays.push(text.getParent()!);
-      }
-      const rule = node.motion?.emphasis;
       if (!rule) continue;
-      const marker = new Marker({
-        name: "emphasis",
-        listening: false,
-        text: "◆",
-        x: 0,
-        y: -24,
-        fontSize: 18,
-        fill: rule.color,
-        stroke: "#172033",
-        strokeWidth: 1,
-      });
-      render.group.add(marker);
-      overlays.push(marker);
+      let marker: Konva.Shape;
+      if (rule.kind === "glow" && rule.target && rule.target !== "marker") {
+        marker = glowFrame(node, render, rule.target === "outline", rule.color);
+        world.add(marker);
+        overlays.push(marker);
+      } else {
+        marker = new Konva.Text({
+          name: "emphasis",
+          listening: false,
+          text: "◆",
+          x: 0,
+          y: -24,
+          fontSize: 18,
+          fill: rule.color,
+          stroke: "#172033",
+          strokeWidth: 1,
+        });
+        group.add(marker);
+      }
       if (!single) continue;
       const cycles =
         previous?.id === id && JSON.stringify(previous.rule) === JSON.stringify(rule)

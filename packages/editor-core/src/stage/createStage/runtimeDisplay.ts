@@ -104,6 +104,7 @@ export function createRuntimeDisplay(params: {
   onRotationEnd?: CreateStageOptions["onRotationEnd"];
   nodeIdToRender: Map<string, NodeRenderRef>;
   nodeIdToNode: Map<string, NodeInstance>;
+  worldGroup: Konva.Group;
   worldLayer: Konva.Layer;
   uiLayer: Konva.Layer;
   getCanvas: () => CanvasConfig;
@@ -161,7 +162,7 @@ export function createRuntimeDisplay(params: {
     { binding: PipeDataFieldBinding; direction: number }
   >();
   const movingFlowOverlays = new Map<Konva.Line, number>();
-  const emphasis = createEmphasisPlayback(rate);
+  const emphasis = createEmphasisPlayback(params.worldGroup, rate);
   const styles = createStylePlayback(rate, params);
   const configureFlow = createFlowPainter();
   const rolls = createTransitions();

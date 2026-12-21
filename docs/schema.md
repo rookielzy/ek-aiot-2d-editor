@@ -639,8 +639,8 @@ Schema v6 的可选字段 `node.motion.rangeFill` 跟随当前节点绑定的设
 }
 ```
 
-三种效果都使用六位十六进制颜色、0.25–2 Hz 频率和 1–10 个完整周期。发光 `glow` 设置半径 `radius`（1–20）和强度 `intensity`（0–1）。闪烁 `blink` 的 `mode` 可选显隐 `visibility` 或变色 `color`。抖动 `shake` 设置振幅 `amplitude`（1–6）和方向 `direction`（`horizontal`、`vertical`、`random`）。
+三种效果都使用六位十六进制颜色、0.25–2 Hz 频率和 1–10 个完整周期。发光 `glow` 设置半径 `radius`（1–20）和强度 `intensity`（0–1），可选 `target` 为标记 `marker`（默认）、主体外框 `body` 或描边 `outline`。闪烁 `blink` 的 `mode` 可选显隐 `visibility` 或变色 `color`。抖动 `shake` 设置振幅 `amplitude`（1–6）和方向 `direction`（`horizontal`、`vertical`、`random`）。
 
-工艺演示中预览或展示时，节点上方的菱形播放指定次数后消失，主体和测点保持原位。观看倍率只能减慢强调。监控、暂停、减少运动、静态观看、多处可见强调或同时启用透明度及呼吸类变换时显示固定菱形。该策略只约束本组效果，无法评估外部内容的闪烁风险。
+工艺演示中预览或展示时，节点旁的菱形或发光边框播放指定次数后消失，主体和测点保持原位。观看倍率只能减慢强调。监控、暂停、减少运动、静态观看、多处可见强调或同时启用透明度、呼吸或交替变色时显示固定标记或边框。该策略只约束本组效果，无法评估外部内容的闪烁风险。
 
 宿主通过两端的 `hostAlarms` 属性或 Stage 的 `setMotionViewer(preferences, hostAlarms)` 传入按节点 ID 索引的告警快照。展示模式和只读实时预览中，`{ pump: { active: true, acknowledged: true } }` 显示「告警 · 已确认仍激活」。Stage 在当前模式中省略第二个参数会保留上次快照，传入空对象可清空。只有宿主更新状态才能确认或解除告警。该数据不进入文档或撤销历史。
