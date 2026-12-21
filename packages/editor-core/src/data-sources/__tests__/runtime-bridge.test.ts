@@ -4,6 +4,7 @@ import {
   projectEditBindingOverlays,
   collectBoundDataConnectionIds,
   discoverDeviceRealtimeProperties,
+  createRuntimeProjector,
   projectDataSourceRuntimeValues,
   type DataConnection,
   type DataDeviceRealtimeItem,
@@ -170,6 +171,128 @@ function twoStations() {
 }
 
 describe("runtime-bridge multi-connection isolation & property discovery", () => {
+  it("rejects comparable late packets per source without ordering different origins", () => {
+    const project = createRuntimeProjector();
+    const push = (sequence: number, value: number, sourceId = "primary") =>
+      project({
+        snapshot: twoStations(),
+        hostScopedBindingValues: [{ ...stationA, sourceId, sequence, value }],
+      });
+    expect(push(9, 35).nodeBindingValues.north).toEqual({ temp: 35 });
+    const late = push(8, 20);
+    expect(late.pipeBindingValues.pipe).toEqual({ flow: 35 });
+    expect(late.readingDiagnostics).toContainEqual(
+      expect.objectContaining({ ...stationA, rejected: "late" }),
+    );
+    expect(push(1, 42, "backup").nodeBindingValues.north).toEqual({ temp: 42 });
+  });
+  it("blocks fallback for failed authorities and distinguishes missing, null and unknown freshness", () => {
+    const snapshot = twoStations();
+    const realtimeByConnectionId = {
+      a: createReadyState("a", [
+        {
+          deviceId: "P-01",
+          runningStatus: 1,
+          runningStatusEnum: [],
+          data: [{ key: "temp", desc: "Temp", valueType: "number", value: 99 }],
+        },
+      ]),
+      b: { ...createReadyState("b", []), status: "paused" as const },
+    };
+    const result = projectDataSourceRuntimeValues({
+      snapshot,
+      realtimeByConnectionId,
+      hostBindingValues: { "P-01:temp": 55 },
+      hostScopedBindingValues: [
+        { ...stationA, value: 35, authority: "host", quality: "bad" },
+        { ...stationB, value: 85, authority: "realtime" },
+      ],
+    });
+    expect(result.nodeBindingValues.north?.temp).toBeUndefined();
+    expect(result.pipeBindingValues.pipe).toEqual({});
+    expect(result.readingDiagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ...stationA, status: "bad" }),
+        expect.objectContaining({ ...stationB, status: "authPaused" }),
+      ]),
+    );
+    const empty = projectDataSourceRuntimeValues({
+      snapshot,
+      hostScopedBindingValues: [{ ...stationA, value: null }],
+    });
+    expect(empty.readingDiagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ...stationA, status: "empty" }),
+        expect.objectContaining({ ...stationB, status: "missingField" }),
+      ]),
+    );
+  });
+  it("expires periodic samples and change heartbeats only with sufficient time evidence", () => {
+    const snapshot = twoStations();
+    const read = (now: number, heartbeatAt?: number) =>
+      projectDataSourceRuntimeValues({
+        snapshot,
+        now,
+        hostScopedBindingValues: [
+          {
+            ...stationA,
+            value: 35,
+            sampledAt: 100,
+            receivedAt: 190,
+            reporting: "periodic",
+            maxAgeMs: 100,
+          },
+          {
+            ...stationB,
+            value: 85,
+            sampledAt: 10,
+            heartbeatAt,
+            reporting: "change",
+            maxAgeMs: 100,
+          },
+        ],
+      });
+    expect(read(199).nextExpiryAt).toBe(200);
+    expect(read(200).pipeBindingValues.pipe).toEqual({ speed: 85 });
+    expect(read(200).readingDiagnostics).toContainEqual(
+      expect.objectContaining({ ...stationB, freshness: "unknown" }),
+    );
+    expect(read(200, 150).nextExpiryAt).toBe(250);
+    expect(read(250, 150).pipeBindingValues.pipe).toEqual({});
+  });
+  it("does not resurrect the former source when its stale sample arrives after a switch", () => {
+    const project = createRuntimeProjector();
+    const send = (sourceId: string, sampledAt: number, value: number) =>
+      project({
+        snapshot: twoStations(),
+        hostScopedBindingValues: [{ ...stationA, sourceId, sampledAt, value }],
+      });
+    send("a", 100, 35);
+    send("b", 10, 7);
+    expect(send("a", 90, 12).nodeBindingValues.north).toEqual({ temp: 7 });
+  });
+  it("keeps authoritative mechanical feedback when the unused realtime endpoint pauses", () => {
+    const snapshot = twoStations();
+    snapshot.nodes[0]!.motion = {
+      mechanical: {
+        kind: "belt",
+        enabled: true,
+        propertyId: "temp",
+        reverse: false,
+        axis: "x",
+        texture: "bars",
+        spacing: 20,
+        speed: 40,
+      },
+    };
+    const result = projectDataSourceRuntimeValues({
+      snapshot,
+      realtimeByConnectionId: { a: { ...createReadyState("a", []), status: "paused" } },
+      hostScopedBindingValues: [{ ...stationA, value: true, authority: "host" }],
+    });
+    expect(result.nodeBindingValues.north).toEqual({ temp: true });
+    expect(result.feedbackIssues.north).toBeUndefined();
+  });
   it("locates a missing numeric parameter even with a separate valid run signal", () => {
     const snapshot = twoStations();
     snapshot.nodes.pop();

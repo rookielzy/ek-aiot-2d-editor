@@ -14,6 +14,7 @@ import type {
   PipeBindingValues,
   PipeRuntimeValues,
   ScopedBindingValue,
+  ReadingDiagnostic,
 } from "../types/runtime";
 import {
   supportsDeviceStates,
@@ -27,6 +28,7 @@ import { DATA_DEVICE_RUNNING_STATUS_KEY, type DataDeviceRealtimeItem } from "./d
 import type { DataParameterType, DataParameterValue, EditorDataSources } from "./types";
 
 export interface ProjectDataSourceRuntimeValuesInput {
+  readonly now?: number;
   readonly snapshot: {
     readonly dataSources: DeepReadonly<EditorDataSources>;
     readonly nodes?: readonly DeepReadonly<NodeInstance>[];
@@ -40,6 +42,8 @@ export interface ProjectDataSourceRuntimeValuesInput {
 }
 
 export interface ProjectedDataSourceRuntimeValues {
+  readonly nextExpiryAt?: number;
+  readonly readingDiagnostics: readonly ReadingDiagnostic[];
   readonly feedbackIssues: FeedbackIssues;
   readonly ambiguousBindingKeys: readonly AmbiguousBindingKey[];
   readonly bindingValues: BindingValues;
@@ -183,10 +187,61 @@ function isScopedReading(reading: ScopedBindingValue): boolean {
   );
 }
 
+function fieldId(field: BindingSource) {
+  return JSON.stringify([field.connectionId, field.deviceId, field.propertyId]);
+}
+
+export function createRuntimeProjector() {
+  const history = new Map<string, ScopedBindingValue>();
+  let previous = new Map<string, ScopedBindingValue>();
+  return (input: ProjectDataSourceRuntimeValuesInput) => {
+    const active = new Map<string, ScopedBindingValue>();
+    const rejected = new Set<string>();
+
+    for (const reading of input.hostScopedBindingValues ?? []) {
+      if (!isScopedReading(reading)) continue;
+      const id = fieldId(reading);
+
+      const key = JSON.stringify([id, reading.sourceId]);
+      const last = history.get(key);
+      const late =
+        last &&
+        (last.sequence !== undefined && reading.sequence !== undefined
+          ? reading.sequence < last.sequence
+          : last.sampledAt !== undefined &&
+            reading.sampledAt !== undefined &&
+            reading.sampledAt < last.sampledAt);
+      if (late) {
+        rejected.add(id);
+        if (!active.has(id)) active.set(id, previous.get(id) ?? last);
+        continue;
+      }
+      const packet = { ...reading };
+      history.set(key, packet);
+      active.set(id, packet);
+    }
+    for (const [key, packet] of history) if (!active.has(fieldId(packet))) history.delete(key);
+
+    previous = active;
+    return projectSnapshot(input, active, rejected);
+  };
+}
+
 /** Resolve a single snapshot for both measurement overlays and pipe inputs. */
 export function projectDataSourceRuntimeValues(
   input: ProjectDataSourceRuntimeValuesInput,
 ): ProjectedDataSourceRuntimeValues {
+  return createRuntimeProjector()(input);
+}
+
+function projectSnapshot(
+  input: ProjectDataSourceRuntimeValuesInput,
+  active: ReadonlyMap<string, ScopedBindingValue>,
+  rejected: ReadonlySet<string>,
+): ProjectedDataSourceRuntimeValues {
+  const now = input.now ?? Date.now();
+  let nextExpiryAt: number | undefined;
+
   const bindingValues = { ...input.hostBindingValues };
   const ambiguousBindingKeys: AmbiguousBindingKey[] = [];
   const sources = new Map<string, Set<string>>();
@@ -212,7 +267,8 @@ export function projectDataSourceRuntimeValues(
   }
 
   const { bindings } = input.snapshot.dataSources;
-  for (const source of collectRequiredBindingSources(input.snapshot)) {
+  const required = collectRequiredBindingSources(input.snapshot);
+  for (const source of required) {
     register(source, source.propertyId);
   }
 
@@ -229,10 +285,6 @@ export function projectDataSourceRuntimeValues(
     if (key) defineSafeProperty(bindingValues, key, value);
   }
 
-  for (const reading of input.hostScopedBindingValues ?? []) {
-    if (!isScopedReading(reading)) continue;
-    setReading(reading, reading.propertyId, reading.value);
-  }
   const states = new Map<string, DataDeviceRealtimeState>();
   for (const connectionId of collectConnectionIds(input)) {
     const state = resolveRealtimeState(input, connectionId);
@@ -255,6 +307,85 @@ export function projectDataSourceRuntimeValues(
     }
   }
 
+  const selected = new Map<string, ReadingDiagnostic>();
+  for (const [id, packet] of active) {
+    const { connectionId, deviceId, propertyId, authority, quality, sourceId, value } = packet;
+    const source = { connectionId, deviceId, propertyId };
+    const key = register(source, propertyId);
+    const { values, labels } = resolveDevice(source);
+    const realtime = Object.prototype.hasOwnProperty.call(values, propertyId);
+    const late = {
+      freshness: "unknown" as const,
+      rejected: rejected.has(id) ? ("late" as const) : undefined,
+    };
+    if (authority !== "host" && realtime) {
+      selected.set(id, {
+        ...source,
+        ...late,
+        origin: "realtime",
+        status: values[propertyId] === null ? "empty" : "ok",
+      });
+      continue;
+    }
+    if (key) delete bindingValues[key];
+    delete labels[propertyId];
+    delete values[propertyId];
+    if (authority === "realtime") {
+      selected.set(id, { ...source, ...late, origin: "realtime", status: missingStatus(source) });
+      continue;
+    }
+    const { reporting, heartbeatAt, sampledAt, receivedAt, maxAgeMs, sequence } = packet;
+    const basis =
+      reporting === "change"
+        ? heartbeatAt
+        : reporting === "periodic"
+          ? (sampledAt ?? receivedAt)
+          : undefined;
+    const deadline =
+      basis !== undefined &&
+      Number.isFinite(basis) &&
+      maxAgeMs !== undefined &&
+      Number.isFinite(maxAgeMs) &&
+      maxAgeMs > 0
+        ? basis + maxAgeMs
+        : undefined;
+    const freshness = deadline === undefined ? "unknown" : deadline <= now ? "expired" : "fresh";
+    if (deadline !== undefined && deadline > now)
+      nextExpiryAt = Math.min(nextExpiryAt ?? Infinity, deadline);
+    const status =
+      quality && quality !== "good"
+        ? quality
+        : value === null
+          ? "empty"
+          : freshness === "expired"
+            ? "expired"
+            : "ok";
+    selected.set(id, {
+      ...source,
+      ...late,
+      sourceId,
+      sequence,
+      receivedAt,
+      sampledAt,
+      heartbeatAt,
+      freshness,
+      origin: "host",
+      status,
+    });
+    if (status === "ok" || status === "empty") setReading(source, propertyId, value);
+  }
+  function missingStatus(source: BindingSource) {
+    const state = states.get(source.connectionId);
+    if (state?.status === "paused") return "authPaused";
+    if (state?.status === "error") return "interrupted";
+    if (
+      state?.status === "ready" &&
+      !Object.prototype.hasOwnProperty.call(state.recordsByDeviceId, source.deviceId)
+    )
+      return "missingDevice";
+    return "missingField";
+  }
+  const legacy = new Set<string>();
   // Older callers may provide device bindings without the nodes or their field lists.
   const boundDevices = new Map<string, Set<string>>();
   for (const { deviceId, connectionId } of Object.values(bindings)) {
@@ -275,8 +406,11 @@ export function projectDataSourceRuntimeValues(
     }
     for (const connectionId of ids) {
       const { values } = resolveDevice({ connectionId, deviceId });
-      if (!Object.prototype.hasOwnProperty.call(values, propertyId))
+      if (active.has(fieldId({ connectionId, deviceId, propertyId }))) continue;
+      if (!Object.prototype.hasOwnProperty.call(values, propertyId)) {
+        legacy.add(key);
         defineSafeProperty(values, propertyId, value);
+      }
     }
   }
   for (const [key, ids] of sources) {
@@ -300,6 +434,27 @@ export function projectDataSourceRuntimeValues(
   }
 
   const ambiguousKeys = new Set(ambiguousBindingKeys.map((item) => item.key));
+  for (const source of required) {
+    const id = fieldId(source);
+    if (selected.has(id)) continue;
+    const { values } = resolveDevice(source);
+    const present = Object.prototype.hasOwnProperty.call(values, source.propertyId);
+    const key = source.deviceId + ":" + source.propertyId;
+    const missing = missingStatus(source);
+    selected.set(id, {
+      ...source,
+      freshness: "unknown",
+      origin: present ? (legacy.has(key) ? "legacy" : "realtime") : "none",
+      status: present
+        ? values[source.propertyId] === null
+          ? "empty"
+          : "ok"
+        : ambiguousKeys.has(key) && missing !== "authPaused" && missing !== "interrupted"
+          ? "ambiguous"
+          : missing,
+    });
+  }
+
   const feedbackIssues: Record<string, FeedbackIssues[string]> = {};
   const pipeBindingValues: Record<string, PipeRuntimeValues> = {};
   if (input.snapshot.nodes) {
@@ -317,13 +472,19 @@ export function projectDataSourceRuntimeValues(
           (supportsDeviceStates(node.type) &&
             node.motion?.styles?.some((rule) => rule.enabled && !rule.device)))
       ) {
-        const status = states.get(binding.connectionId)?.status;
-        if (status === "error" || status === "paused")
-          defineSafeProperty(
-            feedbackIssues,
-            node.id,
-            status === "error" ? "interrupted" : "authPaused",
-          );
+        const mechanical = node.motion?.mechanical;
+        const properties = mechanical?.enabled
+          ? [mechanical.propertyId]
+          : (node.motion?.styles
+              ?.filter((rule) => rule.enabled && !rule.device)
+              .map((rule) => rule.propertyId) ?? []);
+        for (const propertyId of properties) {
+          const status = selected.get(fieldId({ ...binding, propertyId }))?.status;
+          if (status === "authPaused" || status === "interrupted") {
+            defineSafeProperty(feedbackIssues, node.id, status);
+            break;
+          }
+        }
       }
       let fields: BindingValues | undefined;
       for (const input of motionInputs(node.motion)) {
@@ -359,19 +520,22 @@ export function projectDataSourceRuntimeValues(
         )
           continue;
 
-        const state = states.get(source.connectionId);
-        if (state?.status === "error") defineSafeProperty(feedbackIssues, node.id, "interrupted");
-        else if (state?.status === "paused")
-          defineSafeProperty(feedbackIssues, node.id, "authPaused");
-        else if (ambiguousKeys.has(`${source.deviceId}:${property}`))
-          defineSafeProperty(feedbackIssues, node.id, "ambiguous");
-        else if (state?.status === "ready") {
-          const present = Object.prototype.hasOwnProperty.call(
-            state.recordsByDeviceId,
-            source.deviceId,
+        const diagnostic = selected.get(fieldId({ ...source, propertyId: property }));
+        if (!diagnostic) continue;
+        const { status, origin } = diagnostic;
+        // Before the first realtime response an absent field is still waiting.
+        if (
+          status === "missingField" &&
+          origin === "none" &&
+          states.get(source.connectionId)?.status !== "ready"
+        )
+          continue;
+        if (status !== "ok" && status !== "empty")
+          defineSafeProperty(
+            feedbackIssues,
+            node.id,
+            status === "bad" || status === "expired" ? "interrupted" : status,
           );
-          defineSafeProperty(feedbackIssues, node.id, present ? "missingField" : "missingDevice");
-        }
       }
       if (fields) defineSafeProperty(nodeBindingValues, node.id, fields);
       const geometry = node.geometryData;
@@ -392,6 +556,8 @@ export function projectDataSourceRuntimeValues(
   }
 
   return {
+    nextExpiryAt,
+    readingDiagnostics: [...selected.values()],
     bindingValues,
     ambiguousBindingKeys,
     feedbackIssues,

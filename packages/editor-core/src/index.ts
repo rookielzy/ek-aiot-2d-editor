@@ -89,6 +89,7 @@ export type {
 export type {
   AmbiguousBindingKey,
   BindingSource,
+  ReadingDiagnostic,
   ScopedBindingValue,
   BindingRuntimeValue,
   BindingValues,
@@ -315,6 +316,7 @@ export {
   parseDataIsoDateTime,
   parseParameterText,
   projectEditBindingOverlays,
+  createRuntimeProjector,
   projectDataSourceRuntimeValues,
   applyStageBindingValues,
   projectDeviceRealtimeDeviceState,

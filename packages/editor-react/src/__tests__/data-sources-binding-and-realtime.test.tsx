@@ -1335,7 +1335,7 @@ describe("Device binding and realtime data", () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
-    const render = async (readings: typeof stationReadings) => {
+    const render = async (readings: typeof stationReadings, wait = true) => {
       await act(async () =>
         root.render(
           <>
@@ -1354,7 +1354,7 @@ describe("Device binding and realtime data", () => {
           </>,
         ),
       );
-      await flush();
+      if (wait) await flush();
     };
     const latest = (target: StageHandle) => vi.mocked(target.setBindingValues).mock.calls.at(-1)!;
     try {
@@ -1376,6 +1376,31 @@ describe("Device binding and realtime data", () => {
       expect(latest(stage)[3]).toEqual({ pipe: { flow: 85 } });
       expect(latest(peerStage)[1]).toEqual({ "pump-0": { temp: 7 }, "pump-1": {} });
       expect(latest(peerStage)[3]).toEqual({ pipe: { flow: 7 } });
+      vi.useFakeTimers({ now: 100 });
+      try {
+        const periodic = [
+          {
+            ...stationReadings[0]!,
+            sequence: 9,
+            receivedAt: 100,
+            reporting: "periodic" as const,
+            maxAgeMs: 100,
+          },
+        ];
+        await render(periodic, false);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(99);
+        });
+        expect(latest(stage)[3]).toEqual({ pipe: { speed: 35 } });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(latest(stage)[1]?.["pump-1"]).toEqual({});
+        expect(latest(stage)[3]).toEqual({ pipe: {} });
+        expect(latest(peerStage)[3]).toEqual({ pipe: { flow: 7 } });
+      } finally {
+        vi.useRealTimers();
+      }
     } finally {
       await act(async () => root.unmount());
       container.remove();

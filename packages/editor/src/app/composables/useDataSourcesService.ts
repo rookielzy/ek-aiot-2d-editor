@@ -14,7 +14,8 @@ import {
   createCoreDataService,
   findBoundNodeIdsByDevice,
   listNodeDeviceBindings,
-  projectDataSourceRuntimeValues,
+  createRuntimeProjector,
+  type ReadingDiagnostic,
   type AmbiguousBindingKey,
   type BindingValues,
   type ScopedBindingValue,
@@ -50,6 +51,7 @@ export interface UseDataSourcesServiceResult {
   readonly state: Readonly<Ref<DataServiceState>>;
   readonly revision: ComputedRef<string>;
   readonly credentials: ComputedRef<readonly DataCredentialDescriptor[]>;
+  readonly readingDiagnostics: ComputedRef<readonly ReadingDiagnostic[]>;
   readonly ambiguousBindingKeys: ComputedRef<readonly AmbiguousBindingKey[]>;
   readonly feedbackIssues: ComputedRef<FeedbackIssues | undefined>;
   readonly resolvedBindingValues: ComputedRef<BindingValues>;
@@ -166,11 +168,22 @@ export function useDataSourcesService(
 
   const realtime = useDeviceRealtimeSubscriptions(() => service, displayConnectionIds);
 
+  let project = createRuntimeProjector();
+  const tick = shallowRef(0);
+  watch(
+    live,
+    () => {
+      project = createRuntimeProjector();
+    },
+    { flush: "sync" },
+  );
   const projectedRuntime = computed(() => {
     const hostValues = options.hostBindingValues();
     if (!live.value) {
       return {
         bindingValues: hostValues,
+        readingDiagnostics: [],
+        nextExpiryAt: undefined,
         ambiguousBindingKeys: [],
         feedbackIssues: undefined,
         nodeBindingValues: undefined as NodeBindingValues | undefined,
@@ -180,7 +193,8 @@ export function useDataSourcesService(
     }
     void realtime.version.value;
     void store.documentRevision;
-    const projected = projectDataSourceRuntimeValues({
+    void tick.value;
+    const projected = project({
       snapshot: { dataSources: store.dataSources, nodes: store.nodes },
       realtimeByConnectionId: realtime.states,
       hostBindingValues: hostValues,
@@ -190,6 +204,8 @@ export function useDataSourcesService(
     const hasEnumLabels = Object.keys(projected.nodeEnumLabels).length > 0;
     const hasPipeValues = Object.keys(projected.pipeBindingValues).length > 0;
     return {
+      readingDiagnostics: projected.readingDiagnostics,
+      nextExpiryAt: projected.nextExpiryAt,
       bindingValues: projected.bindingValues,
       feedbackIssues: projected.feedbackIssues,
       ambiguousBindingKeys: projected.ambiguousBindingKeys,
@@ -199,6 +215,20 @@ export function useDataSourcesService(
     };
   });
 
+  watch(
+    projectedRuntime,
+    ({ nextExpiryAt }, _, cleanup) => {
+      if (nextExpiryAt === undefined) return;
+      const timer = setTimeout(
+        () => {
+          tick.value++;
+        },
+        Math.min(2147483647, Math.max(0, nextExpiryAt - Date.now())),
+      );
+      cleanup(() => clearTimeout(timer));
+    },
+    { immediate: true },
+  );
   const resolvedBindingValues = computed(() => projectedRuntime.value.bindingValues);
   const resolvedNodeBindingValues = computed(() => projectedRuntime.value.nodeBindingValues);
   const resolvedNodeEnumLabels = computed(() => projectedRuntime.value.nodeEnumLabels);
@@ -227,6 +257,7 @@ export function useDataSourcesService(
     revision,
     credentials,
     feedbackIssues: computed(() => projectedRuntime.value.feedbackIssues),
+    readingDiagnostics: computed(() => projectedRuntime.value.readingDiagnostics),
     ambiguousBindingKeys: computed(() => projectedRuntime.value.ambiguousBindingKeys),
     resolvedBindingValues,
     resolvedNodeBindingValues,

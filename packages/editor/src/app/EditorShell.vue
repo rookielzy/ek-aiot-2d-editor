@@ -54,7 +54,12 @@ import {
   type EditorLayout as EditorLayoutValue,
   type EditorMode as EditorModeValue,
 } from "../types/interaction";
-import type { AmbiguousBindingKey, BindingValues, ScopedBindingValue } from "../types/runtime";
+import type {
+  ReadingDiagnostic,
+  AmbiguousBindingKey,
+  BindingValues,
+  ScopedBindingValue,
+} from "../types/runtime";
 import {
   EditorLocale,
   EditorThemeMode,
@@ -180,6 +185,7 @@ defineSlots<{ propertiesExtension?: (context: EditorShellContext) => unknown }>(
 const agentComposerState = reactive({ draft: "", sending: false });
 
 const emit = defineEmits<{
+  (e: "reading-diagnostics", readings: readonly ReadingDiagnostic[]): void;
   (e: "binding-ambiguities", issues: readonly AmbiguousBindingKey[]): void;
   (e: "agent-diagnostic", diagnostic: AgentDiagnostic): void;
   (e: "update:panels", panels: Required<EditorShellPanels>): void;
@@ -489,6 +495,14 @@ watch(
   (issues, previous) => {
     if (JSON.stringify(issues) !== JSON.stringify(previous ?? []))
       emit("binding-ambiguities", issues);
+  },
+  { immediate: true },
+);
+watch(
+  dataSourcesRuntime.readingDiagnostics,
+  (readings, previous) => {
+    if (JSON.stringify(readings) !== JSON.stringify(previous ?? []))
+      emit("reading-diagnostics", readings);
   },
   { immediate: true },
 );

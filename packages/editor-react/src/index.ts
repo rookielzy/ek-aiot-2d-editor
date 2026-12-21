@@ -304,6 +304,7 @@ export {
   listNodeDeviceBindings,
   normalizeDataConnectionName,
   parseDataIsoDateTime,
+  createRuntimeProjector,
   projectDataSourceRuntimeValues,
   validateDataConnectionDraft,
   validateDataDeviceEndpointRequest,
@@ -315,6 +316,7 @@ export {
 export type {
   AmbiguousBindingKey,
   BindingSource,
+  ReadingDiagnostic,
   ScopedBindingValue,
   BindingRuntimeValue,
   BindingValues,

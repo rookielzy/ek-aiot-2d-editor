@@ -28,7 +28,8 @@ import {
   findBoundNodeIdsByDevice,
   listNodeDeviceBindings,
   projectEditBindingOverlays,
-  projectDataSourceRuntimeValues,
+  createRuntimeProjector,
+  type ReadingDiagnostic,
   resolveConnectionPortCatalog,
   restoreShellFocus,
   type AmbiguousBindingKey,
@@ -162,6 +163,7 @@ export type ReactEditorShellProps = {
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
   scopedBindingValues?: readonly ScopedBindingValue[];
+  onReadingDiagnostics?: (readings: readonly ReadingDiagnostic[]) => void;
   onBindingAmbiguities?: (issues: readonly AmbiguousBindingKey[]) => void;
   materials?: MaterialItem[];
   connectionPortCatalog?: ConnectionPortCatalog;
@@ -206,6 +208,7 @@ type ReactEditorShellContentProps = Pick<
   | "uiTheme"
   | "uiMessages"
   | "scopedBindingValues"
+  | "onReadingDiagnostics"
   | "onBindingAmbiguities"
   | "onStageHandleChange"
   | "toolbarActions"
@@ -263,6 +266,7 @@ function ReactEditorShellContent({
   shellRef,
   baseBindingValues,
   scopedBindingValues,
+  onReadingDiagnostics,
   onBindingAmbiguities,
   dataService,
   agentConfig,
@@ -416,6 +420,9 @@ function ReactEditorShellContent({
     });
   }, [editable, requestPanels]);
 
+  const previousReadings = useRef("[]");
+  const [tick, setTick] = useState(0);
+  const project = useMemo(() => createRuntimeProjector(), [controller, live]);
   const previousAmbiguities = useRef("[]");
   const runtimeProjection = useRef<{
     controller: EditorController;
@@ -793,7 +800,7 @@ function ReactEditorShellContent({
         ? previous.base
         : current);
     const projected = live
-      ? projectDataSourceRuntimeValues({
+      ? project({
           snapshot: snapshot.document,
           realtimeByConnectionId: realtimeStates,
           hostBindingValues: base,
@@ -815,13 +822,29 @@ function ReactEditorShellContent({
           applied: controller.getSnapshot().bindingValues,
         }
       : null;
+    const readings = projected?.readingDiagnostics ?? [];
+    const key = JSON.stringify(readings);
+    if (key !== previousReadings.current) {
+      previousReadings.current = key;
+      onReadingDiagnostics?.(readings);
+    }
     const issues = projected?.ambiguousBindingKeys ?? [];
     const signature = JSON.stringify(issues);
     if (signature !== previousAmbiguities.current) {
       previousAmbiguities.current = signature;
       onBindingAmbiguities?.(issues);
     }
+    const deadline = projected?.nextExpiryAt;
+    if (deadline === undefined) return;
+    const timer = setTimeout(
+      () => setTick((t) => t + 1),
+      Math.min(2147483647, Math.max(0, deadline - Date.now())),
+    );
+    return () => clearTimeout(timer);
   }, [
+    project,
+    tick,
+    onReadingDiagnostics,
     controller,
     baseBindingValues,
     scopedBindingValues,
@@ -1489,6 +1512,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         layout={props.layout}
         baseBindingValues={baseBindingValues}
         scopedBindingValues={props.scopedBindingValues}
+        onReadingDiagnostics={props.onReadingDiagnostics}
         onBindingAmbiguities={props.onBindingAmbiguities}
         dataService={dataService}
         agentConfig={agentConfig}

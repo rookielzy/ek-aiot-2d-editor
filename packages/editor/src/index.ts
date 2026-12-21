@@ -28,6 +28,7 @@ export type {
 export type {
   AmbiguousBindingKey,
   BindingSource,
+  ReadingDiagnostic,
   ScopedBindingValue,
   BindingRuntimeValue,
   BindingValues,
@@ -326,6 +327,7 @@ export {
   normalizeDataConnectionName,
   parseDataIsoDateTime,
   parseParameterText,
+  createRuntimeProjector,
   projectDataSourceRuntimeValues,
   projectDeviceRealtimeDeviceState,
   projectDeviceRealtimeNodeState,

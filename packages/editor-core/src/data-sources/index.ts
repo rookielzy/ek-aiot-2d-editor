@@ -149,6 +149,7 @@ export {
   projectMeasurementPoints,
   type MeasurementField,
   projectEditBindingOverlays,
+  createRuntimeProjector,
   projectDataSourceRuntimeValues,
   applyStageBindingValues,
 } from "./runtime-bridge";

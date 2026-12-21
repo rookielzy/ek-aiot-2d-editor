@@ -1,6 +1,7 @@
 export type {
   AmbiguousBindingKey,
   BindingSource,
+  ReadingDiagnostic,
   ScopedBindingValue,
   BindingRuntimeValue,
   BindingValues,
