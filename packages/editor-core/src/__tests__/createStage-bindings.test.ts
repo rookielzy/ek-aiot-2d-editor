@@ -3346,3 +3346,57 @@ it.each(["continuous", "enter", "delta", "available"] as const)(
     }
   },
 );
+
+it("reverses a mapped rotor from a second connection without resetting its phase", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const node = device();
+  const speed = { connectionId: "a", deviceId: "pump" },
+    direction = { ...speed, connectionId: "b" };
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 15,
+      pivotX: 50,
+      pivotY: 50,
+      directionInput: {
+        device: direction,
+        propertyId: "v",
+        source: "piecewise",
+        points: "0,1,1;1,2,-1",
+      },
+      parameter: {
+        device: speed,
+        source: "curve",
+        target: "rpm",
+        propertyId: "v",
+        followMs: 0,
+        points: "0,0;100,60",
+      },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const angle = () =>
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
+  const send = (value: number) =>
+    applyStageBindingValues(
+      handle,
+      projectDataSourceRuntimeValues({
+        snapshot: { nodes: [node], dataSources: { bindings: {}, connections: {} } },
+        hostScopedBindingValues: [
+          { ...speed, propertyId: "v", value: 50 },
+          { ...direction, propertyId: "v", value },
+        ],
+      }),
+    );
+  send(0);
+  frame(0);
+  frame(1000);
+  expect(angle()).toBe(180);
+  send(1);
+  expect(angle()).toBe(180);
+  frame(1500);
+  expect(angle()).toBeCloseTo(90);
+});

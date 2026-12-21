@@ -1,3 +1,4 @@
+import { parseMappingTable } from "../../runtime/parameterMapping";
 import { createTemporalTrigger } from "../../runtime/temporal";
 import { evaluateCondition } from "../../runtime/conditions";
 import { motionSampleKey, motionUnitKey, motionFieldKey, motionIssueKey } from "../../types/schema";
@@ -6,6 +7,7 @@ import { mountPivot } from "./pivotHandle";
 import { mountImpeller } from "./pumpImpeller";
 import Konva from "konva";
 import {
+  mapDirection,
   evaluateRotation,
   resolveRotationInput,
   valveLimit,
@@ -71,6 +73,7 @@ interface FeedbackTarget {
   marker: Konva.Text;
   part?: ReturnType<typeof mountImpeller>;
   propertyId?: string;
+  directionValue?: BindingRuntimeValue;
   numericId?: string;
   numeric?: BindingRuntimeValue;
   numericReceived: boolean;
@@ -86,6 +89,11 @@ interface LiveInputs {
   issues: FeedbackIssues;
 }
 
+function readDirection(inputs: LiveInputs, id: string, rule?: RotationRule) {
+  const input = rule?.directionInput;
+  if (input && !inputs.issues[motionIssueKey(id, input)])
+    return read({ values: inputs.values, issues: {} }, id, motionFieldKey(input)).value;
+}
 function numericKey(rule?: RotationRule) {
   if (rule?.parameterPending) return undefined;
   return rule?.parameter?.source !== "constant" && rule?.parameter?.device
@@ -286,8 +294,12 @@ export function createRotationPlayback(
     previous?: Body,
     simulated = false,
   ) {
-    const rule = projected.motion?.rotation;
-    if (!rule) return;
+    const original = projected.motion?.rotation;
+    if (!original) return;
+    const direction =
+      original.directionInput &&
+      mapDirection(original.directionInput, targets.get(node)?.directionValue);
+    const rule = direction ? { ...original, direction: direction.direction } : original;
     const target = targets.get(node);
     let feedback = target?.value,
       numericValue = target?.numeric;
@@ -369,19 +381,44 @@ export function createRotationPlayback(
         parts.push(labels[issue ?? (limit === "waiting" && interrupted ? "interrupted" : limit)]);
       } else if (numericId && rule.parameter) {
         const mapped = evaluateRotationParameter(rule.parameter, numeric);
+        const table =
+          rule.parameter.source === "piecewise" || rule.parameter.source === "curve"
+            ? parseMappingTable(rule.parameter)
+            : undefined;
         const reading =
-          numeric === undefined
-            ? labels[target.numericIssue ?? (numericReceived ? "interrupted" : "waiting")]
-            : numeric === null
-              ? labels.empty
-              : !mapped
-                ? labels.wrongType
-                : `${simulated ? "" : labels.measured + " "}${numeric}${rule.target?.kind === "valve" ? "%" : ""} → ${rule.parameter.source === "linear" ? labels.illustrated + " " : ""}${mapped.value}${rule.parameter.target === "angle" ? "°" : " rpm"}${mapped.clamped ? " · " + labels.clamped : ""}`;
+          typeof table === "string"
+            ? labels.repairMapping + " · " + labels[table]
+            : numeric === undefined
+              ? labels[target.numericIssue ?? (numericReceived ? "interrupted" : "waiting")]
+              : numeric === null
+                ? labels.empty
+                : !mapped
+                  ? labels.wrongType
+                  : `${simulated ? "" : labels.measured + " "}${numeric}${rule.target?.kind === "valve" ? "%" : ""} → ${rule.parameter.source !== "direct" ? labels.illustrated + " " : ""}${mapped.value}${rule.parameter.target === "angle" ? "°" : " rpm"}${mapped.clamped ? " · " + labels.clamped : ""}`;
         parts.push(numericId + " · " + reading);
       }
       if (rule.target?.kind === "impeller") {
         if (!target.part) parts.push(labels.missingPart);
         else if (!numericId) parts.push(labels.illustrated + " " + rule.rpm + " rpm");
+      }
+      if (rule.directionInput) {
+        const { source, points } = rule.directionInput;
+        const table = source === "direct" ? undefined : parseMappingTable({ source, points });
+        parts.push(
+          rule.directionInput.propertyId +
+            " · " +
+            (direction
+              ? direction.raw +
+                " → " +
+                direction.value +
+                (direction.direction === "clockwise" ? " ↻" : " ↺") +
+                (direction.clamped ? " · " + labels.clamped : "")
+              : typeof table === "string"
+                ? labels.repairMapping + " · " + labels[table]
+                : target.directionValue === undefined
+                  ? labels.waiting
+                  : labels.wrongType),
+        );
       }
       parts.push(...notes);
       target.marker
@@ -418,7 +455,14 @@ export function createRotationPlayback(
       }
       return;
     }
-    const frame = evaluateRotation(canvas, projected, 0, feedback, numericValue);
+    const frame = evaluateRotation(
+      canvas,
+      projected,
+      0,
+      feedback,
+      numericValue,
+      target?.directionValue,
+    );
     if (rule.target?.kind === "valve") target?.part?.rotor.visible(!!frame);
     if (!frame) {
       if (previous && !previous.ended && previous.rule.timing) onEnd?.(node.id, "interrupted");
@@ -519,6 +563,7 @@ export function createRotationPlayback(
   function updateReadings(inputs: LiveInputs) {
     let changed = false;
     for (const [node, target] of targets) {
+      const directionValue = readDirection(inputs, node.id, node.motion?.rotation);
       const input = readRun(inputs, node.id, node.motion?.rotation, target.gate);
       const { issue, event } = input;
       const value = event ? project(node, target, event) : input.value;
@@ -531,6 +576,7 @@ export function createRotationPlayback(
         (!event || input.value === target.condition) &&
         !event?.fired &&
         value === target.value &&
+        directionValue === target.directionValue &&
         numeric === target.numeric &&
         issue === target.issue &&
         numericIssue === target.numericIssue
@@ -538,6 +584,7 @@ export function createRotationPlayback(
         continue;
       target.condition = input.value;
       target.numericIssue = numericIssue;
+      target.directionValue = directionValue;
       target.numeric = numeric;
       if (numeric !== undefined) target.numericReceived = true;
       target.value = value;
@@ -546,6 +593,7 @@ export function createRotationPlayback(
       const previous = bodies.get(node);
       applyEvent(node, target.render, event);
       if (
+        node.motion?.rotation?.directionInput ||
         target.numericId ||
         node.motion?.rotation?.timing ||
         node.motion?.rotation?.fallback ||
@@ -595,7 +643,7 @@ export function createRotationPlayback(
       const propertyId = rotationFeedbackProperty(rule);
       const numericId = rotationProperty(rule);
       let event: TriggerEvent | undefined;
-      if (rule.conditions || propertyId || numericId) {
+      if (rule.directionInput || rule.conditions || propertyId || numericId) {
         const sample = (key: string | undefined, fallback: BindingRuntimeValue | undefined) => {
           if (!simulated) return undefined;
           if (!("styles" in preview)) return fallback;
@@ -647,6 +695,9 @@ export function createRotationPlayback(
           propertyId,
           numericId,
           numeric,
+          directionValue: live
+            ? readDirection(live, id, rule)
+            : sample(rule.directionInput?.propertyId, preview?.directionSample),
           numericIssue: parameterInput?.issue,
           last: live ? lastReadings.get(node)?.last : undefined,
           numericReceived:

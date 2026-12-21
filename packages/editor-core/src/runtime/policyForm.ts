@@ -28,7 +28,7 @@ export function policyFields(
     policies: PolicyDraft;
     feedback?: Pick<RotationFeedback, "running">;
     condition?: boolean;
-    parameterSource: "constant" | "direct" | "linear";
+    parameterSource: import("../types/schema").RotationParameter["source"];
     target?: RotationRule["target"];
   },
   labels = ROTATION_FEEDBACK_LABELS.zh,

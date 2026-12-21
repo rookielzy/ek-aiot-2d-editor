@@ -1,3 +1,4 @@
+import { parseMappingTable } from "./parameterMapping";
 import type { DeepReadonly } from "../commands/types";
 import { triggerChoices, validTrigger, type TemporalTrigger } from "./temporal";
 import { copyRotation } from "./conditions";
@@ -44,6 +45,14 @@ type MappingValues = Record<
   (typeof rangeKeys)[number] | "angle" | "followMs" | "parameterField",
   string
 > & {
+  directionDevice?: RotationFeedback["device"];
+  directionField: string;
+  directionSource: RotationParameter["source"];
+  directionPoints: string;
+  directionSteps: string;
+  directionLinear: string;
+  curvePoints: string;
+  steps: string;
   parameterDevice?: RotationFeedback["device"];
   closedField: string;
   rotationTarget: RotationParameter["target"];
@@ -72,6 +81,17 @@ function fields(rule: RotationRule): Values {
   const range = parameter?.source === "linear" ? parameter : undefined;
   const duration = parameter && parameter.source !== "constant" ? parameter.followMs : 0;
   return {
+    directionSource: rule.directionInput?.source ?? "constant",
+    directionDevice: rule.directionInput?.device,
+    directionField: rule.directionInput?.propertyId ?? "",
+    directionSteps:
+      rule.directionInput?.source === "piecewise" ? rule.directionInput.points : "0,1,1;1,2,-1",
+    directionPoints:
+      rule.directionInput?.source === "curve" ? rule.directionInput.points : "0,-1;50,0;100,1",
+    directionLinear:
+      rule.directionInput?.source === "linear" ? rule.directionInput.points : "0,-1;100,1",
+    curvePoints: parameter?.source === "curve" ? parameter.points : "0,0;50,30;100,90",
+    steps: parameter?.source === "piecewise" ? parameter.points : "0,50,0;50,100,90",
     trigger: rule.trigger,
     conditions: rule.conditions ? draftCondition(rule.conditions) : undefined,
     policies: policyDraft(rule.fallback),
@@ -162,11 +182,12 @@ export function rotationFeedbackOptions(
   const numericFields = properties
     .filter((field) => rotationInputField("parameter", field))
     .map((field) => ({
+      unit: field.unit?.trim(),
       key: field.key,
       label: field.unit ? field.label + " (" + field.unit + ")" : field.label,
     }));
   if (numericKey && !numericFields.some((field) => field.key === numericKey))
-    numericFields.push({ key: numericKey, label: numericKey });
+    numericFields.push({ unit: undefined, key: numericKey, label: numericKey });
   const fieldOptions = fields.map((field) => ({
     key: field.key,
     label: field.source === "runningStatus" ? statusLabel : field.label,
@@ -202,7 +223,7 @@ export function canPreviewRotation(rule: RotationRule | null, process: boolean) 
   if (rule.target || rule.conditions) return true;
   return rule.feedback
     ? !feedbackPending(rule.feedback, true)
-    : !!rotationProperty(rule) || (process && rule.enabled);
+    : !!rule.directionInput || !!rotationProperty(rule) || (process && rule.enabled);
 }
 
 export function rotationParameterError(values: MappingValues, allowPendingValve = false) {
@@ -233,6 +254,15 @@ function mapping(values: MappingValues): RotationParameter | undefined {
     return target === "angle" ? { source, target, value: Number(values.angle) } : undefined;
   const followMs = values.follow === "smooth" ? Number(values.followMs) : 0;
   const device = values.parameterDevice ? { device: values.parameterDevice } : {};
+  if (source === "curve" || source === "piecewise")
+    return {
+      ...device,
+      source,
+      target,
+      propertyId,
+      followMs,
+      points: source === "curve" ? values.curvePoints : values.steps,
+    };
   if (source === "direct") return { ...device, source, target, propertyId, followMs };
   return {
     ...device,
@@ -287,6 +317,15 @@ function limitSamples(paired: boolean) {
     : (["openLimit", "unconfirmed", "empty"] as const);
 }
 
+function isTableField(key: string) {
+  return (
+    key === "directionPoints" ||
+    key === "directionLinear" ||
+    key === "directionSteps" ||
+    key === "steps" ||
+    key === "curvePoints"
+  );
+}
 export function rotationFormFields(
   values: Values,
   options: ReturnType<typeof rotationFeedbackOptions>,
@@ -315,11 +354,12 @@ export function rotationFormFields(
       fields: [],
       fixed: false,
       curve: null,
+      notes: [] as string[],
       error: policy.invalid ? labels.typeMismatch : null,
       summary: "",
     };
   const controls: RotationControl<
-    Exclude<keyof MappingValues, "parameterDevice"> | keyof TimingValues
+    Exclude<keyof MappingValues, "parameterDevice" | "directionDevice"> | keyof TimingValues
   >[] = [];
   const choices = (...keys: (keyof typeof labels)[]) =>
     keys.map((key) => ({ key, label: labels[key] }));
@@ -335,7 +375,7 @@ export function rotationFormFields(
     controls.push({
       key: "parameterSource",
       label: labels.parameterSource,
-      choices: choices("constant", "direct", "linear"),
+      choices: choices("constant", "direct", "linear", "piecewise", "curve"),
     });
   const unit = values.rotationTarget === "rpm" ? " (rpm)" : " (°)";
   if (values.parameterSource === "constant") {
@@ -364,8 +404,26 @@ export function rotationFormFields(
     else if (values.parameterSource === "linear")
       for (const key of rangeKeys)
         controls.push({ key, label: labels[key] + (key.startsWith("output") ? unit : "") });
+    if (values.parameterSource === "curve")
+      controls.push({ key: "curvePoints", label: labels.pointRows + unit });
+    if (values.parameterSource === "piecewise")
+      controls.push({ key: "steps", label: labels.stepRows + unit });
     controls.push({ key: "follow", label: labels.follow, choices: choices("instant", "smooth") });
     if (values.follow === "smooth") controls.push({ key: "followMs", label: labels.followMs });
+  }
+  if (values.rotationTarget === "rpm" && !valve) {
+    controls.push({
+      key: "directionSource",
+      label: labels.directionSource,
+      choices: choices("constant", "direct", "linear", "piecewise", "curve"),
+    });
+    if (values.directionSource === "piecewise")
+      controls.push({ key: "directionSteps", label: labels.stepRows });
+    if (values.directionSource === "curve" || values.directionSource === "linear")
+      controls.push({
+        key: values.directionSource === "curve" ? "directionPoints" : "directionLinear",
+        label: labels.pointRows,
+      });
   }
   const fixed = values.rotationTarget === "rpm" && values.parameterSource === "constant";
   const timing = fixed ? timingControls(values, labels) : [];
@@ -390,6 +448,30 @@ export function rotationFormFields(
       return label + " · " + (choices?.find((c) => c.key === value)?.label ?? value);
     })
     .join(" / ");
+  const notes: string[] = [];
+  for (const { key, label } of controls) {
+    if (!isTableField(key)) continue;
+    const source =
+      key === "steps" || key === "directionSteps"
+        ? "piecewise"
+        : key === "directionLinear"
+          ? "linear"
+          : "curve";
+    const spans = parseMappingTable({ source, points: values[key] });
+    const prefix = key.startsWith("direction") ? labels.directionSource : label;
+    if (typeof spans === "string")
+      notes.push(prefix + " · " + labels.repairMapping + " · " + labels[spans]);
+    else if (spans.some((s, i) => s.from > s.to || (i > 0 && spans[i - 1]!.to > s.from)))
+      notes.push(prefix + " · " + labels.reversed);
+  }
+  if (values.parameterSource === "linear" && Number(values.outputStart) > Number(values.outputEnd))
+    notes.push(labels.reversed);
+  if (values.parameterSource === "direct") {
+    const field = options.numericFields.find((f) => f.key === values.parameterField);
+    const expected = values.rotationTarget === "angle" ? ["°", "deg"] : ["rpm", "r/min"];
+    if (!field?.unit || values.parameterDevice || !expected.includes(field.unit.toLowerCase()))
+      notes.push(labels.checkUnit + unit);
+  }
   const error = mappingError(values);
   const invalid = fixed && (readTiming(values) === null || readSpeed(values) === null);
   return {
@@ -398,12 +480,13 @@ export function rotationFormFields(
     limitSamples: limits ? choices(...limitSamples(!!values.closedField)) : null,
     title: values.target ? labels[rotorLabels(nodeType, values.target).preset] : labels.rotation,
     externalPivot: hasExternalPivot(values.target),
-    controls,
-    advanced,
+    controls: controls.map((c) => ({ ...c, table: isTableField(c.key) })),
+    advanced: advanced.map((c) => ({ ...c, table: false })),
     summary,
     fields: ["pivotX", "pivotY"] as const,
     fixed,
     curve: fixed && values.timingMode === "custom" ? curvePoints(values.easing) : null,
+    notes,
     error: policy.invalid
       ? labels.typeMismatch
       : invalid
@@ -431,6 +514,25 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
     if (values.closedField) target.closedPropertyId = values.closedField;
     else delete target.closedPropertyId;
   }
+  const { directionSource: source, directionDevice: device, directionField: propertyId } = values;
+  const mapped = values.rotationTarget === "rpm" && source !== "constant";
+  if (mapped && (!device || !propertyId)) return null;
+  const directionInput =
+    mapped && device
+      ? {
+          source,
+          device,
+          propertyId,
+          points:
+            source === "direct"
+              ? ""
+              : source === "linear"
+                ? values.directionLinear
+                : source === "piecewise"
+                  ? values.directionSteps
+                  : values.directionPoints,
+        }
+      : undefined;
   const parameter = mapping(values);
   const rpm = readSpeed(values) ?? (parameter ? DEFAULT_ROTATION.rpm : null);
   const timing = parameter ? undefined : readTiming(values);
@@ -450,6 +552,7 @@ function decode({ values }: Draft, bound = true): RotationRule | null {
     parameter.source !== "constant" &&
     !parameter.device;
   return {
+    ...(directionInput ? { directionInput } : {}),
     ...(fallback ? { fallback } : {}),
     ...(pending ? { parameterPending: true as const } : {}),
     enabled:
@@ -650,7 +753,7 @@ export function createRotationEditor(
     },
     rule: (bound = true) => draft && decode(draft, bound),
     changeSource(
-      slot: "parameter" | "feedback",
+      slot: "parameter" | "feedback" | "direction",
       binding: import("../types/schema").PipeDataFieldBinding | null,
     ) {
       if (!draft) return;
@@ -658,9 +761,11 @@ export function createRotationEditor(
         ? { connectionId: binding.connectionId, deviceId: binding.deviceId }
         : undefined;
       const change =
-        slot === "feedback"
-          ? { feedback: binding ? { device, propertyId: binding.propertyId } : {} }
-          : { parameterDevice: device, parameterField: binding?.propertyId ?? "" };
+        slot === "direction"
+          ? { directionDevice: device, directionField: binding?.propertyId ?? "" }
+          : slot === "feedback"
+            ? { feedback: binding ? { device, propertyId: binding.propertyId } : {} }
+            : { parameterDevice: device, parameterField: binding?.propertyId ?? "" };
       update({ ...draft, values: { ...draft.values, ...change }, preview: null });
     },
     driver(mode: "auto" | "feedback" | "conditions", local?: RotationFeedback["device"] | null) {
@@ -767,6 +872,7 @@ export function createRotationEditor(
             rate: 1,
             sample: usesSampleFeedback(draft.values) ? true : draft.values.feedback?.running,
             limitSample: "openLimit",
+            directionSample: 1,
             numericSample: 0,
             ...draft.preview,
             ...options,
@@ -812,6 +918,7 @@ export function createRotationEditor(
         draft.preview &&
         !draft.values.conditions &&
         !draft.values.feedback &&
+        draft.values.directionSource === "constant" &&
         draft.values.parameterSource === "constant" &&
         event.document.canvas.motion?.purpose !== "process"
       )

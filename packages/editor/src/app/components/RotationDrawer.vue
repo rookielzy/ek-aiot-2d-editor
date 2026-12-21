@@ -227,7 +227,7 @@ function resume() {
           :class="i ? 'ek-motion-advanced' : 'contents'"
         >
           <summary v-if="i">{{ msg.rotationFeedback.advanced }} · {{ fields.summary }}</summary>
-          <label v-for="{ key, label, choices } in items" :key="key" :class="ui.fieldLabel">
+          <label v-for="{ key, label, choices, table } in items" :key="key" :class="ui.fieldLabel">
             {{ label }}
             <select
               v-if="choices"
@@ -243,9 +243,10 @@ function resume() {
             <input
               v-else
               :name="key"
-              type="number"
+              :type="table ? 'text' : 'number'"
+              :maxlength="table ? 2048 : undefined"
               step="any"
-              required
+              :required="!table"
               :class="ui.input"
               :value="draft.values[key]"
               @keydown.enter.prevent
@@ -287,6 +288,21 @@ function resume() {
         <p v-if="pending && draft.values.target?.kind === 'valve'" :class="ui.helperText">
           {{ msg.rotationFeedback.pendingValve }}
         </p>
+        <MotionFieldPicker
+          v-if="
+            draft.values.rotationTarget === 'rpm' && draft.values.directionSource !== 'constant'
+          "
+          :title="msg.rotationDirection"
+          motion-slot="parameter"
+          :editable="editable"
+          :binding="
+            draft.values.directionDevice
+              ? { ...draft.values.directionDevice, propertyId: draft.values.directionField }
+              : undefined
+          "
+          @change="editor.changeSource('direction', $event)"
+        />
+        <p v-for="note in fields.notes" :key="note" class="break-words" role="status">{{ note }}</p>
         <p v-if="fields.error" role="alert">{{ fields.error }}</p>
         <label :class="ui.fieldLabel"
           >{{ msg.rotationDriver }}
@@ -405,7 +421,11 @@ function resume() {
           </p>
         </template>
         <label
-          v-if="draft.values.target?.kind !== 'marker' && draft.values.rotationTarget === 'rpm'"
+          v-if="
+            draft.values.target?.kind !== 'marker' &&
+            draft.values.directionSource === 'constant' &&
+            draft.values.rotationTarget === 'rpm'
+          "
           :class="ui.fieldLabel"
           >{{ msg.rotationDirection }}
           <select
@@ -481,6 +501,7 @@ function resume() {
         <p
           v-if="
             !numeric &&
+            draft.values.directionSource === 'constant' &&
             !feedback &&
             !draft.values.conditions &&
             store.canvas.motion?.purpose !== 'process'
@@ -492,6 +513,27 @@ function resume() {
       </div>
       <div v-if="draft.preview" class="ek-rotation-actions">
         <span :class="ui.helperText">{{ msg.previewSource }}</span>
+        <label
+          v-if="
+            draft.values.directionSource !== 'constant' && draft.values.rotationTarget === 'rpm'
+          "
+          :class="ui.fieldLabel"
+          >{{ msg.rotationFeedback.directionSample
+          }}<input
+            name="directionSample"
+            type="number"
+            step="any"
+            :class="ui.input"
+            :value="draft.preview.directionSample"
+            @input="
+              editor.play({
+                directionSample:
+                  ($event.target as HTMLInputElement).value === ''
+                    ? undefined
+                    : ($event.target as HTMLInputElement).valueAsNumber,
+              })
+            "
+        /></label>
         <label v-if="fields.limitSamples" :class="ui.fieldLabel"
           >{{ msg.feedbackSample }}
           <select

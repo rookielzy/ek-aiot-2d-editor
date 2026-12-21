@@ -413,6 +413,11 @@ export function createPasteNodesCommand(
         for (const input of [...(pastedNode.motion?.styles ?? []), pastedNode.motion?.rangeFill])
           if (input?.device) input.device = remap(input.device);
         if (rule) {
+          if (rule.directionInput)
+            rule.directionInput = {
+              ...rule.directionInput,
+              device: remap(rule.directionInput.device),
+            };
           if (rule.conditions) rule.conditions = copyCondition(rule.conditions, remap);
           if (rule.feedback?.device)
             rule.feedback = { ...rule.feedback, device: remap(rule.feedback.device) };

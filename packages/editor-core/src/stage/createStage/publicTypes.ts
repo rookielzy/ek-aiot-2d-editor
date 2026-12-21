@@ -169,6 +169,7 @@ export type MotionPreview = (
     }
 ) & {
   sample?: BindingRuntimeValue;
+  directionSample?: number;
   numericSample?: number;
   limitSample?: "openLimit" | "closedLimit" | "unconfirmed" | "conflict" | "empty";
   nodeId: string;

@@ -249,6 +249,7 @@ export type RotationParameter =
   | { source: "constant"; target: "angle"; value: number }
   | ({ device?: MotionDevice; target: "angle" | "rpm"; propertyId: string; followMs: number } & (
       | { source: "direct" }
+      | { source: "piecewise" | "curve"; points: string }
       | {
           source: "linear";
           inputStart: number;
@@ -286,7 +287,7 @@ export function motionInputs(motion?: {
 }) {
   const rotation = motion?.rotation;
   const inputs: {
-    slot: "parameter" | "feedback" | "condition" | "style" | "rangeFill";
+    slot: "parameter" | "feedback" | "direction" | "condition" | "style" | "rangeFill";
     device?: MotionDevice;
     propertyId?: string;
     enabled: boolean;
@@ -298,6 +299,10 @@ export function motionInputs(motion?: {
         ...input,
         enabled: rotation.enabled && !(input.slot === "parameter" && rotation.parameterPending),
       });
+  if (rotation?.directionInput) {
+    const { device, propertyId } = rotation.directionInput;
+    inputs.push({ device, propertyId, slot: "direction", enabled: rotation.enabled });
+  }
   if (rotation?.conditions)
     for (const { device, propertyId } of leaves(rotation.conditions))
       inputs.push({ device, propertyId, slot: "condition", enabled: rotation.enabled });
@@ -495,7 +500,14 @@ export type FallbackAction =
   | "alert"
   | { substitute: DataParameterValue };
 export type RotationFallback = Partial<Record<"feedback" | "parameter", InputFallback>>;
+export type DirectionInput = {
+  device: MotionDevice;
+  propertyId: string;
+  source: "direct" | "linear" | "curve" | "piecewise";
+  points: string;
+};
 export type RotationRule = {
+  directionInput?: DirectionInput;
   fallback?: RotationFallback;
   parameterPending?: true;
   target?:

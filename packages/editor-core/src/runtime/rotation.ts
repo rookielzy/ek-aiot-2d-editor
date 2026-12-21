@@ -1,3 +1,4 @@
+import { evaluateTable } from "./parameterMapping";
 import { rotationSample } from "./rotationTiming";
 import { rotationProperty } from "../types/schema";
 import type {
@@ -277,6 +278,19 @@ export const ROTATION_FEEDBACK_LABELS = {
     rotationTarget: "控制参数",
     rpm: "连续转速 (rpm)",
     angle: "绝对角度 (°)",
+    piecewise: "分段",
+    curve: "控制点曲线",
+    directionSource: "方向来源（负值逆时针，其余顺时针）",
+    directionSample: "方向模拟值",
+    stepRows: "起点,终点,输出（左闭右开，末段含终点）",
+    pointRows: "输入,输出（用 ; 分隔，按输入递增）",
+    incomplete: "分支未完成",
+    badBoundary: "边界必须递增",
+    overlap: "区间重叠",
+    gap: "区间遗漏",
+    repairMapping: "待修复",
+    reversed: "反向输出",
+    checkUnit: "请核对输入与输出单位",
     parameterSource: "数值来源",
     constant: "常量",
     direct: "直接绑定",
@@ -606,6 +620,19 @@ export const ROTATION_FEEDBACK_LABELS = {
     rotationTarget: "Parameter",
     rpm: "Speed (rpm)",
     angle: "Absolute angle (°)",
+    piecewise: "Steps",
+    curve: "Control points",
+    directionSource: "Direction source (negative ↺, otherwise ↻)",
+    directionSample: "Direction sample",
+    stepRows: "Start,end,output (end excluded except last)",
+    pointRows: "Input,output (separate with ; in ascending input order)",
+    incomplete: "Incomplete branch",
+    badBoundary: "Boundaries must increase",
+    overlap: "Overlapping ranges",
+    gap: "Gap between ranges",
+    repairMapping: "Needs repair",
+    reversed: "Reversed output",
+    checkUnit: "Check input and output units",
     parameterSource: "Value source",
     constant: "Constant",
     direct: "Direct binding",
@@ -720,10 +747,12 @@ export function resolveRotationInput(
     typeof action === "object" ? action.substitute : reason || issue ? undefined : raw;
   return { reason, action, effective };
 }
+
 export function evaluateRotationParameter(parameter: RotationParameter, raw?: BindingRuntimeValue) {
   if (parameter.source === "constant") return { value: parameter.value, clamped: false };
   if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
   if (parameter.source === "direct") return { raw, value: raw, clamped: false };
+  if (parameter.source !== "linear") return evaluateTable(parameter, raw);
   const { inputStart, inputEnd, outputStart, outputEnd } = parameter;
   const span = inputEnd - inputStart;
   if (!span || !Number.isFinite(span)) return null;
@@ -764,6 +793,20 @@ export function rotationDegrees(rule: DeepReadonly<RotationRule>, seconds: numbe
   return angle && rule.direction === "counterclockwise" ? -angle : angle;
 }
 
+export function mapDirection(
+  input: import("../types/schema").DirectionInput,
+  raw?: BindingRuntimeValue,
+) {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
+  const result =
+    input.source === "direct"
+      ? { raw, value: raw, clamped: false }
+      : evaluateTable({ source: input.source, points: input.points }, raw);
+  if (!result) return null;
+  const direction: RotationRule["direction"] = result.value < 0 ? "counterclockwise" : "clockwise";
+  return { ...result, direction };
+}
+
 /** Local rotation relative to the design transform, in seconds of active playback. */
 export function evaluateRotation(
   canvas: DeepReadonly<CanvasConfig>,
@@ -771,15 +814,21 @@ export function evaluateRotation(
   seconds: number,
   value?: BindingRuntimeValue,
   numericValue?: BindingRuntimeValue,
+  directionValue?: BindingRuntimeValue,
 ) {
-  const rule = node.motion?.rotation;
+  let rule = node.motion?.rotation;
+  const mappedDirection = rule?.directionInput && mapDirection(rule.directionInput, directionValue);
+  if (mappedDirection === null) return null;
+  if (rule && mappedDirection) rule = { ...rule, direction: mappedDirection.direction };
   if (
     rule?.parameterPending ||
     (rule?.conditions
       ? value !== true
       : rule?.feedback
         ? evaluateRotationFeedback(rule.feedback, value) !== "running"
-        : !rotationProperty(rule) && canvas.motion?.purpose !== "process") ||
+        : !rule?.directionInput &&
+          !rotationProperty(rule) &&
+          canvas.motion?.purpose !== "process") ||
     (rule?.target ? rule.target.kind === "marker" : node.type !== "rect") ||
     !node.visual.visible ||
     !rule?.enabled
@@ -800,6 +849,7 @@ export function evaluateRotation(
       : rotationDegrees(parameter ? { ...rule, rpm: parameter.value } : rule, seconds);
   if (!Number.isFinite(degrees)) return null;
   return {
+    ...(mappedDirection ? { mappedDirection } : {}),
     ...(parameter ? { parameter } : {}),
     degrees,
     pivotX: (node.visual.width * rule.pivotX) / 100,

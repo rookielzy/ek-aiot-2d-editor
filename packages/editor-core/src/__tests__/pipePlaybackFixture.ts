@@ -823,6 +823,21 @@ export async function verifyFeedback(
   await set("parameterSource", "linear");
   expect(control("parameterField").textContent).not.toContain("Active low");
   await set("parameterField", "opening");
+  await set("parameterSource", "piecewise");
+  await set("steps", "0,60,90;50,100,0");
+  expect(container.textContent).toContain(tabName === "动效" ? "区间重叠" : "Overlapping ranges");
+  expect(control("applyRotation").disabled).toBe(false);
+  await set("steps", "0,40,90;50,100,0");
+  expect(container.textContent).toContain(tabName === "动效" ? "区间遗漏" : "Gap between ranges");
+  await set("parameterSource", "curve");
+  await click("previewRotation");
+  await set("numericSample", "125");
+  await set("curvePoints", "0,90;50,30;100,10");
+  await set("curvePoints", "0,90;50,30;100,5");
+  expect(angle()).toBe(5);
+  expect(marker()).toContain("125");
+  await click("exitRotation");
+  await set("parameterSource", "linear");
   await set("inputEnd", "0");
   expect(control("applyRotation").disabled).toBe(true);
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(

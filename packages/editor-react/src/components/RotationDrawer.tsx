@@ -121,21 +121,33 @@ export function RotationDrawer({
       }
     : local;
   const { values, preview, nodeId } = draft;
-  function source(slot: "feedback" | "parameter") {
-    const device = slot === "feedback" ? feedback?.device : values.parameterDevice;
-    const propertyId = slot === "feedback" ? feedback?.propertyId : values.parameterField;
+  function source(slot: "feedback" | "parameter" | "direction") {
+    const device =
+      slot === "direction"
+        ? values.directionDevice
+        : slot === "feedback"
+          ? feedback?.device
+          : values.parameterDevice;
+    const propertyId =
+      slot === "direction"
+        ? values.directionField
+        : slot === "feedback"
+          ? feedback?.propertyId
+          : values.parameterField;
     return (
       <SourcePicker
         key={slot + nodeId}
         title={
-          slot === "feedback"
-            ? msg.rotationFeedback.independentFeedback
-            : msg.rotationFeedback.independentParameter
+          slot === "direction"
+            ? msg.rotationDirection
+            : slot === "feedback"
+              ? msg.rotationFeedback.independentFeedback
+              : msg.rotationFeedback.independentParameter
         }
         selected={!!device}
       >
         <DataFieldPicker
-          motionSlot={slot}
+          motionSlot={slot === "direction" ? "parameter" : slot}
           editable={editable}
           messages={messages}
           binding={device && propertyId ? { ...device, propertyId } : undefined}
@@ -156,7 +168,7 @@ export function RotationDrawer({
   const fields = rotationFormFields(values, options, msg.rotationFeedback, target?.type);
   const rule = editor.rule(!!binding);
   const renderFields = (items: typeof fields.controls) =>
-    items.map(({ key, label, choices }) => (
+    items.map(({ key, label, choices, table }) => (
       <label key={key} className="ek-editor-react__field">
         <FieldLabel>{label}</FieldLabel>
         {choices ? (
@@ -175,9 +187,10 @@ export function RotationDrawer({
         ) : (
           <input
             name={key}
-            type="number"
+            type={table ? "text" : "number"}
+            maxLength={table ? 2048 : undefined}
             step="any"
-            required
+            required={!table}
             className="ek-editor-react__input"
             value={values[key]}
             onChange={(e) => editor.change({ [key]: e.currentTarget.value })}
@@ -291,6 +304,14 @@ export function RotationDrawer({
             {pending && values.target?.kind === "valve" && (
               <HelperText>{msg.rotationFeedback.pendingValve}</HelperText>
             )}
+            {values.rotationTarget === "rpm" &&
+              values.directionSource !== "constant" &&
+              source("direction")}
+            {fields.notes.map((note) => (
+              <p key={note} className="break-words" role="status">
+                {note}
+              </p>
+            ))}
             {fields.error && <p role="alert">{fields.error}</p>}
             <label className="ek-editor-react__field">
               <FieldLabel>{msg.rotationDriver}</FieldLabel>
@@ -417,25 +438,27 @@ export function RotationDrawer({
                 )}
               </>
             )}
-            {values.target?.kind !== "marker" && values.rotationTarget === "rpm" && (
-              <label className="ek-editor-react__field">
-                <FieldLabel>{msg.rotationDirection}</FieldLabel>
-                <select
-                  className="ek-editor-react__input"
-                  name="direction"
-                  value={values.direction}
-                  onChange={(e) =>
-                    editor.change({
-                      direction:
-                        e.currentTarget.value === "clockwise" ? "clockwise" : "counterclockwise",
-                    })
-                  }
-                >
-                  <option value="clockwise">{msg.clockwise}</option>
-                  <option value="counterclockwise">{msg.counterclockwise}</option>
-                </select>
-              </label>
-            )}
+            {values.target?.kind !== "marker" &&
+              values.directionSource === "constant" &&
+              values.rotationTarget === "rpm" && (
+                <label className="ek-editor-react__field">
+                  <FieldLabel>{msg.rotationDirection}</FieldLabel>
+                  <select
+                    className="ek-editor-react__input"
+                    name="direction"
+                    value={values.direction}
+                    onChange={(e) =>
+                      editor.change({
+                        direction:
+                          e.currentTarget.value === "clockwise" ? "clockwise" : "counterclockwise",
+                      })
+                    }
+                  >
+                    <option value="clockwise">{msg.clockwise}</option>
+                    <option value="counterclockwise">{msg.counterclockwise}</option>
+                  </select>
+                </label>
+              )}
             {pivot && (
               <>
                 <HelperText>{msg.rotationFeedback.dragPivot}</HelperText>
@@ -506,6 +529,7 @@ export function RotationDrawer({
               </label>
             ))}
             {!numeric &&
+              values.directionSource === "constant" &&
               !feedback &&
               !values.conditions &&
               doc.canvas.motion?.purpose !== "process" && (
@@ -515,6 +539,24 @@ export function RotationDrawer({
           {preview && (
             <div className="ek-rotation-actions">
               <HelperText>{msg.previewSource}</HelperText>
+              {rule?.directionInput && (
+                <label className="ek-editor-react__field">
+                  <FieldLabel>{msg.rotationFeedback.directionSample}</FieldLabel>
+                  <input
+                    type="number"
+                    step="any"
+                    name="directionSample"
+                    className="ek-editor-react__input"
+                    value={preview.directionSample ?? ""}
+                    onChange={(e) =>
+                      editor.play({
+                        directionSample:
+                          e.currentTarget.value === "" ? undefined : e.currentTarget.valueAsNumber,
+                      })
+                    }
+                  />
+                </label>
+              )}
               {fields.limitSamples ? (
                 <label className="ek-editor-react__field">
                   <FieldLabel>{msg.feedbackSample}</FieldLabel>

@@ -574,7 +574,10 @@ function projectSnapshot(
           if (presentValue)
             defineSafeProperty(
               fields,
-              input.slot === "condition" || input.slot === "style" || input.slot === "rangeFill"
+              input.slot === "direction" ||
+                input.slot === "condition" ||
+                input.slot === "style" ||
+                input.slot === "rangeFill"
                 ? motionFieldKey({ device: input.device, propertyId: property })
                 : rotationReadingKey(input.slot),
               values[property]!,
@@ -606,7 +609,7 @@ function projectSnapshot(
         if (status !== "ok" && status !== "empty")
           defineSafeProperty(
             feedbackIssues,
-            visual || input.slot === "condition"
+            visual || input.slot === "direction" || input.slot === "condition"
               ? motionIssueKey(node.id, { device: input.device, propertyId: property })
               : input.slot === "parameter" && rotation?.feedback
                 ? rotationParameterIssueKey(node.id)

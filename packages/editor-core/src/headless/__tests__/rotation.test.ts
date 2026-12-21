@@ -452,3 +452,63 @@ it("round-trips both valve limits and requires positive confirmation for either 
   editor.redo();
   expect(angle(true)).toBe(0);
 });
+
+it("maps half-open steps and reversed control points after one undo and redo", () => {
+  const doc = playbackDocument(setup().exportDocument());
+  doc.nodes = [device()];
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  function apply(source: "piecewise" | "curve", points: string) {
+    const parameter = {
+      source,
+      points,
+      propertyId: "opening",
+      target: "angle" as const,
+      followMs: 200,
+    };
+    expect(
+      editor.execute(createSetRotationRuleCommand("device", { ...rotation, parameter })).status,
+    ).toBe("changed");
+    editor.undo();
+    editor.redo();
+    const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+    if (!parsed.ok) throw Error(parsed.error);
+    expect(parsed.value.nodes[0]?.motion?.rotation?.parameter).toEqual(parameter);
+    return (x: number) => evaluateRotation(doc.canvas, parsed.value.nodes[0]!, 1, undefined, x);
+  }
+  const step = apply("piecewise", "0,50,90;50,100,20");
+  expect(step(50)?.degrees).toBe(20);
+  expect(step(100)?.parameter?.clamped).toBe(false);
+  expect(step(-1)?.parameter).toMatchObject({ raw: -1, value: 90, clamped: true });
+  const curve = apply("curve", "0,90;50,30;100,0");
+  expect(curve(75)?.degrees).toBe(15);
+  expect(apply("piecewise", "0,50,90;51,100,20")(30)).toBeNull();
+  expect(apply("curve", "0,90;50,")(30)).toBeNull();
+});
+
+it("keeps separate direction and speed drafts through repair and reopening", () => {
+  const session = createRotationEditor(() => {});
+  session.open("device", rotation);
+  session.change({
+    directionSource: "direct",
+    parameterSource: "curve",
+    parameterField: "speed",
+    curvePoints: "0,0;100,",
+  });
+  session.changeSource("direction", {
+    connectionId: "station",
+    deviceId: "other",
+    propertyId: "direction",
+  });
+  const saved = session.rule(true)!;
+  expect(saved.directionInput?.propertyId).toBe("direction");
+  const doc = playbackDocument(setup().exportDocument());
+  doc.nodes = [device()];
+  doc.nodes[0]!.motion = { rotation: saved };
+  const parsed = parseEditorDocumentJson(JSON.stringify(doc));
+  if (!parsed.ok) throw Error(parsed.error);
+  session.open("device", parsed.value.nodes[0]?.motion?.rotation);
+  expect(session.getSnapshot()?.values.curvePoints).toBe("0,0;100,");
+  session.change({ curvePoints: "0,0;100,60" });
+  doc.nodes[0]!.motion = { rotation: session.rule(true)! };
+  expect(evaluateRotation(doc.canvas, doc.nodes[0]!, 1, undefined, 50, -1)?.degrees).toBe(-180);
+});

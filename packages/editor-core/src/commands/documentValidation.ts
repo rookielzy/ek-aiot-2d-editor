@@ -1466,8 +1466,8 @@ function parseParameter(
     if (target !== "angle") invalidValue(pathKey(path, "target"), "angle");
     return { source, target, value: numeric("value") };
   }
-  if (source !== "direct" && source !== "linear")
-    invalidValue(pathKey(path, "source"), "direct|linear|constant");
+  if (source !== "direct" && source !== "linear" && source !== "piecewise" && source !== "curve")
+    invalidValue(pathKey(path, "source"), "direct|linear|constant|piecewise|curve");
   const keys = ["device", "source", "target", "propertyId", "followMs"];
   const propertyId =
     allowPendingValve && field("propertyId") === ""
@@ -1484,6 +1484,13 @@ function parseParameter(
   if (source === "direct") {
     motionObject(value, path, keys);
     return { ...parseMotionDevice(obj, path), source, target, propertyId, followMs };
+  }
+  if (source === "piecewise" || source === "curve") {
+    motionObject(value, path, [...keys, "points"]);
+    const points = requireString(field("points"), pathKey(path, "points"));
+    if (points.length > 2048 || hasControlChars(points))
+      invalidValue(pathKey(path, "points"), "mapping table up to 2048 characters");
+    return { ...parseMotionDevice(obj, path), source, target, propertyId, followMs, points };
   }
   motionObject(value, path, [...keys, "inputStart", "inputEnd", "outputStart", "outputEnd"]);
   const inputStart = numeric("inputStart"),
@@ -1849,6 +1856,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
     "fallback",
     "conditions",
     "trigger",
+    "directionInput",
     "parameterPending",
     "timing",
     "feedback",
@@ -1898,6 +1906,31 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   const condition =
     feedback === undefined ? undefined : parseFeedback(feedback, pathKey(base, "feedback"));
   const fallback = getField(rule, "fallback");
+  const rawDirection = getField(rule, "directionInput");
+  let directionInput: import("../types/schema").DirectionInput | undefined;
+  if (rawDirection !== undefined) {
+    const path = base + ".directionInput";
+    const fields = motionObject(rawDirection, path, ["source", "points", "propertyId", "device"]);
+    const { device } = parseMotionDevice(fields, path);
+    const source = requireField(fields, "source", path);
+    const points = requireString(requireField(fields, "points", path), path + ".points");
+    const propertyId = requireNonBlankId(
+      requireField(fields, "propertyId", path),
+      path + ".propertyId",
+    );
+    if (
+      !device ||
+      propertyId.trim() !== propertyId ||
+      hasControlChars(propertyId) ||
+      points.length > 2048 ||
+      hasControlChars(points) ||
+      mapping?.target === "angle" ||
+      target?.kind === "marker" ||
+      (source !== "direct" && source !== "piecewise" && source !== "linear" && source !== "curve")
+    )
+      invalidValue(path, "numeric direction input for rpm");
+    directionInput = { device, propertyId, source, points };
+  }
   const pending = getField(rule, "parameterPending");
   if (
     pending !== undefined &&
@@ -1916,6 +1949,7 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
       ...(fallback === undefined
         ? {}
         : { fallback: parseFallback(fallback, pathKey(base, "fallback"), condition) }),
+      ...(directionInput ? { directionInput } : {}),
       ...(pending ? { parameterPending: true as const } : {}),
       ...(target === undefined ? {} : { target }),
       ...(timing === undefined ? {} : { timing: parseTiming(timing, pathKey(base, "timing")) }),

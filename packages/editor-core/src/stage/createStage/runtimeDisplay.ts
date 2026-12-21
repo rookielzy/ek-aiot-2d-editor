@@ -294,6 +294,7 @@ export function createRuntimeDisplay(params: {
           !("rangeFill" in preview) &&
           !("styles" in preview) &&
           !preview.rotation?.feedback &&
+          !preview.rotation?.directionInput &&
           !rotationProperty(preview.rotation) &&
           params.getCanvas().motion?.purpose !== "process"))
     )
