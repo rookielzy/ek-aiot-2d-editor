@@ -15,7 +15,7 @@ if (!root) {
 const app = createRoot(root);
 if (new URLSearchParams(location.search).get("demo") === "station") {
   const initialDocument = createStationDocument();
-  mountStationControls(root, (props) =>
+  mountStationControls(root, initialDocument, (props) =>
     app.render(<ReactEditorShell initialDocument={initialDocument} {...props} />),
   );
 } else app.render(<App />);

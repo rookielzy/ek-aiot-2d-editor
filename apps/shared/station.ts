@@ -9,10 +9,12 @@ import { createDataBinding, createDemoDataConnection, createVisual } from "./sam
 function frame(
   zh: string,
   en: string,
-  run: boolean | null,
-  flow: number | null,
-  opening: number | null,
-  load: number | null,
+  {
+    run,
+    flow,
+    opening,
+    load,
+  }: { run: boolean | null; flow: number | null; opening: number | null; load: number | null },
 ) {
   const values: BindingValues = {
     "pump:run": run,
@@ -25,11 +27,11 @@ function frame(
   return { zh, en, values };
 }
 export const stationFrames = {
-  stopped: frame("停机", "Stopped", false, 0, 0, 0),
-  running: frame("运行", "Running", true, 50, 50, 65),
-  reverse: frame("逆流", "Reverse", true, -25, 50, 65),
-  open: frame("开度 80%", "Opening 80%", true, 50, 80, 65),
-  offline: frame("通信中断", "Disconnected", null, null, null, null),
+  stopped: frame("停机", "Stopped", { run: false, flow: 0, opening: 0, load: 0 }),
+  running: frame("运行", "Running", { run: true, flow: 50, opening: 50, load: 65 }),
+  reverse: frame("逆流", "Reverse", { run: true, flow: -25, opening: 50, load: 65 }),
+  open: frame("开度 80%", "Opening 80%", { run: true, flow: 50, opening: 80, load: 65 }),
+  offline: frame("通信中断", "Disconnected", { run: null, flow: null, opening: null, load: null }),
 };
 
 function rotor(partId: string, pivotX: number, pivotY: number): RotationRule {
@@ -52,20 +54,14 @@ export function createStationDocument(): EditorDocument {
     id: string,
     type: string,
     name: string,
-    x: number,
-    y: number,
-    width: number,
-    height: number,
+    bounds: Pick<NodeInstance["visual"], "x" | "y" | "width" | "height">,
   ): NodeInstance {
     const node: NodeInstance = {
       id,
       type,
       name,
       visual: createVisual({
-        x,
-        y,
-        width,
-        height,
+        ...bounds,
         zIndex: nodes.length,
         fill: "#0e7490",
         stroke: "#0e7490",
@@ -84,7 +80,12 @@ export function createStationDocument(): EditorDocument {
     signedFlow: { fullScale: 100, start: 0, stop: 0 },
     flowStyle: { kind: "arrows", color: "#a5f3fc", width: 5, spacing: 32 },
   } as const;
-  add("route", "connection_route", "主机 → 循环泵", 200, 208, 180, 8).geometryData = {
+  add("route", "connection_route", "主机 → 循环泵", {
+    x: 200,
+    y: 208,
+    width: 180,
+    height: 8,
+  }).geometryData = {
     kind: "connection_route",
     connectionId: "supply",
     mode: "orthogonal",
@@ -94,7 +95,12 @@ export function createStationDocument(): EditorDocument {
     leadLength: 16,
     ...structuredClone(flow),
   };
-  add("pipe", "pipe_path", "循环泵 → 调节阀 → 冷却塔", 421.6, 70, 398.4, 41.2).geometryData = {
+  add("pipe", "pipe_path", "循环泵 → 调节阀 → 冷却塔", {
+    x: 421.6,
+    y: 70,
+    width: 398.4,
+    height: 41.2,
+  }).geometryData = {
     kind: "pipe_path",
     points: [
       { x: 0, y: 41.2 },
@@ -108,7 +114,7 @@ export function createStationDocument(): EditorDocument {
     arrowEnd: false,
     ...flow,
   };
-  const chiller = add("chiller", "chiller", "冷水机组", 40, 140, 160, 160);
+  const chiller = add("chiller", "chiller", "冷水机组", { x: 40, y: 140, width: 160, height: 160 });
   chiller.connectionPorts = [
     {
       id: "chilled-water-outlet",
@@ -143,7 +149,7 @@ export function createStationDocument(): EditorDocument {
     max: 100,
     loadPercent: true,
   });
-  const pump = add("pump", "pump", "循环泵", 380, 111.2, 160, 160);
+  const pump = add("pump", "pump", "循环泵", { x: 380, y: 111.2, width: 160, height: 160 });
   pump.connectionPorts = [
     {
       id: "suction",
@@ -156,9 +162,14 @@ export function createStationDocument(): EditorDocument {
     },
   ];
   pump.motion = { rotation: rotor("impeller", 18.75, 63.75) };
-  const tower = add("tower", "cooling_tower", "冷却塔", 740, 111.2, 160, 160);
+  const tower = add("tower", "cooling_tower", "冷却塔", {
+    x: 740,
+    y: 111.2,
+    width: 160,
+    height: 160,
+  });
   tower.motion = { rotation: rotor("fan", 44.375, 25) };
-  const valve = add("valve", "valve", "调节阀", 654, 30, 80, 80);
+  const valve = add("valve", "valve", "调节阀", { x: 654, y: 30, width: 80, height: 80 });
   valve.motion = {
     rotation: {
       enabled: true,
@@ -179,7 +190,12 @@ export function createStationDocument(): EditorDocument {
       },
     },
   };
-  const meter = add("meter", "text_multi", "流量 / Flow", 225, 255, 140, 48);
+  const meter = add("meter", "text_multi", "流量 / Flow", {
+    x: 225,
+    y: 255,
+    width: 140,
+    height: 48,
+  });
   meter.businessData.dataBindings = [
     createDataBinding({
       id: "flow",

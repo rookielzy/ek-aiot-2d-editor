@@ -1,5 +1,6 @@
 import {
   type EditorModeType,
+  type EditorDocument,
   type DataRequestExecutor,
   type MotionViewer,
   type BindingValues,
@@ -16,7 +17,11 @@ export interface StationProps {
 }
 
 // The controls live outside the editor root so changing telemetry never remounts the document.
-export function mountStationControls(root: HTMLElement, render: (props: StationProps) => void) {
+export function mountStationControls(
+  root: HTMLElement,
+  initialDocument: EditorDocument,
+  render: (props: StationProps) => void,
+) {
   const en = new URLSearchParams(location.search).get("lang") === "en";
   const bar = document.createElement("nav");
   bar.className = "station-controls";
@@ -45,9 +50,14 @@ export function mountStationControls(root: HTMLElement, render: (props: StationP
   back.href = "./";
   back.textContent = "Playground";
   bar.append(title, sample, mode, label, output, back);
-  const dataRequestExecutor: DataRequestExecutor = async () => ({
+  const devices = initialDocument.nodes.flatMap(({ id, name }) => {
+    const binding = initialDocument.dataSources.bindings[id];
+    return binding ? [{ deviceId: binding.deviceId, deviceName: name }] : [];
+  });
+  // List the simulated devices in edit mode. Only the selected frame supplies readings.
+  const dataRequestExecutor: DataRequestExecutor = ({ url }) => ({
     status: 200,
-    body: "[]",
+    body: new URL(url).pathname.endsWith("/api/devices") ? JSON.stringify(devices) : "[]",
     contentType: "application/json",
     headers: {},
   });

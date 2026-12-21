@@ -11,13 +11,14 @@ import { createStationDocument } from "../../shared/station";
 import { mountStationControls, type StationProps } from "../../shared/stationControls";
 if (new URLSearchParams(location.search).get("demo") === "station") {
   const props = shallowRef<StationProps>();
-  mountStationControls(document.getElementById("app")!, (value) => {
+  const initialDocument = createStationDocument();
+  mountStationControls(document.getElementById("app")!, initialDocument, (value) => {
     props.value = value;
   });
   createApp({
     setup() {
       const storeId = "station";
-      createEditorStore(storeId)().resetDocument(createStationDocument(), "station", "replace");
+      createEditorStore(storeId)().resetDocument(initialDocument, "station", "replace");
       return () => h(EditorShell, { ...props.value, storeId });
     },
   })

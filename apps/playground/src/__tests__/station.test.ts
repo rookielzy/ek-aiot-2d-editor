@@ -1,4 +1,5 @@
 import {
+  rotationProperty,
   evaluateStyleRules,
   resolvePipeFlowVelocity,
   evaluateRotation,
@@ -9,10 +10,11 @@ import {
 } from "@ek-aiot/2d-editor-core";
 import { expect, it } from "vitest";
 
+import { createSampleDocument } from "../../../shared/sampleDocument";
 import { createStationDocument, stationFrames } from "../../../shared/station";
 
-it("plays the same signed flow on both paths without reversing offline or legacy pipes", () => {
-  const { nodes, canvas } = createStationDocument();
+it("plays the same signed flow on both paths without reversing offline", () => {
+  const { nodes, canvas, dataSources } = createStationDocument();
   const paths = nodes.filter((n) => n.geometryData);
   expect(paths.map((n) => n.type)).toEqual(["connection_route", "pipe_path"]);
   for (const path of paths) {
@@ -27,17 +29,19 @@ it("plays the same signed flow on both paths without reversing offline or legacy
     ] as const) {
       expect(resolvePipeFlowVelocity(geometry, { speed: frame.values[key] })).toBe(expected);
     }
-    expect(resolvePipeFlowVelocity({ ...geometry, flowSpeedMode: "value" }, { speed: -25 })).toBe(
-      0,
-    );
   }
-  for (const node of nodes.filter((n) => n.motion?.rotation)) {
+  const rotating = nodes.filter((n) => n.motion?.rotation);
+  expect(rotating.map((n) => n.id)).toEqual(["pump", "tower", "valve"]);
+  for (const node of rotating) {
     const rule = node.motion!.rotation!;
-    const id = node.id + ":" + (rule.feedback?.propertyId ?? "opening");
+    const device = dataSources.bindings[node.id]!.deviceId;
+    const feedback = device + ":" + rule.feedback?.propertyId;
+    const parameter = device + ":" + rotationProperty(rule);
     const angle = (values: BindingValues) =>
-      evaluateRotation(canvas, node, 0.5, values[id], values[id])?.degrees;
+      evaluateRotation(canvas, node, 0.5, values[feedback], values[parameter])?.degrees;
     expect(angle(stationFrames.running.values)).toBe(node.type === "valve" ? 45 : 90);
     expect(angle(stationFrames.open.values)).toBe(node.type === "valve" ? 72 : 90);
+    expect(angle(stationFrames.stopped.values)).toBe(node.type === "valve" ? 0 : undefined);
     expect(angle(stationFrames.offline.values)).toBeUndefined();
   }
 });
@@ -74,4 +78,16 @@ it("shows a single unambiguous chiller state alongside independent load", () => 
     expect(result.missing).toEqual(label === "OFFLINE" ? ["load"] : []);
     expect(result.signals[0]?.text).toBe(label);
   }
+});
+it("keeps negative speed stationary on a v5 value pipe after migration", () => {
+  const legacy = createSampleDocument("pump");
+  const pipe = legacy.nodes.find((n) => n.type === "pipe_path")!;
+  const geometry = pipe.geometryData!;
+  geometry.flowSpeedBinding!.propertyId = "flow";
+  const parsed = parseEditorDocumentJson(JSON.stringify({ ...legacy, schemaVersion: 5 }));
+  if (!parsed.ok) throw new Error(parsed.error);
+  const migrated = parsed.value.nodes.find((n) => n.id === pipe.id)!.geometryData!;
+  expect(resolvePipeFlowVelocity(migrated, { flow: 42, speed: -25 })).toBe(0);
+  expect(resolvePipeFlowVelocity(migrated, { flow: 42, speed: 25 })).toBe(25);
+  expect(migrated).toEqual(geometry);
 });
