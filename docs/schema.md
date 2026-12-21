@@ -638,7 +638,7 @@ Schema v6 的可选字段 `node.motion.rangeFill` 跟随当前节点绑定的设
 | 空压机 `air_compressor` | `kind` 为 `compressor`。独立显示运行反馈和 `loadPropertyId` 对应的加载或卸载状态。                                                                                                                  |
 | 冷干机 `air_dryer`      | `kind` 为 `dryer`。独立显示运行反馈和 `faultPropertyId` 对应的故障指示。                                                                                                                            |
 
-下例从当前设备读取带符号的带速（−2000 至 2000 px/s），负值连续反向。配置 `speedPropertyId` 后，固定带速只用于试播，实时速度无效时停止平移。静态和减少运动模式保留姿态、方向及反馈。
+下例从当前设备读取带符号的带速（−2000 至 2000 px/s），负值连续反向，速度归零时保留该字段上一次有效的方向。配置 `speedPropertyId` 后，固定带速只用于试播，实时速度无效时停止平移。静态和减少运动模式保留姿态、方向及反馈。
 
 ```json
 {

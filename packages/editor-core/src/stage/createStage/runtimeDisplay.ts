@@ -353,7 +353,9 @@ export function createRuntimeDisplay(params: {
         live() ? nodeBindingValues : undefined,
       );
     else fills.clear();
-    if (mode !== EditorMode.EDIT || preview)
+    if (!refreshIllustrations) {
+      if (live()) mechanical.updateReadings(nodeBindingValues, feedbackIssues);
+    } else if (mode !== EditorMode.EDIT || preview)
       mechanical.sync(
         params.nodeIdToNode,
         params.nodeIdToRender,

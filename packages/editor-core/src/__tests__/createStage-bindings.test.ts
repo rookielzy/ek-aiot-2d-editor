@@ -2846,12 +2846,26 @@ it("reverses belt travel continuously and parks a local arm without feedback", (
   frame(250);
   expect(arm().rotation()).toBeCloseTo(40);
   expect(belt().dashOffset()).toBeCloseTo(-10);
+  const texture = belt();
+  handle.setBindingValues(
+    {},
+    { device: { run: true, v: 40, other: 5 }, arm: { run: true } },
+    undefined,
+    undefined,
+    { device: "missingField" },
+  );
+  expect(belt().dashOffset()).toBeCloseTo(-10);
+  expect(belt() === texture).toBe(true);
   set(true, -40);
   expect(belt().dashOffset()).toBeCloseTo(-10);
   frame(350);
   expect(belt().dashOffset()).toBeCloseTo(-6);
   handle.setMotionViewer({ mode: "static" });
   expect(handle.stage.findOne<Konva.Text>(".mechanical-feedback")!.text()).toContain("←");
+  set(false, 0);
+  expect(handle.stage.findOne<Konva.Text>(".mechanical-feedback")!.text()).toBe("停机 · ←");
+  expect(arm().rotation()).toBe(10);
+  expect(belt().dashOffset()).toBeCloseTo(0);
   expect(pending.size).toBe(0);
   handle.setMotionViewer({});
   set(null, 40);
@@ -2890,6 +2904,14 @@ it("keeps compressor load and dryer faults independent in static mode", () => {
   expect(read()).toEqual(["运行 · 卸载", "停机 · ⚠ 故障"]);
   handle.setBindingValues({}, { device: { run: 1, load: 1 }, dryer: { run: true, fault: null } });
   expect(read()).toEqual(["运行 · 加载", "运行 · 故障未知"]);
+  handle.setBindingValues(
+    {},
+    { device: { run: 1, load: 1 }, dryer: { run: false, fault: true } },
+    undefined,
+    undefined,
+    { device: "interrupted", dryer: "missingField" },
+  );
+  expect(read()).toEqual(["未知 · 通信中断 · 负载未知", "停机 · ⚠ 故障"]);
   handle.setNodes([{ ...device(), type: "air_compressor" }]);
   expect(read()).toEqual([]);
   handle.destroy();

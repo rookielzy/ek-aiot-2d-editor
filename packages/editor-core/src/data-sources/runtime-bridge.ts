@@ -310,7 +310,11 @@ export function projectDataSourceRuntimeValues(
       const binding = Object.prototype.hasOwnProperty.call(bindings, node.id)
         ? bindings[node.id]
         : undefined;
-      if (binding && node.type === "chiller" && node.motion?.styles?.some((rule) => rule.enabled)) {
+      if (
+        binding &&
+        (node.motion?.mechanical?.enabled ||
+          (node.type === "chiller" && node.motion?.styles?.some((rule) => rule.enabled)))
+      ) {
         const status = states.get(binding.connectionId)?.status;
         if (status === "error" || status === "paused")
           defineSafeProperty(
