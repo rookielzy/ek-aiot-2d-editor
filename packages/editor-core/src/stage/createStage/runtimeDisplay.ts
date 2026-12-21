@@ -1,3 +1,5 @@
+import { createTracePlayback } from "./pathTrace";
+import { configureFlow } from "./flowPaint";
 import type { ConnectionRouteCrossingRendererHandle } from "./connectionRouteCrossings";
 import Konva from "konva";
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
@@ -105,7 +107,6 @@ export function createRuntimeDisplay(params: {
   getMode: () => EditorModeValue;
   getEditPreview?: () => EditBindingOverlaysPayload | null;
   routeCuts?: ConnectionRouteCrossingRendererHandle["cuts"];
-  pipeFlowOverlayDash: number[];
 }): RuntimeDisplayHandle {
   let destroyed = false;
   let feedbackIssues: FeedbackIssues = {};
@@ -115,11 +116,6 @@ export function createRuntimeDisplay(params: {
   let nodeBindingValues: NodeBindingValues | undefined;
   let nodeEnumLabels: NodeBindingEnumLabels | undefined;
   let pipeBindingValues: PipeBindingValues | undefined;
-
-  const pipeFlowOverlayDashTotal = params.pipeFlowOverlayDash.reduce(
-    (sum, value) => sum + value,
-    0,
-  );
 
   let viewer: MotionViewer = {};
   let mode = params.getMode();
@@ -157,6 +153,7 @@ export function createRuntimeDisplay(params: {
   >();
   const movingFlowOverlays = new Map<Konva.Line, number>();
   const styles = createStylePlayback(rate, params);
+  const traces = createTracePlayback(rate);
   const transforms = createBodyPlayback(rate);
   const rotation = createRotationPlayback(
     params.uiLayer,
@@ -167,12 +164,14 @@ export function createRuntimeDisplay(params: {
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
     styles.advance(seconds);
+    traces.advance(seconds);
     transforms.advance(seconds);
     if (rotation.advance(seconds)) syncClock();
     if (!seconds) return;
     for (const [overlay, velocity] of movingFlowOverlays) {
       // Konva moves the dash pattern forward for a decreasing offset.
       let offset = overlay.dashOffset() - velocity * seconds;
+      const pipeFlowOverlayDashTotal = overlay.dash().reduce((sum, n) => sum + n, 0);
       if (pipeFlowOverlayDashTotal > 0) {
         offset %= pipeFlowOverlayDashTotal;
         if (offset < 0) offset += pipeFlowOverlayDashTotal;
@@ -205,6 +204,7 @@ export function createRuntimeDisplay(params: {
       !(preview?.paused ?? paused) &&
         (styles.active() ||
           movingFlowOverlays.size > 0 ||
+          traces.active() ||
           transforms.active() ||
           rotation.isMoving()),
     );
@@ -215,6 +215,7 @@ export function createRuntimeDisplay(params: {
     clock.setRunning(false);
     for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
     styles.reset();
+    traces.clear();
     transforms.clear();
     rotation.clear();
     preview = null;
@@ -264,6 +265,12 @@ export function createRuntimeDisplay(params: {
     )
       transforms.sync(params.nodeIdToNode, params.nodeIdToRender, preview);
     else transforms.clear();
+    if (
+      params.getCanvas().motion?.purpose === "process" &&
+      (mode !== EditorMode.EDIT || preview?.scope === "canvas")
+    )
+      traces.sync(params.nodeIdToNode, params.nodeIdToRender);
+    else traces.clear();
     if (params.getMode() === EditorMode.EDIT && !preview) rotation.clear();
     else
       rotation.sync(
@@ -272,7 +279,7 @@ export function createRuntimeDisplay(params: {
         params.nodeIdToRender,
         params.getUiMessages(),
         preview,
-        transforms.hasIllustration(),
+        traces.hasIllustration() || transforms.hasIllustration(),
         transforms.replacesRotation,
         live() ? { values: nodeBindingValues, issues: feedbackIssues } : undefined,
       );
@@ -294,6 +301,7 @@ export function createRuntimeDisplay(params: {
     else styles.reset();
     movingFlowOverlays.clear();
 
+    let budget = 512;
     const showOverlay = live();
     if (refreshIllustrations) {
       for (const marker of illustrations.values()) marker.getParent()?.destroy();
@@ -357,7 +365,12 @@ export function createRuntimeDisplay(params: {
       else previousFlow.delete(overlay);
       const factor = rate(id, measured);
       const labels = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
-      if (refreshIllustrations && (signed || !measured || !factor)) {
+      const reduced =
+        media?.matches ||
+        viewer.mode === "reduced" ||
+        viewerPreference(viewer, id)?.mode === "reduced";
+      const showReading = !factor || reduced || !budget;
+      if (refreshIllustrations && (signed || !measured || showReading || geometry.flowStyle)) {
         const [x = 0, y = 0] = overlay.points();
         illustrations.set(
           id,
@@ -369,24 +382,32 @@ export function createRuntimeDisplay(params: {
           ),
         );
       }
-      if (signed || (measured && !factor)) {
-        if (!factor && velocity && render.flowArrow)
-          staticArrow(render.flowArrow, overlay.points(), velocity, params.routeCuts?.get(id));
+      if (!factor && direction && render.flowArrow)
+        staticArrow(render.flowArrow, overlay.points(), direction, params.routeCuts?.get(id));
+      if (measured) {
         const missingSpeed =
           (signed || geometry.flowSpeedMode === "value") && !Number.isFinite(inputs.speed);
         const status =
           (!signed && inputs.flow == null) || missingSpeed
             ? labels.waiting
-            : velocity > 0
+            : direction > 0
               ? labels.flowForward
-              : velocity < 0
+              : direction < 0
                 ? labels.flowReverse
                 : labels.flowStill;
         const marker = illustrations.get(id);
-        marker?.text(status);
-        marker?.getParent()?.visible(!factor || missingSpeed);
+        marker?.text(
+          showReading && Number.isFinite(inputs.speed) ? status + " · " + inputs.speed : status,
+        );
+        marker?.getParent()?.visible(showReading || missingSpeed);
+      } else if (geometry.flowSpeedMode === "value") {
+        const reading = Number.isFinite(inputs.speed) ? inputs.speed : labels.waiting;
+        illustrations
+          .get(id)
+          ?.text(showReading ? labels.illustrated + " · " + reading : labels.illustrated);
       }
       const speed = velocity * factor;
+      budget -= configureFlow(overlay, geometry.flowStyle, speed, reduced ? 0 : budget);
       if (speed) movingFlowOverlays.set(overlay, speed);
     }
     syncClock();
@@ -450,6 +471,7 @@ export function createRuntimeDisplay(params: {
     illustrations.clear();
     clock.setRunning(false);
     styles.reset();
+    traces.clear();
     transforms.clear();
     rotation.clear();
     movingFlowOverlays.clear();

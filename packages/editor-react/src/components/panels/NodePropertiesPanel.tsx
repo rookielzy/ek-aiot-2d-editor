@@ -1,3 +1,5 @@
+import { supportsTrace } from "@ek-aiot/2d-editor-core";
+import { PathEffectPanel } from "./node/PathEffectPanel";
 import { MotionPicker } from "./MotionPicker";
 import { supportsBodyTransform } from "@ek-aiot/2d-editor-core";
 import {
@@ -133,6 +135,7 @@ function NodeTabs({
           ) : (
             <RotationPanel key={JSON.stringify([editable, node.motion?.rotation])} {...common} />
           )}
+          {supportsTrace(node.type) && <PathEffectPanel {...common} trace />}
         </TabsContent>
       )}
       <TabsContent value="data" className="ek-property-stack">

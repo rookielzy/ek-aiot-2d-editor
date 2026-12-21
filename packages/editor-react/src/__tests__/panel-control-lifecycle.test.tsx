@@ -600,7 +600,7 @@ it.each([true, false])(
     expect(toggle().disabled).toBe(!editable);
     if (editable) {
       await click(container.querySelector<HTMLElement>("[name=addMotion]")!);
-      expect(container.querySelectorAll("[name^=motion-]")).toHaveLength(1);
+      expect(container.querySelector("[name=motion-trace]")).toBeTruthy();
       await click(container.querySelector<HTMLElement>("[name=motion-flow]")!);
       await click(toggle());
       const speed = container.querySelector<HTMLInputElement>(
@@ -615,10 +615,19 @@ it.each([true, false])(
         speed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       });
 
+      const style = container.querySelector<HTMLSelectElement>("[name=flowStyle]")!;
+      await act(async () => {
+        style.value = "glow";
+        style.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await click(container.querySelector<HTMLElement>("[name=pathTrace]")!);
       await click(tab("数据"));
       expect(toggle().checked).toBe(true);
     }
     const saved = controller.exportDocument();
+    const route = saved.nodes.find((n) => n.id === "route");
+    expect(route?.geometryData?.flowStyle?.kind).toBe(editable ? "glow" : undefined);
+    expect(route?.motion?.trace?.progress).toBe(editable ? 100 : undefined);
     if (editable)
       expect(saved.nodes.find((n) => n.id === "route")?.geometryData?.flowSpeed).toBe(65);
     expect(saved.nodes.find((n) => n.id === "route")?.geometryData?.flowEnabled ?? false).toBe(

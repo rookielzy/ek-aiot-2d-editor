@@ -35,6 +35,7 @@ import {
   createSetStyleRulesCommand,
   type StyleRule,
   createSetBodyTransformCommand,
+  createSetTraceCommand,
   type BodyTransform,
   createSetRotationRuleCommand,
   type CanvasPurpose,
@@ -227,6 +228,7 @@ export type EditorControllerActions = {
   setCanvasBackgroundColor: (color: string) => CommandResult;
   setCanvasPurpose: (purpose: CanvasPurpose) => CommandResult;
   setStyleRules: (id: string, rules: StyleRule[]) => CommandResult;
+  setTrace: (id: string, rule: import("@ek-aiot/2d-editor-core").PathTrace | null) => CommandResult;
   setBodyTransform: (id: string, rule: BodyTransform | null) => CommandResult;
   setRotationRule: (id: string, rule: RotationRule | null) => CommandResult;
   setCanvasUnderlay: (
@@ -932,6 +934,7 @@ export function createEditorController(
       executeCreatedCommand(() => createSetCanvasPurposeCommand(purpose)),
     setStyleRules: (id, rules) =>
       executeCreatedCommand(() => createSetStyleRulesCommand(id, rules)),
+    setTrace: (id, rule) => executeCreatedCommand(() => createSetTraceCommand(id, rule)),
     setBodyTransform: (id, rule) =>
       executeCreatedCommand(() => createSetBodyTransformCommand(id, rule)),
     setRotationRule: (id, rule) =>

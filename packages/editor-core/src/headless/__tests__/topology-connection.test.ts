@@ -1254,6 +1254,7 @@ it("keeps one route flow through rerouting, rollback, deletion and reopen", () =
     arrowEnd: true,
     flowSpeedMode: "signed" as const,
     flowSpeedBinding,
+    flowStyle: { kind: "particles" as const, color: "#11bb33", width: 5, spacing: 18 },
     signedFlow: { fullScale: 100, start: 2, stop: 1 },
   };
   expect(editor.execute(createUpdatePipeStyleCommand({ id, patch })).status).toBe("changed");
@@ -1289,6 +1290,8 @@ it("keeps one route flow through rerouting, rollback, deletion and reopen", () =
   expect(geometry).toMatchObject({ ...patch, kind: "connection_route", connectionId });
   expect(collectRequiredBindingSources(reopened.value)).toEqual([flowSpeedBinding]);
   expect(resolvePipeFlowVelocity(geometry, { speed: -25 })).toBe(-30);
+  geometry.flowStyle!.spacing = 0;
+  expect(parseEditorDocumentJson(JSON.stringify(reopened.value)).ok).toBe(false);
   editor.redo();
   expect(editor.exportDocument().topologicalConnections).toEqual([]);
 });

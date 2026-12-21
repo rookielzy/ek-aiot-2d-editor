@@ -78,6 +78,7 @@ export {
   createSetCanvasPurposeCommand,
   createSetStyleRulesCommand,
   createSetBodyTransformCommand,
+  createSetTraceCommand,
   type StyleRule,
   type BodyTransform,
   createSetRotationRuleCommand,

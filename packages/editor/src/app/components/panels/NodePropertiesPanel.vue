@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { supportsBodyTransform } from "@ek-aiot/2d-editor-core";
+import PathEffectPanel from "./node/PathEffectPanel.vue";
+import { supportsBodyTransform, supportsTrace } from "@ek-aiot/2d-editor-core";
 import { motionNavigationKey } from "../../rotationEditor";
 import { nextTick, inject, computed, ref, watch } from "vue";
 
@@ -221,6 +222,13 @@ const selectedMaterialWarning = computed(() => {
             :key="selectedNode.id"
             :node="selectedNode"
             :editable="editable"
+          />
+          <PathEffectPanel
+            v-if="activeTab === 'motion' && supportsTrace(selectedNode.type)"
+            :key="'trace-' + selectedNode.id"
+            :node="selectedNode"
+            :editable="editable"
+            trace
           />
         </TabsContent>
         <TabsContent

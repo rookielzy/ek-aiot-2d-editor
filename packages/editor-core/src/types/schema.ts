@@ -73,7 +73,23 @@ export interface PipeGeometryData extends PathStyle {
   arrowEnd: boolean;
 }
 
+export type PathTrace = {
+  color: string;
+  width: number;
+  start: number;
+  progress: number;
+  length: number;
+  reverse: boolean;
+};
+export type FlowStyle = {
+  reverse?: boolean;
+  kind: "dash" | "arrows" | "particles" | "pulse" | "glow";
+  color: string;
+  width: number;
+  spacing: number;
+};
 export interface PathStyle {
+  flowStyle?: FlowStyle;
   arrowStart?: boolean;
   arrowEnd?: boolean;
   flowEnabled?: boolean;
@@ -413,7 +429,12 @@ export interface DataBindingItem {
 }
 
 export interface NodeInstance {
-  motion?: { styles?: StyleRule[]; rotation?: RotationRule; transform?: BodyTransform };
+  motion?: {
+    trace?: PathTrace;
+    styles?: StyleRule[];
+    rotation?: RotationRule;
+    transform?: BodyTransform;
+  };
   id: string;
   type: string;
   name: string;

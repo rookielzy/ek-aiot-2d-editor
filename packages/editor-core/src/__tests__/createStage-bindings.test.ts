@@ -2144,3 +2144,103 @@ it("keeps both static direction arrows clear of a central crossing after rerouti
   handle.setNodes([horizontal]);
   expect(arrow("horizontal").points()).toEqual([expect.closeTo(110), 100, 90, 100]);
 });
+
+it("switches path styles on one non-listening overlay and restores direction in static mode", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  handle.setMode(EditorMode.DISPLAY);
+  for (const kind of ["particles", "pulse", "glow", "arrows", "dash"] as const) {
+    const node = pipe("p", {
+      flowSpeed: 40,
+      flowStyle: { kind, color: "#ffeedd", width: 5, spacing: 32 },
+    });
+    handle.setNodes([node]);
+    const line = overlay(handle.stage, "p");
+    expect(line.stroke()).toBe("#ffeedd");
+    expect(line.strokeWidth()).toBe(5);
+    expect(line.listening()).toBe(false);
+    expect(line.getParent()!.find("Line")).toHaveLength(1);
+    expect(line.dash()).toEqual([16, 16]);
+    expect(pending.size).toBe(1);
+  }
+  frame(0);
+  frame(100);
+  expect(overlay(handle.stage, "p").dashOffset()).toBeCloseTo(28);
+  handle.setMotionViewer({ mode: "static" });
+  expect(handle.stage.findOne<Konva.Arrow>(".pipe-runtime-arrow")!.points()).toEqual([
+    40, 0, 60, 0,
+  ]);
+  expect(pending.size).toBe(0);
+});
+
+it("traces a rectangle from a quarter turn in reverse and shows the full outline when static", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([
+    {
+      ...device(),
+      motion: {
+        trace: { start: 25, progress: 50, length: 0, reverse: true, width: 4, color: "#00aabb" },
+      },
+    },
+  ]);
+  handle.setMode(EditorMode.PREVIEW);
+  const trace = () => handle.stage.findOne<Konva.Line>(".path-trace")!;
+  frame(0);
+  frame(100);
+  expect(trace().listening()).toBe(false);
+  expect(trace().dash()[0]).toBeCloseTo(8);
+  expect(trace().dashOffset()).toBeCloseTo(-72);
+  handle.setMotionViewer({ mode: "static" });
+  expect(trace().dash()).toEqual([]);
+  expect(pending.size).toBe(0);
+  handle.setMode(EditorMode.EDIT);
+  expect(trace()).toBeUndefined();
+});
+
+it("previews an illustrative reverse flow and caps dense particles without changing the design path", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const node = pipe("dense", {
+    points: [
+      { x: 0, y: 0 },
+      { x: 6400, y: 0 },
+    ],
+    flowSpeed: 40,
+    flowStyle: { kind: "particles", width: 3, color: "#556677", spacing: 4, reverse: true },
+  });
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.PREVIEW);
+  frame(0);
+  frame(100);
+  const line = overlay(handle.stage, "dense");
+  expect(line.dashOffset()).toBeCloseTo(4);
+  expect(line.dash()).toEqual([50, 50]);
+  expect(node.geometryData?.points[1]?.x).toBe(6400);
+});
+
+it("keeps the sign and raw reading visible when particle playback is reduced", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  handle.setNodes([
+    pipe("signed", {
+      flowSpeedMode: "signed",
+      flowSpeedBinding: { connectionId: "a", deviceId: "pump", propertyId: "speed" },
+      flowStyle: { kind: "particles", color: "#38bdf8", width: 4, spacing: 32 },
+    }),
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionViewer({ mode: "reduced" });
+  handle.setBindingValues({ "pump:speed": -25 });
+  frame(0);
+  frame(100);
+  const label = handle.stage.findOne<Konva.Text>(".pipe-state")!;
+  expect(label.isVisible()).toBe(true);
+  expect(label.text()).toContain("反向 · -25");
+  expect(overlay(handle.stage, "signed").dashOffset()).toBeCloseTo(3);
+  handle.setMotionViewer({ mode: "static" });
+  expect(handle.stage.findOne<Konva.Arrow>(".pipe-runtime-arrow")!.points()).toEqual([
+    60, 0, 40, 0,
+  ]);
+});

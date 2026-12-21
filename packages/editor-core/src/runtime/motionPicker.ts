@@ -1,3 +1,4 @@
+import { supportsTrace } from "./pathEffects";
 import { transformFields } from "./bodyTransformForm";
 import type { MaterialItem, RotationRule, RotationFeedback } from "../types/schema";
 import { supportsBodyTransform, supportsStyleRules, type TransformEffect } from "../types/schema";
@@ -29,6 +30,7 @@ export type MotionChoice =
   | "deviceStates"
   | "styles"
   | "blank"
+  | "trace"
   | "flow";
 export type MotionRequest = { nodeId: string; propertyId?: string };
 type MotionStart =
@@ -60,7 +62,8 @@ export function motionChoices(
     );
     if (matches.length) groups.push({ title, items: matches });
   }
-  if (type === "pipe_path" || type === "connection_route") group(labels.individual, "flow");
+  if (type === "pipe_path" || type === "connection_route")
+    group(labels.individual, "flow", "trace");
   else if (supportsBodyTransform(type)) {
     const styles = supportsStyleRules(type);
     if (type === "rect") group(labels.recommended, "indicator", "pulse");
@@ -70,6 +73,7 @@ export function motionChoices(
     else group(labels.recommended, "marker", "pulse");
     const effects: MotionChoice[] = ["breathe", "move", "scale", "opacity", "turn"];
     if (type === "rect") effects.unshift("rotation");
+    if (supportsTrace(type)) effects.push("trace");
     if (styles) effects.push("styles");
     group(labels.individual, ...effects);
     if (styles) group("", "blank");
@@ -164,7 +168,8 @@ export function createMotionPicker(
         for (const listener of listeners) listener({ deviceStates: true });
         return '[name="style-name-0"]';
       }
-      if (choice === "flow") return 'input[type="checkbox"]';
+      if (choice === "trace") return '[name="pathTrace"]';
+      if (choice === "flow") return '[name="flowEnabled"]';
       if (choice === "styles" || choice === "blank") {
         const blank = choice === "blank";
         for (const listener of listeners)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import PathEffectPanel from "./PathEffectPanel.vue";
 import FlowValues from "./FlowValues.vue";
 import {
   signedFlowFields,
@@ -69,6 +70,7 @@ const signedFields = signedFlowFields().map(({ key }, index) => {
       >{{ msg.flowEnabled }}
       <input
         type="checkbox"
+        name="flowEnabled"
         :disabled="!editable"
         :checked="!!geometry.flowEnabled"
         @change="patch({ flowEnabled: ($event.target as HTMLInputElement).checked })"
@@ -167,5 +169,6 @@ const signedFields = signedFlowFields().map(({ key }, index) => {
       </label>
       <p :class="ui.helperText">{{ msg.speedValueHint }}</p>
     </section>
+    <PathEffectPanel v-if="geometry.flowEnabled" :node="node" :editable="editable" />
   </template>
 </template>

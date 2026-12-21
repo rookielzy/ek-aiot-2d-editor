@@ -370,6 +370,7 @@ function clonePathStyle(geometry: DeepReadonly<PathStyle>): PathStyle {
   if (Array.isArray(geometry.flowReverseValues)) {
     next.flowReverseValues = [...geometry.flowReverseValues];
   }
+  if (geometry.flowStyle) next.flowStyle = { ...geometry.flowStyle };
   if (geometry.signedFlow) next.signedFlow = cloneSignedFlow(geometry.signedFlow);
   if (
     geometry.flowSpeedMode === "signed" ||
@@ -528,6 +529,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
 
   if (node.motion)
     next.motion = {
+      ...(node.motion.trace ? { trace: { ...node.motion.trace } } : {}),
       ...(node.motion.styles ? { styles: node.motion.styles.map((rule) => ({ ...rule })) } : {}),
       ...(node.motion.rotation ? { rotation: { ...node.motion.rotation } } : {}),
       ...(node.motion.transform ? { transform: cloneTransform(node.motion.transform) } : {}),

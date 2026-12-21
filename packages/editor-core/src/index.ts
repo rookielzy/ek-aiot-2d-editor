@@ -102,6 +102,8 @@ export type {
   CanvasPurpose,
   StyleRule,
   BodyTransform,
+  FlowStyle,
+  PathTrace,
   RotationRule,
   RotationTiming,
   RotationParameter,
@@ -454,3 +456,5 @@ export {
   viewerPreference,
   changeViewer,
 } from "./runtime/motionViewer";
+
+export * from "./runtime/pathEffects";

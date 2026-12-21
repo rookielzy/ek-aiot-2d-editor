@@ -1,3 +1,4 @@
+import { PathEffectPanel } from "./PathEffectPanel";
 import { useControlDraftSession } from "../../../hooks/useControlDraftSession";
 import { Button } from "../../ui/button";
 import {
@@ -33,6 +34,7 @@ export function PipeDataPanel({ node, editable, messages }: PipeStylePanelProps)
         <FieldLabel>{msg.flowEnabled}</FieldLabel>
         <input
           type="checkbox"
+          name="flowEnabled"
           disabled={!editable}
           checked={!!geometry.flowEnabled}
           onChange={(e) => patch({ flowEnabled: e.target.checked })}
@@ -142,6 +144,9 @@ export function PipeDataPanel({ node, editable, messages }: PipeStylePanelProps)
         </label>
         <HelperText>{msg.speedValueHint}</HelperText>
       </section>
+      {geometry.flowEnabled && (
+        <PathEffectPanel node={node} messages={messages} editable={editable} />
+      )}
     </>
   );
 }

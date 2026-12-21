@@ -414,7 +414,6 @@ export function createStage(
     nodeIdToNode,
     worldLayer,
     getMode: modeTool.getMode,
-    pipeFlowOverlayDash: PIPE_FLOW_OVERLAY_DASH,
   });
 
   const pipeAnchors = createPipeAnchorReference({

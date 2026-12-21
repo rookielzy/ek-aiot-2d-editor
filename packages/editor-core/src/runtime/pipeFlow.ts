@@ -72,7 +72,7 @@ function legacyVelocity(
     velocity = Math.min(velocity, speed);
   }
   if (velocity <= 0) return 0;
-  if (!geometry.flowBinding) return velocity;
+  if (!geometry.flowBinding) return geometry.flowStyle?.reverse ? -velocity : velocity;
   if (flow == null || (typeof flow === "number" && !Number.isFinite(flow))) return 0;
   if (geometry.flowReverseValues?.includes(flow)) return -velocity;
   return geometry.flowActiveValues?.includes(flow) ? velocity : 0;

@@ -59,6 +59,10 @@ v6 的 `motion.rotation.target` 可为 `{ "kind": "impeller", "partId": "impelle
 
 v6 的 `motion.rotation.target` 取 `{ kind: "valve", partId: "handle", version: "1", mode: "percent" }`。开关阀用 `mode: "limits"`，可在目标上增加 `closedPropertyId`。两者使用 `source: "linear"`、`target: "angle"` 的 parameter，输入端点固定为 0 和 100，输出为两个不同角度。`parameter.propertyId` 指向开度或开到位字段，不配置运行条件和循环时序。调用 `evaluateRotation(canvas, node, seconds, value, numericValue)` 时，开关阀依次传关到位和开到位，调节阀依次传 undefined 和开度。
 
+### 轮廓描绘
+
+v6 的矩形、圆、多边形、管道和连接路径可设置 `nodes[].motion.trace`。使用 `createSetTraceCommand(nodeId, trace)`，传入 `null` 删除。必填字段为 `color`（#RRGGBB）、`width`（1–64 px）、`reverse`（布尔值）、`start`、`progress`、`length`（均为 0–100 的路径长度百分比）。工艺展示画布上每轮从起点走过进度指定的距离，长度为零时保留本轮已画出的全部轨迹。
+
 ### 旋转参数
 
 旋转规则包含 `enabled` 布尔开关、`direction`（`clockwise` 或 `counterclockwise`）、非负转速 `rpm`（0 表示静止，上限为 JS 最大安全整数）以及以主体左上角为起点的 `pivotX` 和 `pivotY`（百分数，风机、叶轮和阀柄允许超出 0–100，其余目标限 0–100）。删除最后一条规则后省略该节点的 `motion`。播放时间、暂停状态和当前角度不入文档。使用示例见[矩形示意旋转](./interactions.md#矩形示意旋转)。
@@ -242,6 +246,7 @@ material 定义变化不会修改、补全或重新解释已保存节点的端�
 - `flowBinding?: PipeDataFieldBinding` 控制方向
 - `flowActiveValues?: Array<string | number | boolean>`：命中则 **forward**
 - `flowReverseValues?: Array<string | number | boolean>`：命中则 **reverse**（与 active 重叠时 reverse 优先）
+- `flowStyle?: { kind: "dash" | "arrows" | "particles" | "pulse" | "glow"; color: string; width: number; spacing: number; reverse?: boolean }` 适用于管道和连接路径。颜色为 #RRGGBB，宽度 1–64 px，间距 4–1000 px。reverse 仅在无方向绑定且非 signed 时生效。缺省沿用旧虚线。装饰图案每条路径至多 64 个，每个 Stage 至多 512 个，达到上限后拉大间距或使用虚线。
 - `flowSpeedMode?: "fixed" | "value" | "signed"`：速度映射模式（缺省视为 fixed）
 - `flowSpeed?: number`：速度配置（单位 px/s）
   - fixed：表示固定速度

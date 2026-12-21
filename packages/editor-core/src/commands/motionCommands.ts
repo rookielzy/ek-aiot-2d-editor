@@ -1,5 +1,6 @@
 import type {
   StyleRule,
+  PathTrace,
   CanvasPurpose,
   BodyTransform,
   RotationRule,
@@ -65,6 +66,20 @@ export function createSetBodyTransformCommand(
       if (!node) return {};
       if (intent.transform === null) removeEffect(node, "transform");
       else node.motion = { ...node.motion, transform: cloneTransform(intent.transform) };
+      return {};
+    },
+  );
+}
+
+export function createSetTraceCommand(nodeId: string, trace: PathTrace | null): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.motion.set-trace" },
+    { nodeId, trace },
+    (draft, intent) => {
+      const node = draft.nodes.find((item) => item.id === intent.nodeId);
+      if (!node) return {};
+      if (intent.trace === null) removeEffect(node, "trace");
+      else node.motion = { ...node.motion, trace: { ...intent.trace } };
       return {};
     },
   );

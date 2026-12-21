@@ -1,3 +1,4 @@
+import { isFlowStyle } from "../runtime/pathEffects";
 import { cloneSignedFlow, parseSignedFlow } from "../runtime/signedFlow";
 import { hasStandardDeviceEndpoints } from "../data-sources/device-realtime";
 import { hasControlChars, isPlainRecord, isUnsafeObjectKey } from "../data-sources/json";
@@ -45,6 +46,7 @@ export type PipeStylePatch = Partial<
     | "flowEnabled"
     | "flowActiveValues"
     | "flowReverseValues"
+    | "flowStyle"
     | "signedFlow"
     | "flowSpeedMode"
     | "flowSpeed"
@@ -107,6 +109,12 @@ type PipeStyleOperation =
       readonly kind: "set";
       readonly value: NonNullable<PipeGeometryData["signedFlow"]>;
     }
+  | {
+      readonly field: "flowStyle";
+      readonly kind: "set";
+      readonly value: NonNullable<PipeGeometryData["flowStyle"]>;
+    }
+  | { readonly field: "flowStyle"; readonly kind: "clear" }
   | { readonly field: "signedFlow"; readonly kind: "clear" }
   | { readonly field: "flowSpeedMode"; readonly kind: "clear" }
   | { readonly field: "flowSpeed"; readonly kind: "set"; readonly value: number }
@@ -387,6 +395,12 @@ export function projectPipeStyleOperations(patch: PipeStylePatch): PipeStyleOper
   projectPipeDataBindingOperation(operations, "flowBinding", patch);
   projectFlowValuesOperation(operations, "flowActiveValues", patch.flowActiveValues);
   projectFlowValuesOperation(operations, "flowReverseValues", patch.flowReverseValues);
+  if ("flowStyle" in patch) {
+    if (patch.flowStyle === undefined) operations.push({ field: "flowStyle", kind: "clear" });
+    else if (isFlowStyle(patch.flowStyle))
+      operations.push({ field: "flowStyle", kind: "set", value: { ...patch.flowStyle } });
+    else throw commandInputTypeError("flowStyle", "invalid flow style");
+  }
   if ("signedFlow" in patch) {
     if (patch.signedFlow === undefined) operations.push({ field: "signedFlow", kind: "clear" });
     else {
@@ -476,6 +490,17 @@ export function resolveNodesWithUpdatedPipeStyle(
           }
         } else if (!areFlowValueListsEqual(nextGeometry[operation.field], operation.value)) {
           nextGeometry[operation.field] = [...operation.value];
+          changed = true;
+        }
+        break;
+      case "flowStyle":
+        if (operation.kind === "clear") {
+          if (nextGeometry.flowStyle) {
+            delete nextGeometry.flowStyle;
+            changed = true;
+          }
+        } else if (JSON.stringify(nextGeometry.flowStyle) !== JSON.stringify(operation.value)) {
+          nextGeometry.flowStyle = { ...operation.value };
           changed = true;
         }
         break;

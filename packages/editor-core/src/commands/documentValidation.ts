@@ -1,3 +1,4 @@
+import { isFlowStyle, isPathTrace, supportsTrace } from "../runtime/pathEffects";
 import { parseSignedFlow } from "../runtime/signedFlow";
 import { hasStateOutput, styleProperties } from "../runtime/styleRules";
 import { isBindableDeviceNode } from "../data-sources/bindings";
@@ -855,6 +856,9 @@ function parsePathStyle(geometryObj: JsonObject, geometryDataPath: string): Path
       ? undefined
       : requirePipeFlowSpeedMode(flowSpeedModeValue, flowSpeedModePath);
 
+  const flowStyle = getField(geometryObj, "flowStyle");
+  if (flowStyle !== undefined && !isFlowStyle(flowStyle))
+    invalidValue(pathKey(geometryDataPath, "flowStyle"), "valid flow style");
   const rawSigned = getField(geometryObj, "signedFlow");
   const signedFlow = rawSigned === undefined ? undefined : parseSignedFlow(rawSigned);
   if (signedFlow === null)
@@ -880,6 +884,7 @@ function parsePathStyle(geometryObj: JsonObject, geometryDataPath: string): Path
     flowActiveValues,
     flowReverseValues,
     flowSpeedMode,
+    ...(flowStyle ? { flowStyle: { ...flowStyle } } : {}),
     ...(signedFlow ? { signedFlow } : {}),
     flowSpeed,
     ...(flowSpeedBinding ? { flowSpeedBinding } : {}),
@@ -1622,7 +1627,7 @@ function parseRotationTarget(value: JsonValue, path: string): RotationRule["targ
 }
 
 function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance["motion"]> {
-  const motion = motionObject(value, path, ["rotation", "transform", "styles"]);
+  const motion = motionObject(value, path, ["rotation", "transform", "styles", "trace"]);
   const base = pathKey(path, "rotation");
   const rule = motionObject(requireField(motion, "rotation", path), base, [
     "target",
@@ -1737,13 +1742,21 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const motion = hasMotion && isJsonObject(node) ? getField(node, "motion") : undefined;
       if (motion !== undefined) {
         const field = pathKey(path, "motion");
-        const fields = motionObject(motion, field, ["rotation", "transform", "styles"]);
+        const fields = motionObject(motion, field, ["rotation", "transform", "styles", "trace"]);
         const transform = getField(fields, "transform");
+        const trace = getField(fields, "trace");
         result.motion =
-          (transform === undefined && getField(fields, "styles") === undefined) ||
+          (trace === undefined &&
+            transform === undefined &&
+            getField(fields, "styles") === undefined) ||
           getField(fields, "rotation") !== undefined
             ? parseRotation(motion, field)
             : {};
+        if (trace !== undefined) {
+          if (!supportsTrace(result.type) || !isPathTrace(trace))
+            invalidValue(pathKey(field, "trace"), "valid path trace on a shape or path");
+          result.motion.trace = { ...trace };
+        }
         const styles = getField(fields, "styles");
         if (styles !== undefined) {
           const base = pathKey(field, "styles");

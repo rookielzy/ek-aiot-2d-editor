@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import {
   createHeadlessEditor,
   createSetBodyTransformCommand,
+  createSetTraceCommand,
   createSetRotationRuleCommand,
 } from "../../headless";
 import { device } from "../../__tests__/pipePlaybackFixture";
@@ -166,4 +167,21 @@ it("keeps independent effects finite when a stack of valid scales overflows", ()
   });
   expect(frame.opacity).toBe(0.5);
   expect(Object.values(frame).every(Number.isFinite)).toBe(true);
+});
+
+it("round trips a standalone contour and rejects out-of-range progress", () => {
+  const initialDocument = createHeadlessEditor().exportDocument();
+  initialDocument.nodes = [device()];
+  const editor = createHeadlessEditor({ initialDocument });
+  const trace = { color: "#22aaff", width: 3, start: 25, progress: 70, length: 20, reverse: true };
+  editor.execute(createSetTraceCommand("device", trace));
+  editor.execute(createSetRotationRuleCommand("device", null));
+  editor.undo();
+  editor.redo();
+  const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  if (!parsed.ok) throw Error(parsed.error);
+  expect(parsed.value.nodes[0]?.motion).toEqual({ trace });
+  expect(editor.execute(createSetTraceCommand("device", { ...trace, progress: 101 })).status).toBe(
+    "failed",
+  );
 });
