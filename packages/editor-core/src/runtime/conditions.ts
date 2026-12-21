@@ -39,10 +39,9 @@ export type ConditionLeaf = {
 export type MotionCondition =
   | ConditionLeaf
   | { op: "all" | "any" | "not"; children: MotionCondition[] };
-type Reading = { value?: BindingRuntimeValue; issue?: FeedbackIssues[string] };
+type Reading = { unit?: string; value?: BindingRuntimeValue; issue?: FeedbackIssues[string] };
 export interface ConditionResult extends Reading {
   steps?: string[];
-  unit?: string;
   error?: string;
   result: boolean | null;
   children?: ConditionResult[];
@@ -65,7 +64,7 @@ export function evaluateCondition(
     const inputs = leaves(node);
     const q = calculate(node.calculation, (i) => {
       const r = read(inputs[i]!, i);
-      return !r.issue && typeof r.value === "number" ? r.value : undefined;
+      return { unit: r.unit, value: !r.issue && typeof r.value === "number" ? r.value : undefined };
     });
     return { ...q, result: q.error ? null : compare(node, q) };
   }

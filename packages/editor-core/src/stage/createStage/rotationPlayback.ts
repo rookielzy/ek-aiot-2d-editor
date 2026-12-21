@@ -1,5 +1,5 @@
 import { evaluateCondition } from "../../runtime/conditions";
-import { motionFieldKey, motionIssueKey } from "../../types/schema";
+import { motionUnitKey, motionFieldKey, motionIssueKey } from "../../types/schema";
 import { mountValveHandle } from "./valveHandle";
 import { mountPivot } from "./pivotHandle";
 import { mountImpeller } from "./pumpImpeller";
@@ -113,10 +113,15 @@ function readRun(inputs: LiveInputs, id: string, rule?: RotationRule) {
       id,
       rule?.feedback?.device ? rotationReadingKey("feedback") : rotationFeedbackProperty(rule),
     );
-  const { result } = evaluateCondition(rule.conditions, (leaf) => ({
-    value: read({ values: inputs.values, issues: {} }, id, motionFieldKey(leaf)).value,
-    issue: inputs.issues[motionIssueKey(id, leaf)],
-  }));
+  const { result } = evaluateCondition(rule.conditions, (leaf) => {
+    const scoped = { values: inputs.values, issues: {} };
+    const unit = read(scoped, id, motionUnitKey(leaf)).value;
+    return {
+      value: read(scoped, id, motionFieldKey(leaf)).value,
+      unit: typeof unit === "string" ? unit : undefined,
+      issue: inputs.issues[motionIssueKey(id, leaf)],
+    };
+  });
   return { value: result, issue: undefined };
 }
 function read(inputs: LiveInputs, id: string, key?: string) {

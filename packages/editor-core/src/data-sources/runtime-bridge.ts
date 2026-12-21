@@ -20,6 +20,7 @@ import {
   supportsDeviceStates,
   motionInputs,
   motionFieldKey,
+  motionUnitKey,
   rotationReadingKey,
   motionIssueKey,
   rotationParameterIssueKey,
@@ -541,6 +542,24 @@ function projectSnapshot(
               ? nodeBindingValues[node.id]
               : {}),
           };
+          if (presentValue && input.slot === "condition") {
+            const state = states.get(source.connectionId);
+            if (
+              state?.status === "ready" &&
+              selected.get(fieldId({ ...source, propertyId: property }))?.origin === "realtime" &&
+              Object.prototype.hasOwnProperty.call(state.recordsByDeviceId, source.deviceId)
+            ) {
+              const current = state.recordsByDeviceId[source.deviceId]?.data.find(
+                (x) => x.key === property,
+              );
+              if (current)
+                defineSafeProperty(
+                  fields,
+                  motionUnitKey({ device: input.device, propertyId: property }),
+                  current.unit?.trim() ?? "",
+                );
+            }
+          }
           if (presentValue)
             defineSafeProperty(
               fields,

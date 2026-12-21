@@ -1,4 +1,4 @@
-import { calculate, symbols, type Calculation } from "./calculation";
+import { calculationHint, calculate, symbols, type Calculation } from "./calculation";
 import type { CoreDataService } from "../data-sources/service";
 import { projectPipeFields } from "../data-sources/runtime-bridge";
 import type { BindingSource } from "../types/runtime";
@@ -178,11 +178,12 @@ export function conditionForm(
       if (node && d.binding && node.op !== "expired" && node.op !== "bad") {
         const ready = (id: string) => service?.getEditRealtimeSample(id)?.status === "ready";
         if (node.calculation || ready(node.device.connectionId)) {
-          const live = evaluateCondition(node, (x) => ({
-            value: ready(x.device.connectionId)
-              ? field({ ...x.device, propertyId: x.propertyId })?.value
-              : undefined,
-          }));
+          const live = evaluateCondition(node, (x) => {
+            const current = ready(x.device.connectionId)
+              ? field({ ...x.device, propertyId: x.propertyId })
+              : undefined;
+            return { value: current?.value, ...(node.calculation ? { unit: current?.unit } : {}) };
+          });
           result = live.result;
           if (node.calculation) {
             const trace = (q: typeof live) =>
@@ -332,7 +333,7 @@ export function conditionForm(
         });
       control(
         "expression",
-        t("表达式", "Expression") + " · A/B, + − * / ( ) min max abs round floor ceil clamp ratio",
+        t("表达式", "Expression") + " · " + calculationHint,
         c.expression,
         (expression) => set({ ...d, calculation: { ...c, expression } }),
       );

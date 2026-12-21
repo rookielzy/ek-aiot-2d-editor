@@ -7,7 +7,8 @@ export type Calculation = {
   unit: string;
   inputs: { device: MotionDevice; propertyId: string; unit: string }[];
 };
-type Quantity = { value?: number; unit: string };
+// Only literal constants can adopt a unit. "" is an explicitly dimensionless reading or ratio.
+type Quantity = { value?: number; unit?: string };
 const precedence = new Map([
   ["+", 1],
   ["-", 1],
@@ -25,10 +26,12 @@ const functions = new Map<string, [number, (...args: number[]) => number]>([
   ["ratio", [2, (a, b) => a / b]],
 ]);
 
+export const calculationHint = ["A/B,", ...precedence.keys(), "( )", ...functions.keys()].join(" ");
+
 // Without a reader, check syntax and dimensions while leaving field values symbolic.
 export function calculate(
   c: DeepReadonly<Calculation>,
-  read?: (index: number) => number | undefined,
+  read?: (index: number) => Quantity,
 ): Quantity & { steps: string[]; error?: string } {
   const steps: string[] = [];
   let at = 0;
@@ -54,14 +57,15 @@ export function calculate(
     if (token() !== s) fail("expected " + s);
     at++;
   }
-  function compatible(a: string, b: string, pos: number) {
-    if (a && b && a !== b) fail("incompatible units / 单位不兼容 " + a + " ≠ " + b, pos);
-    return a || b;
+  function compatible(a: string | undefined, b: string | undefined, pos: number) {
+    if (a !== undefined && b !== undefined && a !== b)
+      fail("incompatible units / 单位不兼容 " + a + " ≠ " + b, pos);
+    return a ?? b;
   }
   function divide(a: Quantity, b: Quantity, pos: number) {
     if (b.value === 0) fail("division by zero / 除零", pos);
     if (b.unit && a.unit !== b.unit) fail("incompatible units / 单位不兼容", pos);
-    return b.unit ? "" : a.unit;
+    return b.unit ? "" : (a.unit ?? b.unit);
   }
   let count = 0;
   function parse(min = 0, depth = 0): Quantity {
@@ -86,7 +90,10 @@ export function calculate(
       if (unit === undefined) fail("unknown field / 未知字段");
       used.add(i);
       at++;
-      const value = read?.(i);
+      const reading = read?.(i);
+      const value = reading?.value;
+      if (reading?.unit !== undefined && reading.unit !== unit)
+        fail("unit changed / 单位变化 " + unit + " → " + reading.unit, start);
       if (read && value === undefined) fail("missing or invalid field / 字段缺失或无效", start);
       left = record(start, { value, unit });
     } else if (/[a-z]/.test(ch)) {
@@ -104,12 +111,20 @@ export function calculate(
         args.push(parse(0, depth + 1));
       }
       take(")");
-      const [a, b, h] = args;
+      const [a, lower, upper] = args;
       const unit =
         name === "ratio"
-          ? divide(a!, b!, positions[1]!)
-          : args.reduce((u, q, i) => compatible(u, q.unit, positions[i]!), "");
-      if (b?.value !== undefined && h?.value !== undefined && b.value > h.value)
+          ? divide(a!, lower!, positions[1]!)
+          : args.reduce<string | undefined>(
+              (u, q, i) => compatible(u, q.unit, positions[i]!),
+              undefined,
+            );
+      if (
+        name === "clamp" &&
+        lower?.value !== undefined &&
+        upper?.value !== undefined &&
+        lower.value > upper.value
+      )
         fail("invalid bounds / 限幅范围错误", positions[2]);
       left = record(start, {
         unit,
@@ -121,7 +136,7 @@ export function calculate(
       const n = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(c.expression.slice(at));
       if (!n) fail("expected number or field / 需要数字或字段");
       at += n[0].length;
-      left = record(start, { value: Number(n[0]), unit: "" });
+      left = record(start, { value: Number(n[0]) });
     }
     while (true) {
       const op = token(),
@@ -133,7 +148,12 @@ export function calculate(
       const right = parse(rank + 1, depth + 1);
       if (op === "*" && left.unit && right.unit)
         fail("compound units unsupported / 不支持复合单位", pos);
-      const unit = op === "/" ? divide(left, right, pos) : compatible(left.unit, right.unit, pos);
+      const unit =
+        op === "/"
+          ? divide(left, right, pos)
+          : op === "*"
+            ? left.unit || right.unit || (left.unit ?? right.unit)
+            : compatible(left.unit, right.unit, pos);
       const a = left.value,
         b = right.value;
       const value =

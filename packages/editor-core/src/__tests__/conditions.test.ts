@@ -94,3 +94,20 @@ it("locates failed operations and preserves unknown under negation", () => {
     expect(r.children?.[0]?.error).toContain(reason);
   }
 });
+
+it("rejects mixing ratios with power and detects changed field units", () => {
+  for (const expression of ["A/B+A", "A-A/B", "min(A/B,A)", "max(A,A/B)", "clamp(A/B,0,A)"]) {
+    const result = evaluateCondition(
+      { ...power, calculation: { ...power.calculation, expression } },
+      () => ({ value: 80 }),
+    );
+    expect(result.result).toBeNull();
+    expect(result.error).toContain("单位");
+  }
+  const drift = evaluateCondition(power, (x) => ({
+    value: 80,
+    unit: x.propertyId === "rated" ? "W" : "kW",
+  }));
+  expect(drift.result).toBeNull();
+  expect(drift.error).toContain("[B]");
+});
