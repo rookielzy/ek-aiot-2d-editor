@@ -165,7 +165,13 @@ export function RotationDrawer({
         values.target?.kind === "valve" ? "valveHandle" : "impeller"
       ],
     );
-  const fields = rotationFormFields(values, options, msg.rotationFeedback, target?.type);
+  const fields = rotationFormFields(
+    values,
+    options,
+    msg.rotationFeedback,
+    target?.type,
+    service ?? undefined,
+  );
   const rule = editor.rule(!!binding);
   const renderFields = (items: typeof fields.controls) =>
     items.map(({ key, label, choices, table }) => (

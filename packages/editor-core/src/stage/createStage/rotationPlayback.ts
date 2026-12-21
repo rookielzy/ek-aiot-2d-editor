@@ -37,6 +37,7 @@ interface Body {
   awaitingFrame: boolean;
   stoppedByFeedback?: boolean;
   clockwise: boolean;
+  phaseOffset: number;
   elapsedMs: number;
   lastMovingRpm: number;
   stopping?: ReturnType<typeof rotationStop> & { elapsed: number };
@@ -382,7 +383,7 @@ export function createRotationPlayback(
       } else if (numericId && rule.parameter) {
         const mapped = evaluateRotationParameter(rule.parameter, numeric);
         const table =
-          rule.parameter.source === "piecewise" || rule.parameter.source === "curve"
+          !mapped && (rule.parameter.source === "piecewise" || rule.parameter.source === "curve")
             ? parseMappingTable(rule.parameter)
             : undefined;
         const reading =
@@ -403,7 +404,8 @@ export function createRotationPlayback(
       }
       if (rule.directionInput) {
         const { source, points } = rule.directionInput;
-        const table = source === "direct" ? undefined : parseMappingTable({ source, points });
+        const table =
+          direction || source === "direct" ? undefined : parseMappingTable({ source, points });
         parts.push(
           rule.directionInput.propertyId +
             " · " +
@@ -512,6 +514,7 @@ export function createRotationPlayback(
         previous && !changed && rule.direction === previous.rule.direction
           ? previous.clockwise
           : rule.direction === "clockwise",
+      phaseOffset: changed ? 0 : (previous?.phaseOffset ?? 0),
       lastMovingRpm: rule.rpm || previous?.lastMovingRpm || 0,
       elapsedMs:
         changed || !previous ? 0 : retimeRotation(rule, previous.elapsedMs, previous.lastMovingRpm),
@@ -519,6 +522,16 @@ export function createRotationPlayback(
       ended: changed ? undefined : previous?.ended,
     };
     if (rule.timing && (!previous || changed)) state.degrees = frame.degrees;
+    if (
+      rule.timing &&
+      rule.directionInput &&
+      previous &&
+      !changed &&
+      previous.rule.direction !== rule.direction
+    ) {
+      // Reverse around the visible position without mirroring the elapsed part of the leg.
+      body.phaseOffset = (state.degrees - rotationSample(rule, body.elapsedMs).degrees) % 360;
+    }
     bodies.set(node, body);
     placeBody(body, frame.pivotX, frame.pivotY);
   }
@@ -734,6 +747,7 @@ export function createRotationPlayback(
       if (body.stoppedByFeedback || (!body.ended && body.rule.timing?.retrigger === "ignore"))
         return;
       body.stopping = undefined;
+      body.phaseOffset = 0;
       body.elapsedMs = 0;
       body.ended = undefined;
       const initial = rotationSample(body.rule, 0);
@@ -780,7 +794,9 @@ export function createRotationPlayback(
         else if (body.rule.timing) {
           body.elapsedMs += ms;
           const sample = rotationSample(body.rule, body.elapsedMs);
-          body.state.degrees = sample.degrees;
+          body.state.degrees =
+            sample.degrees +
+            (sample.completed && body.rule.timing.finish === "reset" ? 0 : body.phaseOffset);
           const clockwise = sample.direction > 0;
           if (body.clockwise !== clockwise) {
             body.clockwise = clockwise;

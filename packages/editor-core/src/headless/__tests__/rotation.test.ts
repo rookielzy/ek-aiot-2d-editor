@@ -492,6 +492,8 @@ it("keeps separate direction and speed drafts through repair and reopening", () 
     directionSource: "direct",
     parameterSource: "curve",
     parameterField: "speed",
+    follow: "smooth",
+    easing: "easeInOut",
     curvePoints: "0,0;100,",
   });
   session.changeSource("direction", {
@@ -508,6 +510,7 @@ it("keeps separate direction and speed drafts through repair and reopening", () 
   if (!parsed.ok) throw Error(parsed.error);
   session.open("device", parsed.value.nodes[0]?.motion?.rotation);
   expect(session.getSnapshot()?.values.curvePoints).toBe("0,0;100,");
+  expect(session.getSnapshot()?.values.easing).toBe("easeInOut");
   session.change({ curvePoints: "0,0;100,60" });
   doc.nodes[0]!.motion = { rotation: session.rule(true)! };
   expect(evaluateRotation(doc.canvas, doc.nodes[0]!, 1, undefined, 50, -1)?.degrees).toBe(-180);

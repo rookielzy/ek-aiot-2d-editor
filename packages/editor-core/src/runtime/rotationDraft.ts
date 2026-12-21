@@ -96,6 +96,9 @@ function fields(rule: RotationRule): Values {
     conditions: rule.conditions ? draftCondition(rule.conditions) : undefined,
     policies: policyDraft(rule.fallback),
     ...timingFields(rule.timing),
+    ...(parameter && parameter.source !== "constant"
+      ? { easing: parameter.followEasing ?? "linear" }
+      : {}),
     closedField: rule.target?.kind === "valve" ? (rule.target.closedPropertyId ?? "") : "",
     rotationTarget: parameter?.target ?? "rpm",
     parameterSource: parameter?.source ?? "constant",
@@ -248,24 +251,27 @@ export function rotationParameterError(values: MappingValues, allowPendingValve 
   return null;
 }
 
-function mapping(values: MappingValues): RotationParameter | undefined {
+function mapping(values: Values): RotationParameter | undefined {
   const { rotationTarget: target, parameterSource: source, parameterField: propertyId } = values;
   if (source === "constant")
     return target === "angle" ? { source, target, value: Number(values.angle) } : undefined;
   const followMs = values.follow === "smooth" ? Number(values.followMs) : 0;
-  const device = values.parameterDevice ? { device: values.parameterDevice } : {};
+  const options = {
+    ...(values.parameterDevice ? { device: values.parameterDevice } : {}),
+    ...(values.easing === "easeInOut" ? { followEasing: "easeInOut" as const } : {}),
+  };
   if (source === "curve" || source === "piecewise")
     return {
-      ...device,
+      ...options,
       source,
       target,
       propertyId,
       followMs,
       points: source === "curve" ? values.curvePoints : values.steps,
     };
-  if (source === "direct") return { ...device, source, target, propertyId, followMs };
+  if (source === "direct") return { ...options, source, target, propertyId, followMs };
   return {
-    ...device,
+    ...options,
     source,
     target,
     propertyId,
@@ -331,6 +337,7 @@ export function rotationFormFields(
   options: ReturnType<typeof rotationFeedbackOptions>,
   labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
   nodeType?: string,
+  service?: Pick<import("../data-sources/service").CoreDataService, "getEditRealtimeSample">,
 ) {
   const policy = policyFields(values, labels);
   const samples = usesSampleFeedback(values)
@@ -430,6 +437,16 @@ export function rotationFormFields(
   const split = timing.findIndex((field) => field.key === "timingMode");
   if (fixed) controls.push(...timing.slice(0, split));
   const advanced = timing.slice(split);
+  const smooth = values.parameterSource !== "constant" && values.follow === "smooth";
+  if (smooth)
+    advanced.push({
+      key: "easing",
+      label: labels.easing,
+      choices: [
+        { key: "linear", label: labels.uniform },
+        { key: "easeInOut", label: labels.easeInOut },
+      ],
+    });
   const defaults = timingFields();
   const summary = advanced
     .filter(
@@ -466,11 +483,29 @@ export function rotationFormFields(
   }
   if (values.parameterSource === "linear" && Number(values.outputStart) > Number(values.outputEnd))
     notes.push(labels.reversed);
+  function unitOf(device: NonNullable<RotationFeedback["device"]>, key: string) {
+    return service
+      ?.getEditRealtimeSample(device.connectionId)
+      ?.records.find((item) => item.deviceId === device.deviceId)
+      ?.data.find((field) => field.key === key)
+      ?.unit?.trim();
+  }
+  if (
+    values.directionSource === "direct" &&
+    values.rotationTarget === "rpm" &&
+    values.directionDevice
+  ) {
+    const actual = unitOf(values.directionDevice, values.directionField);
+    if (actual && actual !== "1")
+      notes.push(labels.directionSource + " · " + labels.checkUnit + " (" + actual + ")");
+  }
   if (values.parameterSource === "direct") {
-    const field = options.numericFields.find((f) => f.key === values.parameterField);
+    const actual = values.parameterDevice
+      ? unitOf(values.parameterDevice, values.parameterField)
+      : options.numericFields.find((f) => f.key === values.parameterField)?.unit;
     const expected = values.rotationTarget === "angle" ? ["°", "deg"] : ["rpm", "r/min"];
-    if (!field?.unit || values.parameterDevice || !expected.includes(field.unit.toLowerCase()))
-      notes.push(labels.checkUnit + unit);
+    if (!actual || !expected.includes(actual.toLowerCase()))
+      notes.push(labels.checkUnit + " · " + (actual || "—") + " →" + unit);
   }
   const error = mappingError(values);
   const invalid = fixed && (readTiming(values) === null || readSpeed(values) === null);
@@ -485,7 +520,11 @@ export function rotationFormFields(
     summary,
     fields: ["pivotX", "pivotY"] as const,
     fixed,
-    curve: fixed && values.timingMode === "custom" ? curvePoints(values.easing) : null,
+    curve: smooth
+      ? curvePoints(values.easing === "easeInOut" ? "easeInOut" : "linear")
+      : fixed && values.timingMode === "custom"
+        ? curvePoints(values.easing)
+        : null,
     notes,
     error: policy.invalid
       ? labels.typeMismatch
@@ -840,6 +879,14 @@ export function createRotationEditor(
       update({ ...draft, values: { ...draft.values, policies }, preview: null });
     },
     change(values: Partial<Values>) {
+      if (
+        draft &&
+        !values.easing &&
+        values.parameterSource &&
+        values.parameterSource !== "constant" &&
+        draft.values.easing !== "easeInOut"
+      )
+        values = { ...values, easing: "linear" };
       if (draft && values.speedUnit)
         values = { ...values, rpm: convertSpeed(draft.values, values.speedUnit) };
       if (draft)

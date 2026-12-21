@@ -123,6 +123,7 @@ const fields = computed(
       options.value,
       msg.value.rotationFeedback,
       target.value?.type,
+      runtime.dataSources?.service,
     ),
 );
 const rule = computed(() => draft.value && editor.rule(!!binding.value));

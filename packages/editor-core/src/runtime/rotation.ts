@@ -1,5 +1,5 @@
 import { evaluateTable } from "./parameterMapping";
-import { rotationSample } from "./rotationTiming";
+import { easeRotation, rotationSample } from "./rotationTiming";
 import { rotationProperty } from "../types/schema";
 import type {
   CanvasConfig,
@@ -864,6 +864,7 @@ export interface RotationState {
   current: number;
   goal: number;
   remaining: number;
+  smooth?: { from: number; duration: number };
 }
 
 export function retargetRotation(
@@ -883,21 +884,49 @@ export function retargetRotation(
         ? start.remaining
         : duration;
   const current = remaining && start ? start.current : goal;
-  return { angle, current, goal, remaining, degrees: angle ? current : (start?.degrees ?? 0) };
+  const smooth =
+    remaining &&
+    rule.parameter &&
+    rule.parameter.source !== "constant" &&
+    rule.parameter.followEasing
+      ? start?.goal === goal && start.smooth?.duration === duration
+        ? start.smooth
+        : { from: current, duration: remaining }
+      : undefined;
+  return {
+    smooth,
+    angle,
+    current,
+    goal,
+    remaining,
+    degrees: angle ? current : (start?.degrees ?? 0),
+  };
 }
 
 export function advanceRotation(state: RotationState, seconds: number) {
   const before = state.current;
   const ramp = Math.min(seconds, state.remaining);
-  if (ramp) {
+  let average = before;
+  if (ramp && state.smooth) {
+    const { from, duration } = state.smooth;
+    const a = 1 - state.remaining / duration;
+    state.remaining -= ramp;
+    const b = 1 - state.remaining / duration;
+    const t = easeRotation("easeInOut", b);
+    state.current = from * (1 - t) + state.goal * t;
+    // Average of smoothstep on [a,b], using its cubic integral without dividing by a tiny frame interval.
+    const weight = a * a + a * b + b * b - ((a + b) * (a * a + b * b)) / 2;
+    average = from * (1 - weight) + state.goal * weight;
+  } else if (ramp) {
     const t = ramp / state.remaining;
     state.current = t === 1 ? state.goal : before * (1 - t) + state.goal * t;
     state.remaining -= ramp;
+    average = before / 2 + state.current / 2;
   }
   if (state.angle) state.degrees = state.current;
   else {
-    // Integrate the linear ramp and any constant-speed tail in the same frame.
-    const transition = phaseDelta(before / 2 + state.current / 2, ramp);
+    // Integrate the ramp and any constant-speed tail in the same frame.
+    const transition = phaseDelta(average, ramp);
     const steady = phaseDelta(state.current, seconds - ramp);
     state.degrees = (state.degrees + transition + steady) % 360;
   }

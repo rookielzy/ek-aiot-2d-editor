@@ -1468,7 +1468,14 @@ function parseParameter(
   }
   if (source !== "direct" && source !== "linear" && source !== "piecewise" && source !== "curve")
     invalidValue(pathKey(path, "source"), "direct|linear|constant|piecewise|curve");
-  const keys = ["device", "source", "target", "propertyId", "followMs"];
+  const keys = ["device", "source", "target", "propertyId", "followMs", "followEasing"];
+  const easing = getField(obj, "followEasing");
+  if (easing !== undefined && easing !== "easeInOut")
+    invalidValue(pathKey(path, "followEasing"), "easeInOut");
+  const options = {
+    ...parseMotionDevice(obj, path),
+    ...(easing ? { followEasing: "easeInOut" as const } : {}),
+  };
   const propertyId =
     allowPendingValve && field("propertyId") === ""
       ? ""
@@ -1483,14 +1490,14 @@ function parseParameter(
   );
   if (source === "direct") {
     motionObject(value, path, keys);
-    return { ...parseMotionDevice(obj, path), source, target, propertyId, followMs };
+    return { ...options, source, target, propertyId, followMs };
   }
   if (source === "piecewise" || source === "curve") {
     motionObject(value, path, [...keys, "points"]);
     const points = requireString(field("points"), pathKey(path, "points"));
     if (points.length > 2048 || hasControlChars(points))
       invalidValue(pathKey(path, "points"), "mapping table up to 2048 characters");
-    return { ...parseMotionDevice(obj, path), source, target, propertyId, followMs, points };
+    return { ...options, source, target, propertyId, followMs, points };
   }
   motionObject(value, path, [...keys, "inputStart", "inputEnd", "outputStart", "outputEnd"]);
   const inputStart = numeric("inputStart"),
@@ -1502,7 +1509,7 @@ function parseParameter(
   if (!Number.isFinite(outputEnd - outputStart))
     invalidValue(pathKey(path, "outputEnd"), "finite output span");
   return {
-    ...parseMotionDevice(obj, path),
+    ...options,
     source,
     target,
     propertyId,

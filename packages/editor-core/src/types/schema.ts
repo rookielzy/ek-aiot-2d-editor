@@ -247,7 +247,13 @@ export type RotationFeedback = {
 
 export type RotationParameter =
   | { source: "constant"; target: "angle"; value: number }
-  | ({ device?: MotionDevice; target: "angle" | "rpm"; propertyId: string; followMs: number } & (
+  | ({
+      device?: MotionDevice;
+      target: "angle" | "rpm";
+      propertyId: string;
+      followMs: number;
+      followEasing?: "easeInOut";
+    } & (
       | { source: "direct" }
       | { source: "piecewise" | "curve"; points: string }
       | {

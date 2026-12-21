@@ -3347,7 +3347,7 @@ it.each(["continuous", "enter", "delta", "available"] as const)(
   },
 );
 
-it("reverses a mapped rotor from a second connection without resetting its phase", () => {
+it.each([false, true])("reverses a mapped rotor without resetting phase (timed %s)", (timed) => {
   const { handle } = setup();
   const { frame } = manualFrames();
   const node = device();
@@ -3366,14 +3366,18 @@ it("reverses a mapped rotor from a second connection without resetting its phase
         source: "piecewise",
         points: "0,1,1;1,2,-1",
       },
-      parameter: {
-        device: speed,
-        source: "curve",
-        target: "rpm",
-        propertyId: "v",
-        followMs: 0,
-        points: "0,0;100,60",
-      },
+      ...(timed
+        ? { timing: { ...DEFAULT_ROTATION_TIMING } }
+        : {
+            parameter: {
+              device: speed,
+              source: "curve",
+              target: "rpm",
+              propertyId: "v",
+              followMs: 0,
+              points: "0,0;100,60",
+            },
+          }),
     },
   };
   handle.setNodes([node]);
@@ -3394,9 +3398,48 @@ it("reverses a mapped rotor from a second connection without resetting its phase
   send(0);
   frame(0);
   frame(1000);
-  expect(angle()).toBe(180);
+  expect(angle()).toBe(timed ? 90 : 180);
   send(1);
-  expect(angle()).toBe(180);
+  expect(angle()).toBe(timed ? 90 : 180);
   frame(1500);
-  expect(angle()).toBeCloseTo(90);
+  expect(angle()).toBeCloseTo(timed ? 45 : 90);
+});
+
+it("eases time independently of the mapping and retargets from the visible angle", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const node = device();
+  node.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 15,
+      pivotX: 50,
+      pivotY: 50,
+      parameter: {
+        source: "curve",
+        target: "angle",
+        propertyId: "v",
+        followMs: 1000,
+        followEasing: "easeInOut",
+        points: "0,0;50,80;100,100",
+      },
+    },
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const angle = () =>
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
+  const send = (v: number) => handle.setBindingValues({}, { device: { v } });
+  send(0);
+  send(50);
+  frame(0);
+  frame(250);
+  expect(angle()).toBeCloseTo(12.5);
+  send(100);
+  send(0);
+  frame(750);
+  expect(angle()).toBeCloseTo(6.25);
+  frame(1250);
+  expect(angle()).toBe(0);
 });
