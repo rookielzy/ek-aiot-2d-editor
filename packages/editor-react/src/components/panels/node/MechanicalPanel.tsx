@@ -30,7 +30,8 @@ export function MechanicalPanel({ node, editable, messages }: NodeIdentityPanelP
       }),
     [editor, editable],
   );
-  const ready = !!getNodeDeviceBinding(document, node.id) && mechanicalReady(draft);
+  const ready =
+    (!!draft.device || !!getNodeDeviceBinding(document, node.id)) && mechanicalReady(draft);
   useEffect(() => () => editor.previewMechanical(node.id, null), [editor, node.id, draft]);
   function save(remove = false) {
     if (!editable || (!remove && (!rule || !ready))) return;

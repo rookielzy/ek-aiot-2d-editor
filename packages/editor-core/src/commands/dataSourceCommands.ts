@@ -689,7 +689,11 @@ export function createSetNodeDeviceBindingCommand(
             : [],
         );
         const mechanical = targetNode.motion?.mechanical;
-        if (mechanical && mechanicalProperties(mechanical).some((id) => !compatible.has(id)))
+        if (
+          mechanical &&
+          !mechanical.device &&
+          mechanicalProperties(mechanical).some((id) => !compatible.has(id))
+        )
           mechanical.enabled = false;
         const fill = targetNode.motion?.rangeFill;
         if (fill && !fill.device && !compatible.has(fill.propertyId)) fill.enabled = false;
@@ -731,7 +735,8 @@ export function createClearNodeDeviceBindingCommand(
 
       const nodeIndex = draft.nodes.findIndex((node) => node.id === frozenIntent.nodeId);
       const targetNode = draft.nodes[nodeIndex];
-      if (targetNode?.motion?.mechanical) targetNode.motion.mechanical.enabled = false;
+      if (targetNode?.motion?.mechanical && !targetNode.motion.mechanical.device)
+        targetNode.motion.mechanical.enabled = false;
       if (targetNode?.motion?.rangeFill && !targetNode.motion.rangeFill.device)
         targetNode.motion.rangeFill.enabled = false;
       for (const rule of targetNode?.motion?.styles ?? []) if (!rule.device) rule.enabled = false;

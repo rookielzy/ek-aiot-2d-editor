@@ -197,6 +197,7 @@ export function createManageMotionCommand(
       if (g && selected.has(motionKey(n.id, "flow"))) {
         if (remove) {
           for (const key of [
+            "flowPending",
             "flowEnabled",
             "flowStyle",
             "flowBinding",

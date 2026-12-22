@@ -31,7 +31,7 @@ onBeforeUnmount(
 );
 const ready = computed(
   () =>
-    !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id) &&
+    (!!draft.device || !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id)) &&
     mechanicalReady(draft),
 );
 const stop = () => editor.previewMechanical(props.node.id, null);

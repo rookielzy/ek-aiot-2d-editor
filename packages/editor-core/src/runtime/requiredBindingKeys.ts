@@ -40,7 +40,7 @@ export function collectRequiredBindingSources(doc: BindingDocument): BindingSour
     }
     if (device) {
       const mechanical = node.motion?.mechanical;
-      if (mechanical?.enabled)
+      if (mechanical?.enabled && !mechanical.device)
         for (const propertyId of mechanicalProperties(mechanical))
           add({ connectionId: device.connectionId, deviceId: device.deviceId, propertyId });
       for (const { propertyId } of node.businessData.dataBindings) {

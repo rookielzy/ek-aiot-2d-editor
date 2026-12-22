@@ -17,6 +17,10 @@ export type CopyOptions = {
   merge?: "append" | "replace" | "overwrite";
   mapping?: ReadonlyMap<string, string>;
 };
+type CopyIssue = {
+  code: "conflict" | "part" | "invalid" | "missing" | "pending" | "type" | "unit" | "enum";
+  detail?: string;
+};
 type Input = { device?: MotionDevice; propertyId?: string };
 export type DeviceLookup = (connection: string, device: string) => DataDeviceRealtimeItem | null;
 type Materials = NonNullable<Parameters<typeof listMotionRules>[1]>;
@@ -56,24 +60,39 @@ function mergeMotion(
   previous: Motion = {},
   m: Motion,
   merge: CopyOptions["merge"],
-  issues: string[],
+  issues: CopyIssue[],
 ) {
   if (merge === "overwrite") return m;
   for (const k of ["rotation", "rangeFill", "trace", "emphasis", "mechanical"] as const)
-    if (m[k] && previous[k] && merge === "append") issues.push("conflict " + k);
+    if (m[k] && previous[k] && merge === "append") issues.push({ code: "conflict", detail: k });
   if (m.styles) m.styles = mergeRules(previous.styles ?? [], m.styles, merge === "replace");
   if (m.events) m.events = mergeRules(previous.events ?? [], m.events, merge === "replace");
-  if (m.transform && previous.transform && merge === "append") {
+  if (m.transform && previous.transform) {
     const { additional, ...first } = m.transform;
-    m.transform = {
-      ...previous.transform,
-      additional: [...(previous.transform.additional ?? []), first, ...(additional ?? [])],
-    };
+    const { additional: existing, ...head } = previous.transform;
+    const rules = [head, ...(existing ?? [])];
+    const replaced = new Set<number>();
+    for (const rule of [first, ...(additional ?? [])]) {
+      const i =
+        merge === "replace"
+          ? rules.findIndex((r, index) => r.kind === rule.kind && !replaced.has(index))
+          : -1;
+      if (i >= 0) {
+        rules[i] = rule;
+        replaced.add(i);
+      } else {
+        replaced.add(rules.length);
+        rules.push(rule);
+      }
+    }
+    const [primary, ...tail] = rules;
+    m.transform = tail.length ? { ...primary!, additional: tail } : primary!;
   }
   return { ...previous, ...m };
 }
 
 const flowKeys = [
+  "flowPending",
   "flowEnabled",
   "flowStyle",
   "flowBinding",
@@ -122,20 +141,23 @@ export function planMotionCopy(
   const rows = snapshot.nodes
     .filter((n) => n !== source)
     .map((target) => {
-      const issues: string[] = [];
+      const issues: CopyIssue[] = [];
       const dest = bindings[target.id];
       const m: Motion = structuredClone(source.motion ?? {});
-      function map(input: Input) {
+      function checkExternal(from: MotionDevice | undefined, key: string) {
+        external.add([from?.connectionId, from?.deviceId, key].join(" / "));
+        if (!from || !find(from, key)) issues.push({ code: "missing", detail: key });
+      }
+      function adaptInput(input: Input) {
         const key = input.propertyId;
         if (!key) {
-          issues.push("pending");
+          issues.push({ code: "pending" });
           return;
         }
         const from = input.device ?? owner;
         if (input.device || mode === "full") {
-          external.add([from?.connectionId, from?.deviceId, key].join(" / "));
-          if (!from || !find(from, key)) issues.push("missing " + key);
-          else input.device = { connectionId: from.connectionId, deviceId: from.deviceId };
+          checkExternal(from, key);
+          if (from) input.device = { connectionId: from.connectionId, deviceId: from.deviceId };
           return;
         }
         local.add(key);
@@ -143,7 +165,7 @@ export function planMotionCopy(
         const a = find(owner, key),
           b = find(dest, next);
         const issue = a && b ? fieldMismatch(a, b) : "missing";
-        if (issue) issues.push(issue + " " + next);
+        if (issue) issues.push({ code: issue, detail: next });
         input.propertyId = next;
       }
       const r = m.rotation;
@@ -153,7 +175,7 @@ export function planMotionCopy(
           const material = materials.find((x) => x.type === target.type);
           const part = t.kind === "valve" ? material?.valveHandle : material?.impeller;
           if (!part || part.partId !== t.partId || part.version !== t.version)
-            issues.push("part " + t.partId);
+            issues.push({ code: "part", detail: t.partId });
         }
         if (
           mode === "visual" &&
@@ -169,6 +191,7 @@ export function planMotionCopy(
           delete r.parameterPending;
           delete r.fallback;
           if (t?.kind === "valve") {
+            delete t.device;
             delete t.closedPropertyId;
             if (r.parameter?.source === "linear") {
               delete r.parameter.device;
@@ -179,39 +202,38 @@ export function planMotionCopy(
             if (r.parameter?.source !== "constant") delete r.parameter;
           }
         } else {
-          if (r.feedback) map(r.feedback);
-          if (r.parameter && r.parameter.source !== "constant") map(r.parameter);
+          if (r.feedback) adaptInput(r.feedback);
+          if (r.parameter && r.parameter.source !== "constant") adaptInput(r.parameter);
         }
-        if (r.directionInput) map(r.directionInput);
-        if (r.conditions) for (const leaf of leaves(r.conditions)) map({ ...leaf });
-        function localField(key: string) {
-          const input: Input = { propertyId: key };
-          if (mode === "full") issues.push("unsupported " + key);
-          else map(input);
-          return input.propertyId!;
+        if (r.directionInput) adaptInput(r.directionInput);
+        if (r.conditions)
+          for (const leaf of leaves(r.conditions)) checkExternal(leaf.device, leaf.propertyId);
+        if (t?.kind === "valve" && t.closedPropertyId) {
+          const input: Input = { device: t.device, propertyId: t.closedPropertyId };
+          adaptInput(input);
+          t.closedPropertyId = input.propertyId!;
+          if (input.device) t.device = input.device;
         }
-        if (t?.kind === "valve" && t.closedPropertyId)
-          t.closedPropertyId = localField(t.closedPropertyId);
       }
       for (const rule of [...(m.styles ?? []), ...(m.rangeFill ? [m.rangeFill] : [])]) {
         if (mode === "visual") {
           rule.enabled = false;
           delete rule.device;
-          rule.propertyId = "⟨pending⟩";
-        } else map(rule);
+          rule.propertyId = "";
+        } else adaptInput(rule);
       }
       const mech = m.mechanical;
       if (mech) {
-        if (mode === "visual") mech.enabled = false;
+        if (mode === "visual") {
+          mech.enabled = false;
+          delete mech.device;
+        }
         function remap(key: string) {
-          if (mode === "visual") return "⟨pending⟩" + key;
-          if (mode === "full") {
-            issues.push("unsupported " + key);
-            return key;
-          }
-          const input = { propertyId: key };
-          map(input);
-          return input.propertyId;
+          if (mode === "visual") return "";
+          const input: Input = { propertyId: key, device: mech?.device };
+          adaptInput(input);
+          if (input.device && mech) mech.device = input.device;
+          return input.propertyId!;
         }
         mech.propertyId = remap(mech.propertyId);
         if (mech.kind === "compressor") mech.loadPropertyId = remap(mech.loadPropertyId);
@@ -228,7 +250,7 @@ export function planMotionCopy(
           } else {
             external.add(event.sourceId);
             if (!snapshot.nodes.some((n) => n.id === event.sourceId))
-              issues.push("missing " + event.sourceId);
+              issues.push({ code: "missing", detail: event.sourceId });
           }
         }
       const candidate = structuredClone(target);
@@ -240,18 +262,20 @@ export function planMotionCopy(
         for (const key of flowKeys) delete geometry[key];
       if (hasFlow(source)) {
         const g = source.geometryData!;
-        if (!geometry) issues.push("invalid flow");
+        if (!geometry) issues.push({ code: "invalid", detail: "flow" });
         else {
-          if (merge === "append" && hasFlow(target)) issues.push("conflict flow");
+          if (merge === "append" && hasFlow(target))
+            issues.push({ code: "conflict", detail: "flow" });
           for (const key of flowKeys)
             if (g[key] !== undefined) Object.assign(geometry, { [key]: g[key] });
           if (mode === "visual" && (g.flowBinding || g.flowSpeedBinding)) {
+            if (g.flowBinding) geometry.flowPending = true;
             delete geometry.flowBinding;
             delete geometry.flowSpeedBinding;
             geometry.flowEnabled = false;
           } else
             for (const binding of [g.flowBinding, g.flowSpeedBinding])
-              if (binding) map({ device: binding, propertyId: binding.propertyId });
+              if (binding) checkExternal(binding, binding.propertyId);
         }
       }
       if (!issues.length) {
@@ -261,7 +285,7 @@ export function planMotionCopy(
           topologicalConnections: [],
           dataSources: { ...snapshot.dataSources, bindings: dest ? { [target.id]: dest } : {} },
         });
-        if (!checked.ok) issues.push("invalid " + checked.error.path);
+        if (!checked.ok) issues.push({ code: "invalid", detail: checked.error.path });
         else changes.set(target.id, candidate);
       }
       return {

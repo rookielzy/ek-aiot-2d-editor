@@ -363,6 +363,7 @@ function clonePathStyle(geometry: DeepReadonly<PathStyle>): PathStyle {
   const next: PathStyle = {};
   if (typeof geometry.arrowStart === "boolean") next.arrowStart = geometry.arrowStart;
   if (typeof geometry.arrowEnd === "boolean") next.arrowEnd = geometry.arrowEnd;
+  if (geometry.flowPending) next.flowPending = true;
   if (typeof geometry.flowEnabled === "boolean") next.flowEnabled = geometry.flowEnabled;
   if (geometry.flowBinding) next.flowBinding = clonePipeDataFieldBinding(geometry.flowBinding);
   if (Array.isArray(geometry.flowActiveValues)) {

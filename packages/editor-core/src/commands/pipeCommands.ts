@@ -454,6 +454,7 @@ export function resolveNodesWithUpdatedPipeStyle(
       case "arrowStart":
       case "arrowEnd":
       case "flowEnabled":
+        if (operation.field === "flowEnabled" && operation.value) delete nextGeometry.flowPending;
         if (nextGeometry[operation.field] !== operation.value) {
           nextGeometry[operation.field] = operation.value;
           changed = true;
@@ -473,6 +474,7 @@ export function resolveNodesWithUpdatedPipeStyle(
             changed = true;
           }
         } else if (!arePipeDataFieldBindingsEqual(nextGeometry[operation.field], operation.value)) {
+          if (operation.field === "flowBinding") delete nextGeometry.flowPending;
           nextGeometry[operation.field] = {
             connectionId: operation.value.connectionId,
             deviceId: operation.value.deviceId,

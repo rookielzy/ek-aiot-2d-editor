@@ -2,11 +2,11 @@ import { canEnableMotion, listMotionRules, type MotionRow } from "./motionManage
 import { zh } from "./motionInspector";
 import type { MotionBatchAction } from "../commands/motionCommands";
 import { planMotionCopy, type CopyOptions, type DeviceLookup } from "../commands/motionCopy";
-import type { DocumentCommand } from "../commands/types";
+import type { DocumentCommand, DocumentCommandExecutionResult } from "../commands/types";
 type Args = Parameters<typeof listMotionRules>;
 type Host = {
   lookup: DeviceLookup;
-  copy: (command: DocumentCommand) => string | undefined;
+  copy: (command: DocumentCommand) => DocumentCommandExecutionResult["status"] | undefined;
   read: () => { doc: Args[0]; materials: Args[1]; inspect: Args[2]; revision: number };
   editable: () => boolean;
   apply: (keys: string[], action: MotionBatchAction) => void;
@@ -32,7 +32,6 @@ const chinese = {
   part: "部件不符",
   conflict: "已有单例规则",
   invalid: "目标不支持",
-  unsupported: "无法保留原引用",
   failed: "未应用，请刷新后重试",
   applied: "已应用",
   skipped: "跳过",
@@ -93,7 +92,6 @@ const english = {
   part: "Part mismatch",
   conflict: "Singleton conflict",
   invalid: "Unsupported target",
-  unsupported: "Cannot retain reference",
   failed: "Not applied. Refresh and retry.",
   applied: "Applied",
   skipped: "Skipped",
@@ -374,7 +372,9 @@ export function showMotionManager(
           line,
           "span",
           item.issues
-            .map((s) => s.replace(/^\w+/, (key) => t(key === "type" ? "mismatch" : key)))
+            .map(({ code, detail }) =>
+              [t(code === "type" ? "mismatch" : code), detail].filter(Boolean).join(" "),
+            )
             .join(", ") || t("compatible"),
           check.disabled ? "ek-manager-alert" : "ek-manager-muted",
         );

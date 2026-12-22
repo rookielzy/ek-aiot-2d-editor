@@ -56,7 +56,7 @@ export function isRangeFill(type: string, v: unknown): v is RangeFill {
     fillKinds(type).some((k) => k === v.kind) &&
     typeof v.enabled === "boolean" &&
     typeof v.propertyId === "string" &&
-    !!v.propertyId.trim() &&
+    (!!v.propertyId.trim() || v.enabled === false) &&
     v.propertyId === v.propertyId.trim() &&
     typeof v.min === "number" &&
     typeof v.max === "number" &&

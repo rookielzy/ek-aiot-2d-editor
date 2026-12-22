@@ -135,7 +135,9 @@ function readRun(
     return read(
       inputs,
       id,
-      rule?.feedback?.device ? rotationReadingKey("feedback") : rotationFeedbackProperty(rule),
+      rule?.feedback?.device || (rule?.target?.kind === "valve" && rule.target.device)
+        ? rotationReadingKey("feedback")
+        : rotationFeedbackProperty(rule),
     );
   let sampleId: string | undefined;
   let received = false;

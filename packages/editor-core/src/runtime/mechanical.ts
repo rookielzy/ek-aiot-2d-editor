@@ -27,14 +27,15 @@ export function isMechanical(type: string, v: unknown): v is Mechanical {
     typeof v.enabled !== "boolean"
   )
     return false;
-  const field = (s: unknown) => typeof s === "string" && !!s && s.trim() === s;
+  const field = (s: unknown) =>
+    typeof s === "string" && (!!s || v.enabled === false) && s.trim() === s;
   const within = (x: unknown, min: number, max: number) =>
     typeof x === "number" && x >= min && x <= max;
   if (!field(v.propertyId)) return false;
   const count = Object.keys(v).length;
   if (v.kind === "compressor" || v.kind === "dryer") {
     const id = v.kind === "compressor" ? v.loadPropertyId : v.faultPropertyId;
-    return count === 4 && field(id) && id !== v.propertyId;
+    return count === 4 && field(id) && (id !== v.propertyId || id === "");
   }
   if (typeof v.reverse !== "boolean") return false;
   if (v.kind === "swing")
@@ -49,7 +50,8 @@ export function isMechanical(type: string, v: unknown): v is Mechanical {
   return (
     count === (v.speedPropertyId === undefined ? 8 : 9) &&
     (v.speedPropertyId === undefined ||
-      (field(v.speedPropertyId) && v.speedPropertyId !== v.propertyId)) &&
+      (field(v.speedPropertyId) &&
+        (v.speedPropertyId !== v.propertyId || v.speedPropertyId === ""))) &&
     within(v.spacing, 4, 512) &&
     within(v.speed, 0, 2000) &&
     (v.axis === "x" || v.axis === "y") &&
@@ -61,6 +63,7 @@ export function mechanicalDraft(type: string, saved?: Mechanical) {
   const arm = saved?.kind === "swing" ? saved : undefined;
   const belt = saved?.kind === "belt" ? saved : undefined;
   return {
+    device: saved?.device,
     kind: saved?.kind ?? mechanicalKinds(type)[0] ?? "swing",
     propertyId: saved?.propertyId ?? "",
     loadPropertyId: saved?.kind === "compressor" ? saved.loadPropertyId : "",
@@ -118,7 +121,7 @@ export function decodeMechanical(type: string, d: Draft) {
               speed: number(d.beltSpeed),
               ...(d.speedPropertyId.trim() ? { speedPropertyId: d.speedPropertyId.trim() } : {}),
             };
-  return isMechanical(type, rule) ? rule : null;
+  return isMechanical(type, rule) ? { ...rule, ...(d.device ? { device: d.device } : {}) } : null;
 }
 export function mechanicalReady(d: Draft) {
   return (

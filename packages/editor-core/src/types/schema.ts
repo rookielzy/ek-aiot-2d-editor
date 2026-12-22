@@ -1,3 +1,4 @@
+import { mechanicalProperties } from "../runtime/mechanical";
 import type { DeepReadonly } from "../commands/types";
 import { leaves, type MotionCondition } from "../runtime/conditions";
 import type {
@@ -98,7 +99,7 @@ export type MeterRule = {
   pointColor?: string;
   pointSize?: number;
 };
-export type Mechanical = { enabled: boolean; propertyId: string } & (
+export type Mechanical = { device?: MotionDevice; enabled: boolean; propertyId: string } & (
   | {
       kind: "swing";
       pivotX: number;
@@ -160,6 +161,7 @@ export interface PathStyle {
   flowStyle?: FlowStyle;
   arrowStart?: boolean;
   arrowEnd?: boolean;
+  flowPending?: true;
   flowEnabled?: boolean;
   flowBinding?: PipeDataFieldBinding;
   flowActiveValues?: PipeFlowControlValue[];
@@ -285,19 +287,27 @@ export function rotationInputs(rule?: DeepReadonly<RotationRule>) {
     },
     {
       slot: "feedback",
-      device: rule?.feedback?.device,
+      device: rule?.target?.kind === "valve" ? rule.target.device : rule?.feedback?.device,
       propertyId: rotationFeedbackProperty(rule),
     },
   ] as const;
 }
 export function motionInputs(motion?: {
+  mechanical?: Mechanical;
   rotation?: DeepReadonly<RotationRule>;
   rangeFill?: RangeFill;
   styles?: readonly StyleRule[];
 }) {
   const rotation = motion?.rotation;
   const inputs: {
-    slot: "parameter" | "feedback" | "direction" | "condition" | "style" | "rangeFill";
+    slot:
+      | "parameter"
+      | "feedback"
+      | "direction"
+      | "condition"
+      | "style"
+      | "rangeFill"
+      | "mechanical";
     device?: MotionDevice;
     propertyId?: string;
     enabled: boolean;
@@ -316,6 +326,14 @@ export function motionInputs(motion?: {
   if (rotation?.conditions)
     for (const { device, propertyId } of leaves(rotation.conditions))
       inputs.push({ device, propertyId, slot: "condition", enabled: rotation.enabled });
+  if (motion?.mechanical?.device)
+    for (const propertyId of mechanicalProperties(motion.mechanical))
+      inputs.push({
+        slot: "mechanical",
+        propertyId,
+        device: motion.mechanical.device,
+        enabled: motion.mechanical.enabled,
+      });
   if (motion?.rangeFill) {
     const { device, enabled, propertyId } = motion.rangeFill;
     inputs.push({ device, enabled, propertyId, slot: "rangeFill" });
@@ -526,6 +544,7 @@ export type RotationRule = {
         partId: string;
         version: string;
         mode: "limits" | "percent";
+        device?: MotionDevice;
         closedPropertyId?: string;
       }
     | { kind: "impeller"; partId: string; version: string }

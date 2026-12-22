@@ -903,6 +903,9 @@ function parsePathStyle(geometryObj: JsonObject, geometryDataPath: string): Path
   return {
     arrowStart,
     arrowEnd,
+    ...(getField(geometryObj, "flowPending") === true && flowEnabled === false && !flowBinding
+      ? { flowPending: true as const }
+      : {}),
     flowEnabled,
     ...(flowBinding ? { flowBinding } : {}),
     flowActiveValues,
@@ -1687,7 +1690,7 @@ function parseStyle(value: JsonValue, path: string, type: string): StyleRule {
     ...parseMotionDevice(obj, path),
     id: label("id"),
     name: label("name"),
-    propertyId: label("propertyId"),
+    propertyId: field("enabled") === false && field("propertyId") === "" ? "" : label("propertyId"),
     enabled: requireBoolean(field("enabled"), pathKey(path, "enabled")),
     priority: requireIntInRange(
       field("priority"),
@@ -1784,14 +1787,14 @@ function parseRotationTarget(value: JsonValue, path: string): RotationRule["targ
     motionObject(value, path, [
       ...keys,
       "mode",
-      ...(mode === "limits" ? ["closedPropertyId"] : []),
+      ...(mode === "limits" ? ["closedPropertyId", "device"] : []),
     ]);
     const part = { partId: id("partId"), version: id("version") };
     if (getField(obj, "closedPropertyId") === undefined) return { kind, mode, ...part };
     const closedPropertyId = id("closedPropertyId");
     if (closedPropertyId.trim() !== closedPropertyId || hasControlChars(closedPropertyId))
       invalidValue(path, "valid closed field");
-    return { kind, mode, ...part, closedPropertyId };
+    return { kind, mode, ...part, closedPropertyId, ...parseMotionDevice(obj, path) };
   }
   if (kind !== "impeller") invalidValue(path, "impeller|marker|valve");
   motionObject(value, path, keys);
@@ -2066,9 +2069,12 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           result.motion.events = events.map((rule) => ({ ...rule }));
         }
         if (mechanical !== undefined) {
-          if (!isMechanical(result.type, mechanical))
+          const obj = requireObject(mechanical, field);
+          const local = { ...obj };
+          delete local.device;
+          if (!isMechanical(result.type, local))
             invalidValue(pathKey(field, "mechanical"), "compatible mechanical motion");
-          result.motion.mechanical = { ...mechanical };
+          result.motion.mechanical = { ...local, ...parseMotionDevice(obj, field) };
         }
         if (fill !== undefined) {
           const obj = requireObject(fill, pathKey(field, "rangeFill"));
@@ -2155,6 +2161,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
         invalidValue(`nodes[${index}].motion.rangeFill`, "bound device");
       if (
         node.motion?.mechanical?.enabled &&
+        !node.motion.mechanical.device &&
         !Object.prototype.hasOwnProperty.call(dataSources.bindings, node.id)
       )
         invalidValue(`nodes[${index}].motion.mechanical`, "bound device");

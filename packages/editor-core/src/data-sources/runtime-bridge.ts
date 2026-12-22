@@ -611,7 +611,8 @@ function projectSnapshot(
               input.slot === "direction" ||
                 input.slot === "condition" ||
                 input.slot === "style" ||
-                input.slot === "rangeFill"
+                input.slot === "rangeFill" ||
+                input.slot === "mechanical"
                 ? motionFieldKey({ device: input.device, propertyId: property })
                 : rotationReadingKey(input.slot),
               values[property]!,
@@ -619,6 +620,7 @@ function projectSnapshot(
         }
         // A missing external parameter must not invalidate a separate run signal.
         if (presentValue) continue;
+        if (input.slot === "mechanical") continue;
         const visual = input.slot === "style" || input.slot === "rangeFill";
         if (
           visual &&

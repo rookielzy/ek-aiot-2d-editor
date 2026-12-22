@@ -162,7 +162,7 @@ export function motionBindingFields(
     if (!input.device && input.propertyId && (!disabledOnly || !input.enabled))
       fields.add(input.propertyId);
   const mechanical = node.motion?.mechanical;
-  if (mechanical && (!disabledOnly || !mechanical.enabled))
+  if (mechanical && !mechanical.device && (!disabledOnly || !mechanical.enabled))
     for (const id of mechanicalProperties(mechanical)) fields.add(id);
   return [...fields];
 }

@@ -1,5 +1,6 @@
 import { alignLocalOverlay } from "./localOverlay";
 import Konva from "konva";
+import { motionFieldKey } from "../../types/schema";
 import { mechanicalProperties } from "../../runtime/mechanical";
 import type { Mechanical, NodeInstance } from "../../types/schema";
 import type { NodeBindingValues, FeedbackIssues, BindingRuntimeValue } from "../../types/runtime";
@@ -120,7 +121,9 @@ export function createMechanicalPlayback(rate: (id: string) => number) {
       const update: Update = (values, errors) => {
         // Missing/ambiguous rotation fields do not invalidate independent device properties.
         const error =
-          !preview && Object.prototype.hasOwnProperty.call(errors, id) ? errors[id] : undefined;
+          !preview && !rule.device && Object.prototype.hasOwnProperty.call(errors, id)
+            ? errors[id]
+            : undefined;
         const issue =
           error === "expired" ||
           error === "bad" ||
@@ -133,8 +136,12 @@ export function createMechanicalPlayback(rate: (id: string) => number) {
           !issue && values && Object.prototype.hasOwnProperty.call(values, id)
             ? values[id]
             : undefined;
-        const read = (key: string) =>
-          fields && Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : undefined;
+        const read = (propertyId: string) => {
+          const key = motionFieldKey({ device: rule.device, propertyId });
+          return fields && Object.prototype.hasOwnProperty.call(fields, key)
+            ? fields[key]
+            : undefined;
+        };
         const run = preview ? true : binary(read(rule.propertyId));
         const secondary = secondaryId ? read(secondaryId) : undefined;
         if (prior && prior.run === run && prior.secondary === secondary && prior.issue === issue)

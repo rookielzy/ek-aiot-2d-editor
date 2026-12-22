@@ -56,8 +56,7 @@ export function listMotionRules(
         devices = new Map<string, [string, string]>();
       for (const input of inputs) {
         const device = input.device ?? owner;
-        if (!device || !input.propertyId || input.propertyId.startsWith("⟨pending⟩"))
-          pending = true;
+        if (!device || !input.propertyId) pending = true;
         if (device && !Object.prototype.hasOwnProperty.call(connections, device.connectionId))
           invalid = true;
         const pair: [string, string] = [device?.connectionId ?? "", device?.deviceId ?? ""];
@@ -109,6 +108,9 @@ export function listMotionRules(
         "",
         invalid,
         rot.parameterPending ||
+          (t?.kind === "valve" &&
+            rot.parameter?.source === "linear" &&
+            !rot.parameter.propertyId) ||
           (!!rot.feedback && (rot.feedback.running === undefined || !rot.feedback.propertyId)),
         report?.rotation?.status,
       );
@@ -130,7 +132,10 @@ export function listMotionRules(
         "mechanical",
         m.mechanical.enabled,
         m.mechanical.kind,
-        mechanicalProperties(m.mechanical).map((propertyId) => ({ propertyId })),
+        mechanicalProperties(m.mechanical).map((propertyId) => ({
+          propertyId,
+          device: m.mechanical?.device,
+        })),
       );
     if (m?.transform)
       [m.transform, ...(m.transform.additional ?? [])].forEach((t, i) =>
@@ -157,7 +162,8 @@ export function listMotionRules(
           .map((x) => ({ device: x, propertyId: x.propertyId })),
         "",
         false,
-        (g.flowSpeedMode === "signed" || g.flowSpeedMode === "value") && !g.flowSpeedBinding,
+        g.flowPending ||
+          ((g.flowSpeedMode === "signed" || g.flowSpeedMode === "value") && !g.flowSpeedBinding),
       );
   }
   return rows;
