@@ -2008,7 +2008,12 @@ it("guards canvas underlay mutations through the live shell mode and supports un
 });
 
 it("manages canvas motion and returns keyboard focus in preview", async () => {
-  const { initialDocument } = feedbackFixture(createDocument(), true);
+  const { initialDocument, executor } = feedbackFixture(createDocument(), true);
+  initialDocument.dataSources.bindings.device = {
+    nodeId: "device",
+    deviceId: "old-pump",
+    connectionId: "station",
+  };
   initialDocument.nodes[0]!.motion!.events = [
     { id: "focus", event: "focus", sourceId: "removed", color: "#123456" },
   ];
@@ -2017,7 +2022,7 @@ it("manages canvas motion and returns keyboard focus in preview", async () => {
     id: "destination",
     motion: undefined,
   });
-  const ui = await mountDatasetShell();
+  const ui = await mountDatasetShell({ dataRequestExecutor: executor });
   try {
     ui.store.resetDocument(initialDocument, "test");
     await nextTick();

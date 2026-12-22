@@ -1404,6 +1404,18 @@ export async function verifyMotionManager(
   expect(doc().nodes[1]?.motion?.rotation?.enabled).toBe(false);
   await click("locateMotion");
   expect(selected()).toEqual(["device"]);
+  expect(get("manageMotion").textContent).toContain("station / old-pump");
+  await click("manageMotion");
+  await click("rebindMotion");
+  await vi.waitFor(() => expect(get("deviceId").textContent).toContain("Pump"));
+  await step(() => {
+    const input = get("deviceId");
+    input.value = "pump";
+    input.dispatchEvent(new Event("change"));
+  });
+  await click("confirmRebind");
+  expect(doc().dataSources.bindings.device?.deviceId).toBe("pump");
+  await click("closeMotion");
   await step(preview);
   await click("manageMotion");
   expect(get("changeSource")).toBeNull();

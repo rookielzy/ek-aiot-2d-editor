@@ -1,4 +1,6 @@
 import { motionInputs } from "../types/schema";
+import { externalMotionSources } from "./motionEvents";
+import { createSetNodeDeviceBindingCommand } from "../commands/dataSourceCommands";
 import { canEnableMotion, listMotionRules, type MotionRow } from "./motionManager";
 import { zh } from "./motionInspector";
 import { createSetMotionEventsCommand, type MotionBatchAction } from "../commands/motionCommands";
@@ -14,14 +16,26 @@ import {
 import type { DocumentCommand, DocumentCommandExecutionResult } from "../commands/types";
 type Args = Parameters<typeof listMotionRules>;
 type Host = {
+  devices?: (
+    id: string,
+    signal: AbortSignal,
+  ) => Promise<import("../data-sources/service").DataDeviceReadResult<"deviceList">> | undefined;
   lookup: DeviceLookup;
   copy: (command: DocumentCommand) => DocumentCommandExecutionResult["status"] | undefined;
-  read: () => { doc: Args[0]; materials: Args[1]; inspect: Args[2]; revision: number };
+  read: () => {
+    doc: Args[0];
+    selection?: readonly string[];
+    materials: Args[1];
+    inspect: Args[2];
+    revision: number;
+  };
   editable: () => boolean;
   apply: (keys: string[], action: MotionBatchAction) => void;
   locate: (id: string) => void;
 };
 const chinese = {
+  rebind: "换绑选中对象",
+  caution: "独立输入不变，无法确认兼容的随设备动效将停用",
   redirectSource: "更改事件来源",
   linkedSource: "跨对象来源",
   uncheckedDevice: "设备待核对",
@@ -98,6 +112,8 @@ const chinese = {
   delete: "删除",
 };
 const english = {
+  rebind: "Rebind selection",
+  caution: "Independent inputs stay unchanged. Unverified device-bound effects will be disabled.",
   redirectSource: "Change event source",
   linkedSource: "External event source",
   uncheckedDevice: "Verify device",
@@ -181,19 +197,23 @@ export function selectionMotionNotice(
 ) {
   if (!selection.length) return "";
   const ids = new Set(selection);
-  const sources = new Set<string>();
+  const selected = doc.nodes.filter((node) => ids.has(node.id) && node.motion);
+  const sources = externalMotionSources(selected, ids);
+  const missing = new Set(sources);
+  for (const node of doc.nodes) missing.delete(node.id);
   const devices = new Set<string>();
-  for (const node of doc.nodes) {
-    if (!ids.has(node.id) || !node.motion) continue;
-    for (const event of node.motion.events ?? [])
-      if (event.sourceId && !ids.has(event.sourceId)) sources.add(event.sourceId);
+  for (const node of selected) {
     const binding = doc.dataSources.bindings[node.id];
-    if (binding?.deviceId) devices.add(binding.deviceId);
+    if (binding?.deviceId) devices.add(binding.connectionId + " / " + binding.deviceId);
     for (const input of motionInputs(node.motion))
-      if (input.device) devices.add(input.device.deviceId);
+      if (input.device) devices.add(input.device.connectionId + " / " + input.device.deviceId);
   }
   return [
-    sources.size ? messages.linkedSource + " · " + [...sources].join(", ") : "",
+    sources.length
+      ? messages.linkedSource +
+        " · " +
+        sources.map((id) => (missing.has(id) ? id + " (" + messages.repair + ")" : id)).join(", ")
+      : "",
     devices.size ? messages.devices + " · " + [...devices].join(", ") : "",
   ]
     .filter(Boolean)
@@ -228,7 +248,10 @@ export function showMotionManager(
     el.onclick = run;
     return el;
   }
+  let request: AbortController | undefined;
+  dialog.onclose = () => request?.abort();
   function close() {
+    request?.abort();
     dialog.close?.();
     dialog.removeAttribute("open");
     dialog.replaceChildren();
@@ -281,6 +304,10 @@ export function showMotionManager(
   const summary = element(dialog, "p", "", "ek-manager-summary");
   summary.setAttribute("role", "status");
   const actions = element(dialog, "div", "", bar);
+  function clearActions() {
+    request?.abort();
+    actions.replaceChildren();
+  }
   const list = element(dialog, "div");
   let rows: MotionRow[] = [],
     revision = 0;
@@ -323,11 +350,16 @@ export function showMotionManager(
     const rule = rules?.find((e) => e.id === row.eventId);
     if (!rules || !rule || (!rule.sourceId && !rule.sourceRuleId)) return;
     const source = rule.sourceId ?? row.nodeId;
-    const label = row.status === "error" ? t("repair") : t("linkedSource");
-    element(body, "span", label + " · " + source, "ek-manager-alert");
+    if (row.status === "error" || source !== row.nodeId)
+      element(
+        body,
+        "span",
+        (row.status === "error" ? t("repair") : t("linkedSource")) + " · " + source,
+        "ek-manager-alert",
+      );
     if (!host.editable()) return;
     button(body, "changeSource", t("redirectSource"), () => {
-      actions.replaceChildren();
+      clearActions();
       const picker = element(actions, "select", "", control);
       picker.name = "redirectSource";
       picker.setAttribute("aria-label", t("redirectSource"));
@@ -359,7 +391,7 @@ export function showMotionManager(
     });
   }
   function savePanel(row: MotionRow, kind: "template" | "preset") {
-    actions.replaceChildren();
+    clearActions();
     const title = kind === "template" ? t("saveTemplate") : t("savePreset");
     element(actions, "strong", title + " · " + t("all") + " · " + row.object);
     const input = element(actions, "input", "", control);
@@ -416,7 +448,7 @@ export function showMotionManager(
   ) {
     const publishFrom = row.action === "publish" ? row.nodeId : undefined;
     if (!host.editable() || host.read().revision !== revision) return reload();
-    actions.replaceChildren();
+    clearActions();
     list.replaceChildren();
     summary.textContent = t(row.action) + " · " + row.object;
     const options: CopyOptions = {};
@@ -589,8 +621,84 @@ export function showMotionManager(
     }
     preview();
   }
+  function bindingActions() {
+    const { doc, selection } = host.read();
+    const groups = new Map<string, string[]>();
+    for (const id of selection ?? []) {
+      const owner = doc.dataSources.bindings[id];
+      if (!owner?.deviceId) continue;
+      const key = JSON.stringify([owner.connectionId, owner.deviceId]);
+      const ids = groups.get(key) ?? [];
+      ids.push(id);
+      groups.set(key, ids);
+    }
+    for (const ids of groups.values()) {
+      const nodeId = ids[0]!;
+      const owner = doc.dataSources.bindings[nodeId]!;
+      const title =
+        t("rebind") + " · " + path([owner.connectionId, owner.deviceId]) + " (" + ids.length + ")";
+      button(actions, "rebindMotion", title, () => {
+        clearActions();
+        element(actions, "strong", title);
+        element(actions, "p", ids.join(", ") + " · " + t("caution"), "ek-manager-scope");
+        const connection = element(actions, "select", "", control);
+        connection.setAttribute("aria-label", t("rebind"));
+        for (const c of Object.values(doc.dataSources.connections))
+          connection.add(new Option(c.name + " · " + c.id, c.id));
+        connection.value = owner.connectionId;
+        const device = element(actions, "select", "", control);
+        device.name = "deviceId";
+
+        device.setAttribute("aria-label", t("devices"));
+        button(actions, "cancelRebind", t("cancel"), render);
+        const confirm = button(actions, "confirmRebind", t("confirm"), () => {
+          const deviceId = device.value,
+            connectionId = connection.value;
+          if (!deviceId || !connectionId) return;
+          const previous = host.lookup(owner.connectionId, owner.deviceId);
+          const target = host.lookup(connectionId, deviceId);
+          commit(
+            createSetNodeDeviceBindingCommand({
+              nodeId,
+              additionalNodeIds: ids.slice(1),
+              connectionId,
+              deviceId,
+              ...(previous?.deviceId === owner.deviceId && target?.deviceId === deviceId
+                ? { comparison: { previousConnectionId: owner.connectionId, previous, target } }
+                : {}),
+            }),
+          );
+        });
+        async function loadDevices() {
+          request?.abort();
+          const controller = new AbortController();
+          request = controller;
+          confirm.disabled = true;
+          device.disabled = true;
+          device.replaceChildren(new Option(t("devices"), ""));
+          const result = await host
+            .devices?.(connection.value, controller.signal)
+            ?.catch(() => undefined);
+          if (controller.signal.aborted || !device.isConnected) return;
+          if (!result?.ok || !result.records.length) {
+            device.replaceChildren(new Option(t("uncheckedDevice"), ""));
+            return;
+          }
+          for (const item of result.records)
+            device.add(new Option(item.deviceName + " · " + item.deviceId, item.deviceId));
+          device.disabled = false;
+        }
+        device.onchange = () => {
+          confirm.disabled = !device.value;
+        };
+        connection.onchange = () => void loadDevices();
+        void loadDevices();
+        connection.focus();
+      });
+    }
+  }
   function render() {
-    actions.replaceChildren();
+    clearActions();
     list.replaceChildren();
     const q = search.value.trim().toLowerCase();
     const visible = rows.filter(
@@ -623,7 +731,7 @@ export function showMotionManager(
           (r) => action === "delete" || (action === "disable" ? r.enabled : canEnableMotion(r)),
         );
         button(actions, action + "Motion", t(action) + " (" + scope.length + ")", () => {
-          actions.replaceChildren();
+          clearActions();
           element(actions, "strong", t(action) + " · " + scope.length);
           element(
             actions,
@@ -643,6 +751,7 @@ export function showMotionManager(
           }).focus();
         }).disabled = !scope.length;
       }
+    if (host.editable()) bindingActions();
     library();
     const groups = new Map<string, MotionRow[]>();
     for (const row of visible) {

@@ -47,7 +47,11 @@ it("routes a pasted group to its own event source and reports retained external 
   expect(events[0]?.sourceId).toBe(copies.find((n) => !n.motion)!.id);
   expect(events[1]?.sourceId).toBe("other");
   expect(paste).toMatchObject({
-    output: { externalMotionSourceIds: ["other"], copiedBoundDeviceIds: ["pump"] },
+    output: {
+      externalMotionSourceIds: ["other"],
+      missingMotionSourceIds: ["other"],
+      copiedBoundDeviceIds: ["pump"],
+    },
   });
 });
 

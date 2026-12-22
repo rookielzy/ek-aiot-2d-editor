@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { collectRequiredBindingSources } from "../../runtime/requiredBindingKeys";
 import {
   createPasteNodesCommand,
+  createSetNodeDeviceBindingCommand,
   motionReferences,
   saveMotionEntry,
   planMotionEntry,
@@ -491,4 +492,32 @@ it("only leaves skipped references on the old version with explicit consent", ()
   expect(e.exportDocument().nodes[1]).toEqual(doc.nodes[1]);
   e.undo();
   expect(e.exportDocument()).toEqual(doc);
+});
+
+it("rebinds the selected copies together and undoes the whole change", () => {
+  const editor = pumps(0);
+  editor.setSelectedNodeIds(["device"]);
+  editor.copySelectedNodes();
+  editor.pasteClipboard();
+  editor.pasteClipboard();
+  const before = editor.exportDocument();
+  const [first, second] = before.nodes.slice(1).map((n) => n.id);
+  expect(
+    editor.execute(
+      createSetNodeDeviceBindingCommand({
+        nodeId: first!,
+        additionalNodeIds: [second!],
+        connectionId: "station",
+        deviceId: "new",
+      }),
+    ).status,
+  ).toBe("changed");
+  const after = editor.exportDocument();
+  expect(after.nodes.map((n) => after.dataSources.bindings[n.id]?.deviceId)).toEqual([
+    "pump",
+    "new",
+    "new",
+  ]);
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(before);
 });

@@ -1633,7 +1633,12 @@ it("guards canvas underlay mutations through the live shell mode and supports un
 
 it("manages canvas motion and returns keyboard focus in preview", async () => {
   vi.mocked(createStage).mockReturnValue(createMockStageHandle());
-  const { initialDocument } = feedbackFixture(createDoc(), true);
+  const { initialDocument, executor } = feedbackFixture(createDoc(), true);
+  initialDocument.dataSources.bindings.device = {
+    nodeId: "device",
+    deviceId: "old-pump",
+    connectionId: "station",
+  };
   initialDocument.nodes[0]!.motion!.events = [
     { id: "focus", event: "focus", sourceId: "removed", color: "#123456" },
   ];
@@ -1644,7 +1649,12 @@ it("manages canvas motion and returns keyboard focus in preview", async () => {
   });
   const controller = createEditorController({ initialDocument });
   const shell = (mode: "edit" | "preview") => (
-    <ReactEditorShell controller={controller} locale="en-US" mode={mode} />
+    <ReactEditorShell
+      dataRequestExecutor={executor}
+      controller={controller}
+      locale="en-US"
+      mode={mode}
+    />
   );
   const { root, container } = await render(shell("edit"));
   try {

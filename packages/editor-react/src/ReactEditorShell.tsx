@@ -1134,12 +1134,15 @@ function ReactEditorShellContent({
                             const s = controller.getSnapshot();
                             return {
                               doc: s.document,
+                              selection: s.selectedNodeIds,
                               materials: s.materials,
                               revision: s.documentRevision,
                               inspect: stageRef.current?.inspectMotion,
                             };
                           },
                           editable: () => editableRef.current && !rotationEditor.getSnapshot(),
+                          devices: (id, signal) =>
+                            dataService.readDeviceEndpoint?.(id, "deviceList", signal),
                           lookup: (c, d) => dataService.getDeviceRealtime(c, d).device,
                           copy: (command) => edit((actions) => actions.execute(command))?.status,
                           apply: (keys, action) =>

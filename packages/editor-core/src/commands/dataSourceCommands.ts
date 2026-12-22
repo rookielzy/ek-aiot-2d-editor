@@ -81,6 +81,7 @@ export type SaveDataDeviceEndpointCommandInput = {
 };
 
 export type SetNodeDeviceBindingCommandInput = {
+  readonly additionalNodeIds?: readonly string[];
   readonly comparison?: {
     readonly previousConnectionId: string;
     readonly previous: DataDeviceRealtimeItem;
@@ -632,80 +633,86 @@ export function createSetNodeDeviceBindingCommand(
 
   return issueDocumentCommand(
     { type: "data-source.binding.set" },
-    intent,
-    (draft, frozenIntent) => {
-      const validation = validateNodeDeviceBindingInput(draft, frozenIntent);
-      if (!validation.ok || !validation.value) {
-        const firstProblem = validation.problems[0];
-        const code =
-          firstProblem?.code === "target-not-found"
-            ? DataSourceCommandErrorCode.BINDING_TARGET_NOT_FOUND
-            : firstProblem?.code === "target-unsupported"
-              ? DataSourceCommandErrorCode.BINDING_TARGET_UNSUPPORTED
-              : firstProblem?.code === "connection-not-found"
-                ? DataSourceCommandErrorCode.CONNECTION_NOT_FOUND
-                : firstProblem?.code === "connection-endpoints-incomplete"
-                  ? DataSourceCommandErrorCode.CONNECTION_ENDPOINTS_INCOMPLETE
-                  : DataSourceCommandErrorCode.BINDING_INVALID;
-        return domainError(code, firstProblem?.message ?? "Device binding is invalid.", {
-          nodeId: frozenIntent.nodeId,
-          connectionId: frozenIntent.connectionId,
-          deviceId: frozenIntent.deviceId,
-          problemCode: firstProblem?.code ?? "binding-invalid",
-        });
-      }
+    {
+      binding: intent,
+      additional: (input.additionalNodeIds ?? []).map((id) => requireSafeIdentity(id, "Node ID")),
+    },
+    (draft, { binding: primary, additional }) => {
+      for (const nodeId of new Set([primary.nodeId, ...additional])) {
+        const frozenIntent = { ...primary, nodeId };
+        const validation = validateNodeDeviceBindingInput(draft, frozenIntent);
+        if (!validation.ok || !validation.value) {
+          const firstProblem = validation.problems[0];
+          const code =
+            firstProblem?.code === "target-not-found"
+              ? DataSourceCommandErrorCode.BINDING_TARGET_NOT_FOUND
+              : firstProblem?.code === "target-unsupported"
+                ? DataSourceCommandErrorCode.BINDING_TARGET_UNSUPPORTED
+                : firstProblem?.code === "connection-not-found"
+                  ? DataSourceCommandErrorCode.CONNECTION_NOT_FOUND
+                  : firstProblem?.code === "connection-endpoints-incomplete"
+                    ? DataSourceCommandErrorCode.CONNECTION_ENDPOINTS_INCOMPLETE
+                    : DataSourceCommandErrorCode.BINDING_INVALID;
+          return domainError(code, firstProblem?.message ?? "Device binding is invalid.", {
+            nodeId: frozenIntent.nodeId,
+            connectionId: frozenIntent.connectionId,
+            deviceId: frozenIntent.deviceId,
+            problemCode: firstProblem?.code ?? "binding-invalid",
+          });
+        }
 
-      const binding = validation.value;
-      const nodeIndex = draft.nodes.findIndex((node) => node.id === binding.nodeId);
-      const targetNode = draft.nodes[nodeIndex];
-      if (!targetNode || !isBindableDeviceNode(targetNode)) {
-        return domainError(
-          DataSourceCommandErrorCode.BINDING_TARGET_UNSUPPORTED,
-          `Node ${binding.nodeId} cannot carry a device binding.`,
-          { nodeId: binding.nodeId },
-        );
-      }
+        const binding = validation.value;
+        const nodeIndex = draft.nodes.findIndex((node) => node.id === binding.nodeId);
+        const targetNode = draft.nodes[nodeIndex];
+        if (!targetNode || !isBindableDeviceNode(targetNode)) {
+          return domainError(
+            DataSourceCommandErrorCode.BINDING_TARGET_UNSUPPORTED,
+            `Node ${binding.nodeId} cannot carry a device binding.`,
+            { nodeId: binding.nodeId },
+          );
+        }
 
-      const connection = draft.dataSources.connections[binding.connectionId];
-      if (!connection || !hasStandardDeviceEndpoints(connection)) {
-        return domainError(
-          DataSourceCommandErrorCode.CONNECTION_ENDPOINTS_INCOMPLETE,
-          `Connection ${binding.connectionId} must configure both deviceList and deviceRealtime endpoints.`,
-          { nodeId: binding.nodeId, connectionId: binding.connectionId },
-        );
-      }
+        const connection = draft.dataSources.connections[binding.connectionId];
+        if (!connection || !hasStandardDeviceEndpoints(connection)) {
+          return domainError(
+            DataSourceCommandErrorCode.CONNECTION_ENDPOINTS_INCOMPLETE,
+            `Connection ${binding.connectionId} must configure both deviceList and deviceRealtime endpoints.`,
+            { nodeId: binding.nodeId, connectionId: binding.connectionId },
+          );
+        }
 
-      const previous = draft.dataSources.bindings[binding.nodeId];
-      if (
-        previous?.connectionId !== binding.connectionId ||
-        previous.deviceId !== binding.deviceId
-      ) {
-        const proof = frozenIntent.comparison;
-        const compatible = new Set(
-          proof &&
-            previous?.connectionId === proof.connectionId &&
-            previous.deviceId === proof.deviceId
-            ? proof.compatible
-            : [],
-        );
-        const mechanical = targetNode.motion?.mechanical;
+        const previous = draft.dataSources.bindings[binding.nodeId];
         if (
-          mechanical &&
-          !mechanical.device &&
-          mechanicalProperties(mechanical).some((id) => !compatible.has(id))
-        )
-          mechanical.enabled = false;
-        const fill = targetNode.motion?.rangeFill;
-        if (fill && !fill.device && !compatible.has(fill.propertyId)) fill.enabled = false;
-        for (const rule of targetNode.motion?.styles ?? [])
-          if (!rule.device && !compatible.has(rule.propertyId)) rule.enabled = false;
-        suspendLocalRotation(targetNode.motion?.rotation, compatible);
+          previous?.connectionId !== binding.connectionId ||
+          previous.deviceId !== binding.deviceId
+        ) {
+          const proof = frozenIntent.comparison;
+          const compatible = new Set(
+            proof &&
+              previous?.connectionId === proof.connectionId &&
+              previous.deviceId === proof.deviceId
+              ? proof.compatible
+              : [],
+          );
+          const mechanical = targetNode.motion?.mechanical;
+          if (
+            mechanical &&
+            !mechanical.device &&
+            mechanicalProperties(mechanical).some((id) => !compatible.has(id))
+          )
+            mechanical.enabled = false;
+          const fill = targetNode.motion?.rangeFill;
+          if (fill && !fill.device && !compatible.has(fill.propertyId)) fill.enabled = false;
+          for (const rule of targetNode.motion?.styles ?? [])
+            if (!rule.device && !compatible.has(rule.propertyId)) rule.enabled = false;
+          suspendLocalRotation(targetNode.motion?.rotation, compatible);
+        }
+        draft.dataSources.bindings[binding.nodeId] = {
+          nodeId: binding.nodeId,
+          connectionId: binding.connectionId,
+          deviceId: binding.deviceId,
+        };
       }
-      draft.dataSources.bindings[binding.nodeId] = {
-        nodeId: binding.nodeId,
-        connectionId: binding.connectionId,
-        deviceId: binding.deviceId,
-      };
       return {};
     },
   );

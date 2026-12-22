@@ -1,4 +1,5 @@
 import { copyCondition } from "../runtime/conditions";
+import { externalMotionSources } from "../runtime/motionEvents";
 import {
   applyClipboardDataSourcesWithCandidates,
   type ClipboardDataConnectionCandidate,
@@ -59,6 +60,7 @@ export type PasteNodesCommandOutput = {
   readonly routeNodeIds: string[];
   readonly copiedBoundDeviceIds?: string[];
   readonly externalMotionSourceIds?: string[];
+  readonly missingMotionSourceIds?: string[];
 };
 
 export interface DeleteNodesCommandInput {
@@ -403,11 +405,9 @@ export function createPasteNodesCommand(
     draft.topologicalConnections = nextDocument.topologicalConnections;
 
     const pastedNodeIdSet = new Set(nodeIds);
-    const externalMotionSourceIds = new Set<string>();
-    for (const node of frozenIntent.nodes)
-      for (const event of node.motion?.events ?? [])
-        if (event.sourceId && !pastedNodeIdSet.has(event.sourceId))
-          externalMotionSourceIds.add(event.sourceId);
+    const externalMotionSourceIds = externalMotionSources(frozenIntent.nodes, pastedNodeIdSet);
+    const missing = new Set(externalMotionSourceIds);
+    for (const node of draft.nodes) missing.delete(node.id);
     let copiedBoundDeviceIds: string[] = [];
     if (frozenIntent.clipboardConnections.length > 0 || frozenIntent.clipboardBindings.length > 0) {
       const merged = applyClipboardDataSourcesWithCandidates(
@@ -479,9 +479,8 @@ export function createPasteNodesCommand(
         nodeIds,
         connectionIds,
         routeNodeIds,
-        ...(externalMotionSourceIds.size
-          ? { externalMotionSourceIds: [...externalMotionSourceIds] }
-          : {}),
+        ...(externalMotionSourceIds.length ? { externalMotionSourceIds } : {}),
+        ...(missing.size ? { missingMotionSourceIds: [...missing] } : {}),
         ...(copiedBoundDeviceIds.length > 0 ? { copiedBoundDeviceIds } : {}),
       },
       selectionHint: { kind: "replace", nodeIds },

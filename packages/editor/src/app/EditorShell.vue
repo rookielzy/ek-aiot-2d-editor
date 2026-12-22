@@ -817,11 +817,14 @@ function manageMotion(event: MouseEvent) {
     {
       read: () => ({
         doc: store.document,
+        selection: store.selectedNodeIds,
         materials: store.materials,
         revision: store.documentRevision,
         inspect: stageHandle.value?.inspectMotion,
       }),
       editable: () => editable.value && !rotationEditor.getSnapshot(),
+      devices: (id, signal) =>
+        dataSourcesRuntime.service.readDeviceEndpoint?.(id, "deviceList", signal),
       lookup: (c, d) => dataSourcesRuntime.service.getDeviceRealtime(c, d).device,
       copy: (command) => edit((actions) => actions.copyMotion(command))?.status,
       apply: (keys, action) => edit((actions) => actions.manageMotion(keys, action)),
