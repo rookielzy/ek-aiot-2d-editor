@@ -625,6 +625,8 @@ export interface MaterialItem {
   /** Local center in percent, radius in percent of the shorter side. */
   valveHandle?: { partId: string; version: string; pivotX: number; pivotY: number; radius: number };
   impeller?: {
+    /** Confirmed SVG part and its original stacking order, in the whole image viewport. */
+    svg?: { name: string; before: string; rotor: string; after: string };
     partId: string;
     version: string;
     pivotX: number;

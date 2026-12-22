@@ -288,6 +288,7 @@ export function createRuntimeDisplay(params: {
       if (!simulation) params.onRotationEnd?.(...args);
     },
     params.resolveMaterialByType,
+    params.imageCache,
     () => {
       syncClock();
       params.worldLayer.batchDraw();

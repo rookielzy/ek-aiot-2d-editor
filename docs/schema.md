@@ -36,6 +36,16 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 
 **分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）、`process`（工艺展示）、`training`（培训演示）或 `mixed`（混合场景）。矩形或带运行、阀位反馈的设备可有一条旋转规则 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
 
+### 安全导入 SVG 与部件旋转
+
+在 Vue 或 React 编辑模式的「物料」中选择「导入 SVG」。预览整图后选取分组或有 ID 的图形，检查单独显示的候选并填写部件名。选择静态导入会跳过部件创建。没有分组和 ID 的平铺路径只能静态导入。取消或更换文件不会写入目录或画布。
+
+确认后点击「添加到画布」或拖放物料，选择「动效 → 添加动效 → SVG 部件旋转」。默认以整图中心为轴，示意速度为 30 rpm。可在试播时拖动轴心，或修改实例的轴心百分比。未绑定设备时使用模拟的运行、离线和空值，应用后规则保持禁用。配置运行反馈后可绑定真实转速。放置和应用规则可以分别撤销，撤销画布操作不会删除目录中的物料。
+
+核心包的 `inspectSvg(source)` 返回静态预览、候选和 `confirm("泵", { index: 0, name: "叶轮" })`。索引只在本次草稿内有效。确认生成独立物料类型和部件 ID，`MaterialItem.impeller.svg` 保存部件名、底层、旋转层和前景，`defaultVisual.src` 保存静态图。v6 文档沿用 `impeller` 目标，仅保存部件 ID 与版本。宿主通过 Vue 的 `material-import` 事件或 React 的 `onMaterialImport` 回调保存完整物料，重开时通过 `materials` 传回。未保存目录时导入仅在本次编辑器会话有效。版本不符时保留静态图。
+
+输入按 UTF-8 限制为 1 MiB、2,048 个元素、32 层、单条路径 65,536 个字符。图像每边 1–4,096 px，最多 4,194,304 像素。支持分组、路径、基本几何、变换、填充和描边。请将样式展开为图形属性。脚本、事件、样式表、外部引用、实体声明和内嵌动画被拒绝。遇到不支持的结构时只保留安全子集作为静态预览，确认前请核对画面。
+
 ### 水泵运行与运行标记
 
 **输入失效策略**　在旋转抽屉展开「失效策略」，分别为运行反馈和动态数值参数配置，点击应用后可以一次撤销。v6 的 `rotation.fallback.feedback` 和 `rotation.fallback.parameter` 以 `missingDevice`、`missingField`、`empty`、`wrongType`、`expired` 为键。运行反馈还支持 `unmatched`（同类型但未映射）。状态样式、液位、压力和仪表面板也可按输入设置，分别保存到 `styles[].fallback` 和 `rangeFill.fallback`。样式条件不成立属于正常结果。开关阀成对到位信号继续按阀位冲突规则处理。

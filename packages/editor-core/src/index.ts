@@ -513,3 +513,6 @@ export {
   resolveEffect,
 } from "./runtime/customEffect";
 export { mountCustomEffectForm } from "./runtime/customEffectForm";
+
+export { inspectSvg } from "./materials/svgImport";
+export { mountSvgImport } from "./materials/svgImportForm";

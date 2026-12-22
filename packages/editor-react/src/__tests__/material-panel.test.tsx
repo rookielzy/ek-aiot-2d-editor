@@ -296,3 +296,26 @@ describe("MaterialPanel", () => {
     await act(async () => root.unmount());
   });
 });
+
+import { verifySvgImport } from "../../../editor-core/src/__tests__/svgImportFixture";
+it("confirms SVG materials in edit mode only and undoes placement", async () => {
+  const viewer = await renderPanel({ editable: false, materials: [] });
+  expect(viewer.container.querySelector("[name=svgFile]")).toBeNull();
+  await act(async () => viewer.root.unmount());
+  const { container, controller, root } = await renderPanel({ editable: true, materials: [] });
+  await verifySvgImport(
+    container,
+    () => controller.getSnapshot().materials,
+    async (action) => {
+      await act(action);
+    },
+  );
+  expect(controller.getSnapshot().document.nodes[0]?.type).toBe(
+    controller.getSnapshot().materials[0]?.type,
+  );
+  await act(async () => {
+    controller.actions.undo();
+  });
+  expect(controller.getSnapshot().document.nodes).toHaveLength(0);
+  await act(async () => root.unmount());
+});

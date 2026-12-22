@@ -268,3 +268,23 @@ describe("material panel", () => {
     }
   });
 });
+
+import { verifySvgImport } from "../../../editor-core/src/__tests__/svgImportFixture";
+it("confirms SVG materials in edit mode only and undoes placement", async () => {
+  expect(
+    mountPanel({ nodes: [], editable: false }).container.querySelector("[name=svgFile]"),
+  ).toBeNull();
+  const { container, store } = mountPanel({ nodes: [] });
+  await nextTick();
+  await verifySvgImport(
+    container,
+    () => store.materials,
+    async (action) => {
+      action();
+      await nextTick();
+    },
+  );
+  expect(store.nodes[0]?.type).toBe(store.materials[0]?.type);
+  store.undo();
+  expect(store.nodes).toHaveLength(0);
+});

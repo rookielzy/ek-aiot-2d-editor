@@ -96,6 +96,7 @@ export function MotionPicker({
                 >
                   <i aria-hidden="true" data-motion={choice} />
                   {labels[choice]}
+                  {choice === "svgRotation" && " · " + material?.impeller?.svg?.name}
                 </button>
               ))}
             </div>

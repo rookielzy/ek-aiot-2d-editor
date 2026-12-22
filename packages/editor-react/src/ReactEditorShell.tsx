@@ -210,6 +210,7 @@ export type ReactEditorShellProps = {
   messages?: DeepPartial<ReactEditorMessages>;
   uiTheme?: StageUiTheme;
   uiMessages?: StageUiMessages;
+  onMaterialImport?: (item: MaterialItem) => void;
   onDocumentChange?: (event: DocumentChangeEvent) => void;
   dataRequestExecutor?: DataRequestExecutor | null;
   dataCredentials?: readonly DataCredentialDescriptor[];
@@ -232,6 +233,7 @@ type ReactEditorShellContentProps = Pick<
   ReactEditorShellProps,
   | "theme"
   | "mode"
+  | "onMaterialImport"
   | "motionPaused"
   | "hostAlarms"
   | "allowSimulation"
@@ -277,6 +279,7 @@ function assignRef<TValue>(ref: Ref<TValue> | undefined, value: TValue | null): 
 }
 
 function ReactEditorShellContent({
+  onMaterialImport,
   theme = "system",
   mode,
   motionPaused,
@@ -1290,6 +1293,8 @@ function ReactEditorShellContent({
                     hidden={effectiveLeftPanelView === "data" && editable}
                   >
                     <MaterialPanel
+                      english={english}
+                      onMaterialImport={onMaterialImport}
                       onMotion={canOpenMotion ? openMotion : undefined}
                       nodeDeviceLabels={editBindingOverlays?.nodeDeviceLabels}
                       editable={editable}
@@ -1987,8 +1992,21 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
     if (props.mode !== undefined) controller.setMode(props.mode);
   }, [controller, props.mode]);
 
+  const importedMaterials = useRef<MaterialItem[]>([]);
+  const onMaterialImport = useCallback(
+    (item: MaterialItem) => {
+      importedMaterials.current.unshift(structuredClone(item));
+      props.onMaterialImport?.(item);
+    },
+    [props.onMaterialImport],
+  );
   useEffect(() => {
-    controller.setMaterials(resolvedMaterials);
+    controller.setMaterials([
+      ...importedMaterials.current.filter(
+        (item) => !resolvedMaterials.some((m) => m.type === item.type),
+      ),
+      ...resolvedMaterials,
+    ]);
   }, [controller, resolvedMaterials]);
 
   useEffect(() => {
@@ -2016,6 +2034,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   return (
     <EditorControllerProvider controller={controller}>
       <ReactEditorShellContent
+        onMaterialImport={onMaterialImport}
         theme={props.theme}
         mode={props.mode}
         motionPaused={props.motionPaused}

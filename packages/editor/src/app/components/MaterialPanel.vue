@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { motionAvailable } from "@ek-aiot/2d-editor-core";
+import { mountSvgImport, motionAvailable } from "@ek-aiot/2d-editor-core";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { EyeOff, Shapes, Link2 } from "@lucide/vue";
-import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+import { computed, watchEffect, nextTick, ref, useTemplateRef, watch } from "vue";
 
 import { setMaterialDragPayload } from "../../materials/dnd";
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
@@ -12,6 +12,7 @@ import { useEditorUiRuntime } from "../editorUiRuntimeContext";
 
 const props = defineProps<{
   nodeDeviceLabels?: Readonly<Record<string, string>>;
+  onMaterialImport?: (item: MaterialItem) => void;
   onMotion?: (id: string) => void;
   editable: boolean;
 }>();
@@ -21,6 +22,33 @@ const uiRuntime = useEditorUiRuntime();
 const activeTab = ref<"materials" | "layers">("materials");
 const layerSearch = ref("");
 const materialSearch = ref("");
+const svgRoot = useTemplateRef<HTMLElement>("svgRoot");
+watchEffect((cleanup) => {
+  const root = svgRoot.value;
+  if (!root || !props.editable) return;
+  cleanup(
+    mountSvgImport(
+      root,
+      uiRuntime.locale === "en-US",
+      (material) => {
+        if (!props.editable) return;
+        materialSearch.value = "";
+        store.setMaterials([material, ...store.materials]);
+        props.onMaterialImport?.(material);
+      },
+      (material) => {
+        if (props.editable)
+          store.addNodeFromMaterial({
+            materialType: material.type,
+            dropWorld: {
+              x: 24 + material.defaultVisual.width / 2,
+              y: 24 + material.defaultVisual.height / 2,
+            },
+          });
+      },
+    ),
+  );
+});
 const filteredMaterials = computed(() => {
   const query = materialSearch.value.trim().toLocaleLowerCase();
   return store.materials.filter((material) => material.name.toLocaleLowerCase().includes(query));
@@ -129,6 +157,7 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
             </label>
           </div>
           <div class="ek-resource-list">
+            <div v-if="editable" ref="svgRoot" class="ek-svg-import" />
             <div
               v-if="filteredMaterials.length === 0"
               :class="[ui.card, ui.helperText, 'text-center']"

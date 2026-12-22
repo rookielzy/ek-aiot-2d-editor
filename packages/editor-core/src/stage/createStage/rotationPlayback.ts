@@ -230,6 +230,7 @@ export function createRotationPlayback(
   rate: (id: string) => number,
   onEnd?: CreateStageOptions["onRotationEnd"],
   material?: CreateStageOptions["resolveMaterialByType"],
+  imageCache?: import("../imageCache").ImageCacheHandle,
   wake?: () => void,
 ) {
   // A material refresh keeps the same node snapshot. A new document replaces it.
@@ -249,6 +250,7 @@ export function createRotationPlayback(
     pivotHandle = undefined;
     for (const target of targets.values()) {
       clearTimeout(target.timer);
+      target.part?.restore?.();
       target.part?.face.destroy();
       target.marker.getParent()?.destroy();
     }
@@ -712,7 +714,7 @@ export function createRotationPlayback(
             rule.target?.kind === "valve"
               ? mountValveHandle(render.imageShape, rule, material?.(node.type)?.valveHandle)
               : rule.target?.kind === "impeller"
-                ? mountImpeller(render.imageShape, rule, material?.(node.type)?.impeller)
+                ? mountImpeller(render, rule, material?.(node.type)?.impeller, imageCache)
                 : undefined,
           condition: input.value,
           value: input.value,

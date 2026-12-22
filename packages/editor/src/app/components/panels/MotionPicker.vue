@@ -89,7 +89,8 @@ function choose(choice: MotionChoice) {
           :name="'motion-' + choice"
           @click="choose(choice)"
         >
-          <i aria-hidden="true" :data-motion="choice" />{{ labels[choice] }}
+          <i aria-hidden="true" :data-motion="choice" />{{ labels[choice]
+          }}<span v-if="choice === 'svgRotation'"> · {{ material?.impeller?.svg?.name }}</span>
         </button>
       </div>
       <small

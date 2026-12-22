@@ -1,3 +1,4 @@
+import { inspectSvg, createRotationEditor } from "../index";
 import { motionIssueKey } from "../types/schema";
 import { registerMotionEffect } from "../runtime/customEffect";
 import { createScenarioPlayer } from "../runtime/scenarioPlayer";
@@ -4216,4 +4217,39 @@ it("only repaints an extension for its own changed numeric inputs", () => {
     off();
     handle.destroy();
   }
+});
+
+it("previews only the confirmed SVG layer and restores the static original on exit", async () => {
+  const NativeImage = globalThis.Image;
+  const images: HTMLImageElement[] = [];
+  vi.stubGlobal("Image", function () {
+    const img = new NativeImage();
+    images.push(img);
+    return img;
+  });
+  const material = inspectSvg(
+    '<svg><rect width="70" height="40"/><g id="shaft"><path d="M0 0H4"/></g><circle r="3"/></svg>',
+  ).confirm("Fan", { index: 0, name: "Blade" });
+  const { handle } = setup(true, (type) => (type === material.type ? material : null));
+  const { frame } = manualFrames();
+  handle.setNodes([{ ...device(), type: material.type }]);
+  const original = () =>
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Image>("Image")!;
+  const session = createRotationEditor((p) => handle.setMotionPreview(p));
+  session.picker.start("svgRotation", "device", undefined, undefined, material.impeller);
+  session.play();
+  for (const image of images) image.dispatchEvent(new Event("load"));
+  await Promise.resolve();
+  await Promise.resolve();
+  frame(0);
+  frame(500);
+  const rotor = handle.stage.findOne<Konva.Image>(".svg-rotor")!;
+  expect(rotor.rotation()).toBe(90);
+  expect(rotor.isListening()).toBe(false);
+  expect((rotor.image() as HTMLImageElement).src).toBe(material.impeller!.svg!.rotor);
+  expect(handle.stage.findOne(".svg-front")!.rotation()).toBe(0);
+  expect((original().image() as HTMLImageElement).src).toBe(material.impeller!.svg!.before);
+  session.exit();
+  expect(handle.stage.findOne(".svg-rotor")).toBeUndefined();
+  expect((original().image() as HTMLImageElement).src).toBe(material.defaultVisual.src);
 });

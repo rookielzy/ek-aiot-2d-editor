@@ -1,3 +1,5 @@
+import type { NodeRenderRef } from "../types";
+import type { ImageCacheHandle } from "../imageCache";
 import Konva from "konva";
 import { matchesImpeller, type MaterialItem, type RotationRule } from "../../types/schema";
 
@@ -11,12 +13,64 @@ export class RotorFace extends Konva.Group {
 
 // The image stays intact. Project the circular cutaway into the plane of its front flange.
 export function mountImpeller(
-  image: Konva.Image | undefined,
+  render: NodeRenderRef,
   rule: RotationRule,
   part: MaterialItem["impeller"],
+  cache?: ImageCacheHandle,
 ) {
+  const image = render.imageShape;
   const parent = image?.getParent();
   if (!parent || !image || !matchesImpeller(part, rule.target)) return;
+  const svg = part.svg;
+  if (svg) {
+    const layers = [svg.before, svg.rotor, svg.after];
+    if (!cache || !layers.every((src) => src?.startsWith("data:image/svg+xml;charset=utf-8,")))
+      return;
+    const pivot = {
+      x: (image.width() * rule.pivotX) / 100,
+      y: (image.height() * rule.pivotY) / 100,
+    };
+    const face = new RotorFace({
+      listening: false,
+      visible: false,
+      x: (image.width() * part.pivotX) / 100,
+      y: (image.height() * part.pivotY) / 100,
+    });
+    const rotor = new Konva.Image({
+      name: "svg-rotor",
+      ...image.size(),
+      image: undefined,
+      offset: pivot,
+      x: pivot.x - face.x(),
+      y: pivot.y - face.y(),
+    });
+    const front = new Konva.Image({
+      name: "svg-front",
+      ...image.size(),
+      image: undefined,
+      x: -face.x(),
+      y: -face.y(),
+    });
+    face.add(rotor, front);
+    parent.add(face);
+    face.zIndex(image.zIndex() + 1);
+    // Swap all layers together. A late decode must never overwrite a newer preview.
+    function show([before, blade, cover]: HTMLImageElement[]) {
+      if (!face.getParent()) return;
+      render.setStateImage?.(before);
+      rotor.image(blade);
+      front.image(cover);
+      face.show();
+      face.getLayer()?.batchDraw();
+    }
+    const cached = layers.map(cache.getCachedImage);
+    if (cached.every((img) => img !== undefined)) show(cached);
+    else
+      void Promise.all(layers.map(cache.loadHtmlImage)).then(show, () => {
+        /* Keep the static image. */
+      });
+    return { face, rotor, pivot, restore: () => render.setStateImage?.() };
+  }
   const scale = (Math.min(image.width(), image.height()) * part.radius) / 1000;
   const face = new RotorFace({
     listening: false,

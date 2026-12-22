@@ -19,6 +19,7 @@ export function rotorLabels(type?: string, target?: RotationRule["target"]) {
       preset: target.mode === "limits" ? "valveLimits" : "valvePercent",
       restore: "restoreValve",
     } as const;
+  if (type?.startsWith("svg_")) return { preset: "svgRotation", restore: "restoreSvg" } as const;
   return type === "cooling_tower"
     ? ({ preset: "tower", restore: "restoreTower" } as const)
     : ({ preset: "pump", restore: "restorePump" } as const);
@@ -30,6 +31,7 @@ export type MotionChoice =
   | TransformEffect["kind"]
   | "valvePercent"
   | "valveLimits"
+  | "svgRotation"
   | "tower"
   | "pump"
   | "marker"
@@ -171,7 +173,12 @@ export function createMotionPicker(
         });
         return;
       }
-      if (choice === "pump" || choice === "tower" || choice === "marker") {
+      if (
+        choice === "svgRotation" ||
+        choice === "pump" ||
+        choice === "tower" ||
+        choice === "marker"
+      ) {
         const feedback = propertyId ? { propertyId } : (saved?.feedback ?? part?.feedback);
         open(
           nodeId,

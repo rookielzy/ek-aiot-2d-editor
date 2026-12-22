@@ -1,6 +1,7 @@
-import { motionAvailable } from "@ek-aiot/2d-editor-core";
+import { type MaterialItem, mountSvgImport, motionAvailable } from "@ek-aiot/2d-editor-core";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useId,
   useMemo,
@@ -15,6 +16,8 @@ import type { ReactEditorMessages } from "../i18n/messages";
 import { setMaterialDragPayload } from "../utils/materialDnd";
 
 export type MaterialPanelProps = {
+  english?: boolean;
+  onMaterialImport?: (item: MaterialItem) => void;
   onMotion?: (id: string) => void;
   nodeDeviceLabels?: Readonly<Record<string, string>>;
   editable: boolean;
@@ -23,6 +26,8 @@ export type MaterialPanelProps = {
 
 export function MaterialPanel({
   onMotion,
+  onMaterialImport,
+  english = false,
   editable,
   messages,
   nodeDeviceLabels,
@@ -34,6 +39,30 @@ export function MaterialPanel({
   const [layerSearch, setLayerSearch] = useState("");
   const layerListRef = useRef<HTMLDivElement>(null);
   const [materialSearch, setMaterialSearch] = useState("");
+  const svgRoot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!editable || !svgRoot.current) return;
+    return mountSvgImport(
+      svgRoot.current,
+      english,
+      (material) => {
+        if (!editable) return;
+        setMaterialSearch("");
+        controller.setMaterials([material, ...controller.getSnapshot().materials]);
+        onMaterialImport?.(material);
+      },
+      (material) => {
+        if (editable)
+          controller.actions.addNodeFromMaterial({
+            materialType: material.type,
+            dropWorld: {
+              x: 24 + material.defaultVisual.width / 2,
+              y: 24 + material.defaultVisual.height / 2,
+            },
+          });
+      },
+    );
+  }, [controller, editable, english, onMaterialImport]);
   const filteredMaterials = snapshot.materials.filter((material) =>
     material.name.toLocaleLowerCase().includes(materialSearch.trim().toLocaleLowerCase()),
   );
@@ -147,6 +176,7 @@ export function MaterialPanel({
               />
             </div>
             <div className="ek-editor-react__material-list ek-resource-list">
+              {editable && <div ref={svgRoot} className="ek-svg-import" />}
               {filteredMaterials.length === 0 ? (
                 <div role="status" className="ek-editor-react__layer-empty">
                   {snapshot.materials.length === 0

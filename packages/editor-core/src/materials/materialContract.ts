@@ -52,7 +52,11 @@ export function cloneMaterialItem(
       (p.rpm ?? 0) < 0
     )
       throw new TypeError(path + "." + key);
-    next[key] = { ...p, ...(p.feedback ? { feedback: { ...p.feedback } } : {}) };
+    next[key] = {
+      ...p,
+      ...(p.svg ? { svg: { ...p.svg } } : {}),
+      ...(p.feedback ? { feedback: { ...p.feedback } } : {}),
+    };
   }
   return next;
 }

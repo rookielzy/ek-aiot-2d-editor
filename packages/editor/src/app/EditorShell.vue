@@ -213,6 +213,7 @@ defineSlots<{ propertiesExtension?: (context: EditorShellContext) => unknown }>(
 const agentComposerState = reactive({ draft: "", sending: false });
 
 const emit = defineEmits<{
+  (e: "material-import", material: MaterialItem): void;
   (e: "stage-ready", handle: StageHandle): void;
   (e: "reading-diagnostics", readings: readonly ReadingDiagnostic[]): void;
   (e: "binding-ambiguities", issues: readonly AmbiguousBindingKey[]): void;
@@ -642,6 +643,12 @@ function invokeAction(action: EditorToolbarAction): void {
   if (!visibleToolbarActions.value.includes(action) || actionDisabled(action)) return;
   action.onInvoke(extensionContext.value);
 }
+const importedMaterials: MaterialItem[] = [];
+function onMaterialImport(item: MaterialItem) {
+  if (!editable.value) return;
+  importedMaterials.unshift(structuredClone(item));
+  emit("material-import", item);
+}
 const resolvedMaterials = computed(() =>
   resolveEditorMaterials({
     builtinMaterials: builtinMaterials.value,
@@ -751,7 +758,10 @@ provideEditorUiRuntime({
 watch(
   resolvedMaterials,
   (nextMaterials) => {
-    store.setMaterials(nextMaterials);
+    store.setMaterials([
+      ...importedMaterials.filter((item) => !nextMaterials.some((m) => m.type === item.type)),
+      ...nextMaterials,
+    ]);
   },
   { immediate: true },
 );
@@ -1170,6 +1180,7 @@ defineExpose({
             <div class="ek-shell-panel-body">
               <MaterialPanel
                 v-if="leftPanelView === 'resources'"
+                :on-material-import="onMaterialImport"
                 :on-motion="canOpenMotion ? openMotion : undefined"
                 :node-device-labels="editBindingOverlays?.nodeDeviceLabels"
                 :editable="editable"

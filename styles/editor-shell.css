@@ -311,6 +311,40 @@
 .ek-resource-panel .ek-resource-list {
   @apply flex-1 min-h-0 overflow-y-auto p-3 m-0;
 }
+.ek-svg-import,
+.ek-svg-import > div,
+.ek-svg-import label:not([hidden]) {
+  @apply grid min-w-0 gap-1.5 break-words text-xs;
+}
+.ek-svg-import {
+  @apply mb-2;
+}
+.ek-svg-import :is(button, input:not([hidden]), select) {
+  @apply w-full min-w-0 min-h-9 rounded p-2;
+  border: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-primary);
+}
+.ek-svg-import button:not(:disabled):hover {
+  background: var(--ek-accent-soft);
+}
+.ek-svg-import [name="svgConfirm"] {
+  background: var(--ek-accent);
+  color: var(--ek-accent-text);
+}
+.ek-svg-import [name="svgConfirm"]:hover {
+  color: var(--ek-text-primary);
+}
+.ek-svg-import button:disabled {
+  @apply opacity-50;
+}
+.ek-svg-previews,
+.ek-svg-actions {
+  @apply flex min-w-0 gap-2;
+}
+.ek-svg-previews img {
+  @apply min-w-0 flex-1 h-20 rounded object-contain bg-white;
+}
 .ek-resource-panel .ek-resource-material {
   @apply min-h-11 rounded p-2;
   background: var(--ek-panel-surface);
