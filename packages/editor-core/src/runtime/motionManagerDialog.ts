@@ -1,6 +1,7 @@
+import { motionInputs } from "../types/schema";
 import { canEnableMotion, listMotionRules, type MotionRow } from "./motionManager";
 import { zh } from "./motionInspector";
-import type { MotionBatchAction } from "../commands/motionCommands";
+import { createSetMotionEventsCommand, type MotionBatchAction } from "../commands/motionCommands";
 import {
   motionReferences,
   saveMotionEntry,
@@ -21,6 +22,9 @@ type Host = {
   locate: (id: string) => void;
 };
 const chinese = {
+  redirectSource: "更改事件来源",
+  linkedSource: "跨对象来源",
+  uncheckedDevice: "设备待核对",
   keepPrevious: "仅更新所选兼容项，跳过的引用保留旧版并标记冲突",
   savePreset: "另存预设",
   saveTemplate: "创建共享模板",
@@ -94,6 +98,9 @@ const chinese = {
   delete: "删除",
 };
 const english = {
+  redirectSource: "Change event source",
+  linkedSource: "External event source",
+  uncheckedDevice: "Verify device",
   keepPrevious:
     "Update selected items only. Skipped references keep the old version and are flagged as conflicts.",
   savePreset: "Save preset",
@@ -167,6 +174,31 @@ const english = {
   delete: "Delete",
 };
 export const MOTION_MANAGER_LABELS = { zh: chinese, en: english };
+export function selectionMotionNotice(
+  doc: Args[0],
+  selection: readonly string[],
+  messages: typeof english,
+) {
+  if (!selection.length) return "";
+  const ids = new Set(selection);
+  const sources = new Set<string>();
+  const devices = new Set<string>();
+  for (const node of doc.nodes) {
+    if (!ids.has(node.id) || !node.motion) continue;
+    for (const event of node.motion.events ?? [])
+      if (event.sourceId && !ids.has(event.sourceId)) sources.add(event.sourceId);
+    const binding = doc.dataSources.bindings[node.id];
+    if (binding?.deviceId) devices.add(binding.deviceId);
+    for (const input of motionInputs(node.motion))
+      if (input.device) devices.add(input.device.deviceId);
+  }
+  return [
+    sources.size ? messages.linkedSource + " · " + [...sources].join(", ") : "",
+    devices.size ? messages.devices + " · " + [...devices].join(", ") : "",
+  ]
+    .filter(Boolean)
+    .join(" / ");
+}
 export function showMotionManager(
   dialog: HTMLDialogElement,
   trigger: HTMLButtonElement,
@@ -252,10 +284,12 @@ export function showMotionManager(
   const list = element(dialog, "div");
   let rows: MotionRow[] = [],
     revision = 0;
+  let nodes = new Map<string, Args[0]["nodes"][number]>();
   const paths = new Map<string, string>();
   function reload() {
     const state = host.read();
     revision = state.revision;
+    nodes = new Map(state.doc.nodes.map((node) => [node.id, node]));
     rows = listMotionRules(state.doc, state.materials, state.inspect);
     paths.clear();
     for (const row of rows)
@@ -283,6 +317,46 @@ export function showMotionManager(
     const result = host.copy(command);
     reload();
     if (result !== "changed") summary.textContent = t("failed");
+  }
+  function eventSource(body: HTMLElement, row: MotionRow) {
+    const rules = nodes.get(row.nodeId)?.motion?.events;
+    const rule = rules?.find((e) => e.id === row.eventId);
+    if (!rules || !rule || (!rule.sourceId && !rule.sourceRuleId)) return;
+    const source = rule.sourceId ?? row.nodeId;
+    const label = row.status === "error" ? t("repair") : t("linkedSource");
+    element(body, "span", label + " · " + source, "ek-manager-alert");
+    if (!host.editable()) return;
+    button(body, "changeSource", t("redirectSource"), () => {
+      actions.replaceChildren();
+      const picker = element(actions, "select", "", control);
+      picker.name = "redirectSource";
+      picker.setAttribute("aria-label", t("redirectSource"));
+      picker.add(new Option(t("redirectSource") + " · " + source, ""));
+      for (const node of nodes.values()) {
+        const title = node.name + " · " + node.id;
+        if (rule.sourceRuleId) {
+          for (const event of node.motion?.events ?? [])
+            if (node.id !== row.nodeId || event.id !== rule.id)
+              picker.add(new Option(title + " · " + event.id, JSON.stringify([node.id, event.id])));
+        } else picker.add(new Option(title, node.id));
+      }
+      button(actions, "cancelRedirect", t("cancel"), render);
+      picker.focus();
+      picker.onchange = () => {
+        if (!picker.value) return;
+        const [sourceId, sourceRuleId] = rule.sourceRuleId
+          ? (JSON.parse(picker.value) as [string, string])
+          : [picker.value];
+        commit(
+          createSetMotionEventsCommand(
+            row.nodeId,
+            rules.map((e) =>
+              e === rule ? { ...e, sourceId, ...(sourceRuleId ? { sourceRuleId } : {}) } : e,
+            ),
+          ),
+        );
+      };
+    });
   }
   function savePanel(row: MotionRow, kind: "template" | "preset") {
     actions.replaceChildren();
@@ -605,6 +679,15 @@ export function showMotionManager(
       for (const row of bucket) {
         const line = element(list, "div", "", bar + " ek-manager-row");
         const body = element(line, "div", "", "ek-manager-body");
+        if (row.eventId) eventSource(body, row);
+        for (const [connection, device] of row.devices)
+          if (connection && device && host.lookup(connection, device)?.deviceId !== device)
+            element(
+              body,
+              "span",
+              t("uncheckedDevice") + " · " + path([connection, device]),
+              "ek-manager-alert",
+            );
         element(body, "strong", row.object + " · " + t("layer") + " " + row.layer);
         element(
           body,

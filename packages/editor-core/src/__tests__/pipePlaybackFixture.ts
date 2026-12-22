@@ -1352,6 +1352,14 @@ export async function verifyMotionManager(
   const click = (name: string) => step(() => get(name).click());
   await click("manageMotion");
   expect(container.querySelector("dialog")?.textContent).toContain("runningStatus");
+  await click("changeSource");
+  expect(get("redirectSource").textContent).toContain("removed");
+  await step(() => {
+    const select = get("redirectSource");
+    select.value = "destination";
+    select.dispatchEvent(new Event("change"));
+  });
+  expect(doc().nodes[0]?.motion?.events?.[0]?.sourceId).toBe("destination");
   const field = container.querySelector<HTMLSelectElement>('[name="motionField"]')!;
   expect(container.querySelectorAll('[name="locateMotion"]')).toHaveLength(2);
   await step(() => {
@@ -1398,6 +1406,7 @@ export async function verifyMotionManager(
   expect(selected()).toEqual(["device"]);
   await step(preview);
   await click("manageMotion");
+  expect(get("changeSource")).toBeNull();
   expect(get("enableMotion")).toBeNull();
   expect(get("applyEntry")).toBeNull();
   expect(document.activeElement).toBe(get("motionSearch"));

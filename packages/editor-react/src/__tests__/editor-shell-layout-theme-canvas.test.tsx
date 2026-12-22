@@ -1634,7 +1634,9 @@ it("guards canvas underlay mutations through the live shell mode and supports un
 it("manages canvas motion and returns keyboard focus in preview", async () => {
   vi.mocked(createStage).mockReturnValue(createMockStageHandle());
   const { initialDocument } = feedbackFixture(createDoc(), true);
-  initialDocument.nodes[0]!.motion!.events = [{ id: "focus", event: "focus", color: "#123456" }];
+  initialDocument.nodes[0]!.motion!.events = [
+    { id: "focus", event: "focus", sourceId: "removed", color: "#123456" },
+  ];
   initialDocument.nodes.push({
     ...initialDocument.nodes[0]!,
     id: "destination",

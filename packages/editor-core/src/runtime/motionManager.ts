@@ -18,6 +18,7 @@ export type MotionRow = {
   object: string;
   layer: string;
   kind: Kind;
+  eventId?: string;
   detail: string;
   fields: [string, string, string][];
   devices: [string, string][];
@@ -36,7 +37,7 @@ export function listMotionRules(
 ) {
   const rows: MotionRow[] = [];
   const { bindings, connections } = doc.dataSources;
-  const ids = new Set(doc.nodes.map((n) => n.id));
+  const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
   for (const n of doc.nodes) {
     const m = n.motion,
       g = n.geometryData;
@@ -82,6 +83,7 @@ export function listMotionRules(
         object: n.name + " · " + n.id,
         layer: String(n.visual.zIndex),
         kind,
+        ...(kind === "events" ? { eventId: id } : {}),
         detail,
         fields: [...fields.values()],
         devices: [...devices.values()],
@@ -143,15 +145,18 @@ export function listMotionRules(
       );
     if (m?.emphasis) add("emphasis", m.emphasis.enabled !== false, m.emphasis.kind);
     if (m?.trace) add("trace", m.trace.enabled !== false);
-    for (const e of m?.events ?? [])
+    for (const e of m?.events ?? []) {
+      const source = nodes.get(e.sourceId ?? n.id);
       add(
         "events",
         e.enabled !== false,
         [e.event, e.name, e.sourceId, e.sourceRuleId, e.id].filter(Boolean).join(" · "),
         [],
         e.id,
-        !!e.sourceId && !ids.has(e.sourceId),
+        !source ||
+          (!!e.sourceRuleId && !source.motion?.events?.some((rule) => rule.id === e.sourceRuleId)),
       );
+    }
     if (g && (g.flowEnabled !== undefined || g.flowBinding || g.flowSpeedBinding || g.flowStyle))
       add(
         "flow",

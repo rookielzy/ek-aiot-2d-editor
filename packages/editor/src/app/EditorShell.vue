@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   showMotionManager,
+  selectionMotionNotice,
   observeMotion,
   type InspectorView,
   type MotionSources,
@@ -798,6 +799,13 @@ function openMotion(nodeId: string, propertyId?: string, locate = false) {
   requestPanels({ properties: true, ...(narrowShell ? { resources: false } : {}) });
   motionRequest.value = { nodeId, propertyId, locate };
 }
+const motionNotice = computed(() =>
+  selectionMotionNotice(
+    store.document,
+    store.selectedNodeIds,
+    resolvedMessages.value.toolbar.motionManager,
+  ),
+);
 const manager = ref<HTMLDialogElement>();
 watch(editable, () => manager.value?.close?.());
 function manageMotion(event: MouseEvent) {
@@ -1048,6 +1056,12 @@ defineExpose({
               @click="manageMotion"
             >
               {{ resolvedMessages.toolbar.motionManager.title }}
+              <span
+                v-if="motionNotice"
+                class="inline-block max-w-48 truncate align-middle text-amber-600"
+                :title="motionNotice"
+                >{{ motionNotice }}</span
+              >
             </button>
             <dialog ref="manager" />
             <Button

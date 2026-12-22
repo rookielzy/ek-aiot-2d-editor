@@ -1,5 +1,6 @@
 import {
   showMotionManager,
+  selectionMotionNotice,
   observeMotion,
   type InspectorView,
   type MotionSources,
@@ -992,6 +993,15 @@ function ReactEditorShellContent({
   const [inspectId, setInspectId] = useState("");
   const [view, setView] = useState<InspectorView>();
   const english = (locale ?? "zh-CN") !== "zh-CN";
+  const motionNotice = useMemo(
+    () =>
+      selectionMotionNotice(
+        snapshot.document,
+        snapshot.selectedNodeIds,
+        messages.toolbar.motionManager,
+      ),
+    [snapshot.document, snapshot.selectedNodeIds, messages.toolbar.motionManager],
+  );
   const diagnosticNodes = useMemo(
     () => snapshot.document.nodes.filter((n) => n.motion?.rotation || n.motion?.styles?.length),
     [snapshot.document.nodes],
@@ -1142,7 +1152,15 @@ function ReactEditorShellContent({
                       );
                   }}
                 >
-                  {messages.toolbar.motionManager.title}
+                  {messages.toolbar.motionManager.title}{" "}
+                  {motionNotice && (
+                    <span
+                      className="inline-block max-w-48 truncate align-middle text-amber-600"
+                      title={motionNotice}
+                    >
+                      {motionNotice}
+                    </span>
+                  )}
                 </button>
                 <dialog ref={manager} />
                 {visibleToolbarActions.map((action) => (

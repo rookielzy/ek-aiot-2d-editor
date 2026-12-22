@@ -257,6 +257,24 @@ it("keeps both valve limit sources and mechanical fields independent on full cop
     const saved = editor.exportDocument();
     delete saved.nodes[0]!.motion;
     const reopened = createHeadlessEditor({ initialDocument: saved });
+    reopened.setSelectedNodeIds(["p1"]);
+    reopened.copySelectedNodes();
+    const foreign = pumps(0).exportDocument();
+    foreign.dataSources.connections.station!.baseUrl = "https://other.test";
+    const destination = createHeadlessEditor({ initialDocument: foreign });
+    const pasted = destination.execute(
+      createPasteNodesCommand(reopened.getSnapshot().session.clipboard),
+    );
+    expect(pasted.status).toBe("changed");
+    const after = destination.exportDocument();
+    expect(after.nodes[0]).toEqual(foreign.nodes[0]);
+    const connection = after.dataSources.bindings[after.nodes[1]!.id]!.connectionId;
+    expect(connection).not.toBe("station");
+    expect(
+      collectRequiredBindingSources(after)
+        .filter((f) => ["open", "closed"].includes(f.propertyId))
+        .map((f) => f.connectionId),
+    ).toEqual([connection, connection]);
     expect(
       collectRequiredBindingSources(reopened.exportDocument())
         .map((f) => [f.deviceId, f.propertyId])

@@ -58,6 +58,7 @@ export type PasteNodesCommandOutput = {
   readonly connectionIds: string[];
   readonly routeNodeIds: string[];
   readonly copiedBoundDeviceIds?: string[];
+  readonly externalMotionSourceIds?: string[];
 };
 
 export interface DeleteNodesCommandInput {
@@ -186,10 +187,15 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
     return mapped;
   };
 
+  const copiedIds = new Set(canonical.nodes.map((node) => node.id));
   const clones = canonical.nodes.map((sourceNode) => {
     const clone = cloneNodeInstance(sourceNode);
     if (input.independentMotion) delete clone.motionTemplate;
     clone.id = remapIdentity(sourceNode.id, "Pasted node ID");
+    // Event IDs are local to their owner, including lifecycle sourceRuleId.
+    for (const event of clone.motion?.events ?? [])
+      if (event.sourceId && copiedIds.has(event.sourceId))
+        event.sourceId = remapIdentity(event.sourceId, "Pasted node ID");
     // Linked styles use template-local IDs to retain each instance’s input on publish.
     if (!clone.motionTemplate)
       for (const rule of clone.motion?.styles ?? [])
@@ -396,6 +402,12 @@ export function createPasteNodesCommand(
     draft.nodes = nextDocument.nodes;
     draft.topologicalConnections = nextDocument.topologicalConnections;
 
+    const pastedNodeIdSet = new Set(nodeIds);
+    const externalMotionSourceIds = new Set<string>();
+    for (const node of frozenIntent.nodes)
+      for (const event of node.motion?.events ?? [])
+        if (event.sourceId && !pastedNodeIdSet.has(event.sourceId))
+          externalMotionSourceIds.add(event.sourceId);
     let copiedBoundDeviceIds: string[] = [];
     if (frozenIntent.clipboardConnections.length > 0 || frozenIntent.clipboardBindings.length > 0) {
       const merged = applyClipboardDataSourcesWithCandidates(
@@ -406,7 +418,6 @@ export function createPasteNodesCommand(
       draft.dataSources = merged.dataSources;
       copiedBoundDeviceIds = merged.copiedBoundDeviceIds;
 
-      const pastedNodeIdSet = new Set(nodeIds);
       for (const pastedNode of draft.nodes) {
         if (!pastedNodeIdSet.has(pastedNode.id)) continue;
         const rule = pastedNode.motion?.rotation;
@@ -414,9 +425,15 @@ export function createPasteNodesCommand(
           ...device,
           connectionId: merged.connectionIdMap[device.connectionId] ?? device.connectionId,
         });
-        for (const input of [...(pastedNode.motion?.styles ?? []), pastedNode.motion?.rangeFill])
+        for (const input of [
+          ...(pastedNode.motion?.styles ?? []),
+          pastedNode.motion?.rangeFill,
+          pastedNode.motion?.mechanical,
+        ])
           if (input?.device) input.device = remap(input.device);
         if (rule) {
+          if (rule.target?.kind === "valve" && rule.target.device)
+            rule.target = { ...rule.target, device: remap(rule.target.device) };
           if (rule.directionInput)
             rule.directionInput = {
               ...rule.directionInput,
@@ -462,6 +479,9 @@ export function createPasteNodesCommand(
         nodeIds,
         connectionIds,
         routeNodeIds,
+        ...(externalMotionSourceIds.size
+          ? { externalMotionSourceIds: [...externalMotionSourceIds] }
+          : {}),
         ...(copiedBoundDeviceIds.length > 0 ? { copiedBoundDeviceIds } : {}),
       },
       selectionHint: { kind: "replace", nodeIds },
