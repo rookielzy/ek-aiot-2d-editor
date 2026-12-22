@@ -31,7 +31,7 @@ export interface HostProps {
   bindingValues: BindingValues;
   canReadMotionValue: () => boolean;
 }
-type Mount = (
+export type MotionShellMount = (
   doc: EditorDocument,
   initial: HostProps,
   ready: (stage: StageHandle | null) => void,
@@ -41,7 +41,7 @@ type Mount = (
   destroy: () => void;
 };
 
-export function mountMotionHost(root: HTMLElement, mount: Mount) {
+export function mountMotionHost(root: HTMLElement, mount: MotionShellMount) {
   const en = new URLSearchParams(location.search).get("lang") === "en";
   const label = (zh: string, english: string) => (en ? english : zh);
   const page = document.createElement("div");
@@ -115,9 +115,9 @@ export function mountMotionHost(root: HTMLElement, mount: Mount) {
     update();
   };
   sample.onchange = update;
-  function button(label: string, run: (shell: Shell, handle: StageHandle) => void) {
+  function button(caption: string, run: (shell: Shell, handle: StageHandle) => void) {
     const b = document.createElement("button");
-    b.textContent = label;
+    b.textContent = caption;
     b.type = "button";
     b.onclick = () => {
       const shell = instance.shell();
@@ -187,24 +187,7 @@ export function mountMotionHost(root: HTMLElement, mount: Mount) {
   button(label("注册试播", "Register and play"), () => {
     if (unregister) return;
     effect.textContent = "registered";
-    unregister = registerMotionEffect({
-      id: "station.opening",
-      version: "1",
-      targets: ["valve"],
-      label: label("开度", "Opening"),
-      fields: [{ key: "percent", label: "%", min: 0, max: 100, initial: 0, bindable: true }],
-      create: () => ({
-        frame: (seconds, { percent }) => {
-          const text = percent + "%";
-          if (effect.textContent !== "frame " + text) effect.textContent = "frame " + text;
-          return { text, x: 8 * Math.sin(seconds * 2), y: 4 };
-        },
-        dispose() {
-          effect.textContent = "disposed";
-        },
-      }),
-      staticFrame: ({ percent }) => percent + "%",
-    });
+    unregister = registerOpening(effect, label("开度", "Opening"));
   });
   function remove() {
     unregister?.();
@@ -237,20 +220,8 @@ export function mountMotionHost(root: HTMLElement, mount: Mount) {
     const shell = instance.shell();
     if (!shell || !stage) return;
     if (!link.textContent) validate(shell);
-    const report = stage.inspectMotion?.("pump");
-    const input = report?.rotation?.inputs[0];
-    const metrics = stage.getMotionMetrics?.();
     const expected = reviewPump(baseline, simulating ? stationFrames.stopped.values : values());
-    const text = [
-      report?.source,
-      report?.rotation?.feedback + " / " + expected,
-      report?.paused ? "paused" : report?.rotation?.playback,
-      input && !input.visible && !("value" in input) ? "redacted" : "—",
-      metrics?.level,
-      metrics?.reason,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const text = formatDiagnostics(stage, expected);
     if (diagnostics.textContent !== text) diagnostics.textContent = text;
   }, 200);
   return () => {
@@ -259,4 +230,41 @@ export function mountMotionHost(root: HTMLElement, mount: Mount) {
     page.before(root);
     page.remove();
   };
+}
+
+function registerOpening(effect: HTMLElement, title: string) {
+  return registerMotionEffect({
+    id: "station.opening",
+    version: "1",
+    targets: ["valve"],
+    label: title,
+    fields: [{ key: "percent", label: "%", min: 0, max: 100, initial: 0, bindable: true }],
+    create: () => ({
+      frame: (seconds, { percent }) => {
+        const text = percent + "%";
+        if (effect.textContent !== "frame " + text) effect.textContent = "frame " + text;
+        return { text, x: 8 * Math.sin(seconds * 2), y: 4 };
+      },
+      dispose() {
+        effect.textContent = "disposed";
+      },
+    }),
+    staticFrame: ({ percent }) => percent + "%",
+  });
+}
+function formatDiagnostics(stage: StageHandle, expected: ReturnType<typeof reviewPump>) {
+  const report = stage.inspectMotion?.("pump");
+  const input = report?.rotation?.inputs[0];
+  const metrics = stage.getMotionMetrics?.();
+
+  return [
+    report?.source,
+    report?.rotation?.feedback + " / " + expected,
+    report?.paused ? "paused" : report?.rotation?.playback,
+    input && !input.visible && !("value" in input) ? "redacted" : "—",
+    metrics?.level,
+    metrics?.reason,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

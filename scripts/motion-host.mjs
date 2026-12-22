@@ -39,6 +39,14 @@ try {
     await check("stopped / stopped");
     await click("恢复推送");
     await check("running / running");
+    await click("模拟停机");
+    await check("stopped / stopped");
+    await panel.locator("select").last().selectOption("offline");
+    await check("stopped / stopped");
+    await panel.locator("select").first().selectOption("display");
+    await check("live · empty / empty");
+    await panel.locator("select").last().selectOption("running");
+    await check("running / running");
     await panel.locator("select").first().selectOption("edit");
     await click("修复引用");
     await check("changed");

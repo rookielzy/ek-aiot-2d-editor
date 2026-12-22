@@ -9,7 +9,7 @@ pnpm -C apps/react-playground dev --port 5482
 
 ## 嵌入
 
-[Vue 入口](../apps/playground/src/main.ts) 创建独立 Pinia，初始化文档后通过组件 ref 和 `stage-ready` 获取两个句柄。[React 入口](../apps/react-playground/src/main.tsx) 传入 `initialDocument`，使用 `shellRef` 和 `onStageHandleChange`。保留各入口的样式导入，给容器分配高度。
+[Vue 入口](../apps/playground/src/mountMotionShell.ts) 创建独立 Pinia，初始化文档后通过组件 ref 和 `stage-ready` 获取两个句柄。[React 入口](../apps/react-playground/src/main.tsx) 传入 `initialDocument`，使用 `shellRef` 和 `onStageHandleChange`。保留各入口的样式导入，给容器分配高度。
 
 两个入口共用 [mountMotionHost](../apps/shared/motionHostControls.ts)。挂载适配器接收初始文档、受控属性和 Stage 回调，返回读取壳实例的函数、更新属性的函数和卸载函数。在单页应用移除容器前调用 `mountMotionHost` 的返回函数，清除诊断定时器、监听、效果和框架实例。示例的「重建」会丢弃本次编辑，重新加载初始文档。
 

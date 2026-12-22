@@ -4,6 +4,7 @@ import {
   createHeadlessEditor,
   createSetMotionEventsCommand,
   checkMotionPublish,
+  parseEditorDocumentJson,
 } from "@ek-aiot/2d-editor-core";
 import { createHostDocument, reviewPump, repairValve } from "../../../shared/motionHost";
 import { stationFrames } from "../../../shared/station";
@@ -31,4 +32,12 @@ it("replays pump feedback without a canvas and repairs only the broken valve lin
       { event: "host", name: "locate" },
     ],
   );
+
+  const repaired = editor.exportDocument();
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(doc);
+  editor.redo();
+  const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  if (!parsed.ok) throw Error(parsed.error);
+  expect(parsed.value).toEqual(repaired);
 });
