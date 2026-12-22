@@ -20,3 +20,5 @@ unsubscribe();
 - 交互支持 `click`、`dblclick`、`enter`、`leave`、`press`、`release`、`longpress`、`focus`、`blur`、`confirm`。来源默认为自身。进入和聚焦的轮廓维持到移出和失焦。用 Tab 聚焦，Enter 或空格确认。
 - `scene-enter` 和 `scene-exit` 表示场景边界。事件高亮的 `start`、`cycle`、`complete`、`stop` 可以按来源节点和可选的 `sourceRuleId` 联动。退出时释放当前场景的全部轮廓。
 - `durationMs` 每轮默认 1000 毫秒，`count` 默认 1。`retrigger` 可选 restart、ignore、queue、smooth（默认，从当前亮度重新开始）、merge（合为一次待播）和 parallel。queue 的等待数与 parallel 的活动数由 `limit` 限定，默认 2，最多 8。
+
+需要可见的退场高亮时，先调用 `handle.motionEvents.leaveScene()`，收到对应规则的 `complete` 后再切换模式或销毁。直接卸载会同步停止并清理，无法显示退出帧。静态观看或暂停时请直接卸载。每个实例每秒最多处理 256 次规则触发，同时最多 128 个高亮，联动链禁止重复规则且最多 12 层。监听 `limited` 的 `reason` 可区分循环、频率、活动数和队列等限制。

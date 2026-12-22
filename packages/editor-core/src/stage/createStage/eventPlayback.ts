@@ -1,3 +1,4 @@
+import { interactionEvents } from "../../runtime/motionEvents";
 import { bindEventSource } from "./eventSource";
 import type Konva from "konva";
 import type { MotionEventRule, MotionEvents, MotionNotice } from "../../runtime/motionEvents";
@@ -41,7 +42,13 @@ export function createEventPlayback(
     if (notifying) return;
     notifying = true;
     try {
-      for (const listener of [...listeners]) listener({ ...event });
+      for (const listener of [...listeners]) {
+        try {
+          listener({ ...event });
+        } catch (error) {
+          window.reportError?.(error);
+        }
+      }
     } finally {
       notifying = false;
     }
@@ -157,20 +164,7 @@ export function createEventPlayback(
   function syncSources() {
     const ids = new Set<string>();
     for (const { rule, targetId } of tracks) {
-      if (
-        [
-          "click",
-          "dblclick",
-          "press",
-          "release",
-          "longpress",
-          "enter",
-          "leave",
-          "focus",
-          "blur",
-          "confirm",
-        ].includes(rule.event)
-      )
+      if (!leaving && interactionEvents.some((event) => event === rule.event))
         ids.add(rule.sourceId ?? targetId);
     }
     for (const [id, source] of sources) {
@@ -179,6 +173,8 @@ export function createEventPlayback(
         !nodes.get(id)?.visual.visible ||
         renders.get(id)?.group !== source.group
       ) {
+        for (const t of tracks)
+          if (held(t.rule) && (t.rule.sourceId ?? t.targetId) === id) cancel(t);
         source.remove();
         sources.delete(id);
       }
@@ -204,10 +200,17 @@ export function createEventPlayback(
       );
     }
   }
+  let leaving = false;
+  function leaveScene() {
+    if (!enabled || leaving || notifying) return;
+    leaving = true;
+    syncSources();
+    send({ type: "scene-exit", targetId: "" });
+  }
   function exit() {
     if (!enabled) return;
+    leaveScene();
     enabled = false;
-    send({ type: "scene-exit", targetId: "" });
     tracks = [];
     syncSources();
     for (const run of [...runs]) cancel(run.track);
@@ -235,17 +238,20 @@ export function createEventPlayback(
     exit();
     tracks = next;
     if (!nodes.size) return;
+    leaving = false;
     enabled = true;
     syncSources();
     send({ type: "scene-enter", targetId: "" });
   }
   const api: MotionEvents = {
+    leaveScene,
     subscribe(fn) {
       if (!disposed) listeners.add(fn);
       return () => listeners.delete(fn);
     },
     emit(targetId, name) {
-      if (enabled && !notifying && nodes.has(targetId)) send({ type: "host", targetId, name });
+      if (enabled && !leaving && !notifying && nodes.has(targetId))
+        send({ type: "host", targetId, name });
     },
     stop(id, ruleId) {
       if (!enabled || notifying) return;

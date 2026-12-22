@@ -1,3 +1,4 @@
+import { mockMotionEvents } from "../../../editor-core/src/__tests__/mockMotionEvents";
 import { createUuid } from "@ek-aiot/uuid";
 import { createApp, h, nextTick, reactive } from "vue";
 import { createPinia, setActivePinia } from "pinia";
@@ -44,7 +45,7 @@ function createStageHandle(): StageHandle {
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
-    motionEvents: { emit: vi.fn(), stop: vi.fn(), subscribe: vi.fn() },
+    motionEvents: mockMotionEvents(),
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn(),

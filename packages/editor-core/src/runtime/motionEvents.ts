@@ -1,4 +1,4 @@
-const triggers = [
+export const interactionEvents = [
   "click",
   "dblclick",
   "enter",
@@ -9,6 +9,9 @@ const triggers = [
   "focus",
   "blur",
   "confirm",
+] as const;
+const triggers = [
+  ...interactionEvents,
   "scene-enter",
   "scene-exit",
   "start",
@@ -90,6 +93,7 @@ export type MotionNotice = {
     | "active-limit";
 };
 export interface MotionEvents {
+  leaveScene(): void;
   subscribe(listener: (notice: MotionNotice) => void): () => void;
   emit(targetId: string, name: string): void;
   stop(targetId: string, ruleId?: string): void;

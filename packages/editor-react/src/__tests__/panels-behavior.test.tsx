@@ -1,3 +1,4 @@
+import { mockMotionEvents } from "../../../editor-core/src/__tests__/mockMotionEvents";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -128,7 +129,7 @@ function createMockStageHandle(): StageHandle {
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
-    motionEvents: { emit: vi.fn(), stop: vi.fn(), subscribe: vi.fn() },
+    motionEvents: mockMotionEvents(),
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn(),

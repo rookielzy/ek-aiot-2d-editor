@@ -1,3 +1,4 @@
+import { mockMotionEvents } from "../../../editor-core/src/__tests__/mockMotionEvents";
 import { stationDocument, stationReadings } from "../../../../test-support/scopedReadingsFixture";
 import { pipeResponse } from "../../../../test-support/pipeFixture";
 import { measurementResponse } from "../../../../test-support/measurementFixture";
@@ -50,7 +51,7 @@ function createStageHandle(): StageHandle {
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
-    motionEvents: { emit: vi.fn(), stop: vi.fn(), subscribe: vi.fn() },
+    motionEvents: mockMotionEvents(),
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn(),

@@ -1,3 +1,4 @@
+import { mockMotionEvents } from "../../../editor-core/src/__tests__/mockMotionEvents";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -82,7 +83,7 @@ function createStage(): StageHandle {
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
-    motionEvents: { emit: vi.fn(), stop: vi.fn(), subscribe: vi.fn() },
+    motionEvents: mockMotionEvents(),
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn((values) => {

@@ -3444,38 +3444,57 @@ it("eases time independently of the mapping and retargets from the visible angle
   expect(angle()).toBe(0);
 });
 
-it.each([
-  ["restart", 5, 1, 0],
-  ["smooth", 5, 1, 0],
-  ["ignore", 1, 1, 4],
-  ["queue", 3, 3, 2],
-  ["merge", 2, 2, 3],
-  ["parallel", 2, 2, 3],
-] as const)("bounds five host events with %s", (retrigger, starts, completions, rejections) => {
-  const { handle } = setup();
-  const { frame } = manualFrames();
-  const node = device();
-  node.motion = {
-    events: [{ id: "pulse", event: "host", name: "locate", color: "#112233", retrigger, count: 2 }],
-  };
-  handle.setNodes([node]);
-  const log: string[] = [];
-  handle.motionEvents.subscribe((e) => log.push(e.reason ?? e.type));
-  handle.setMode(EditorMode.DISPLAY);
-  for (let i = 0; i < 5; i++) handle.motionEvents.emit("device", "locate");
-  frame(0);
-  frame(2000);
-  frame(4000);
-  frame(6000);
-  expect(log.filter((t) => t === "start")).toHaveLength(starts);
-  expect(log.filter((t) => t === "complete")).toHaveLength(completions);
-  expect(log.filter((t) => t === "cycle")).toHaveLength(completions * 2);
-  expect(
-    log.filter((t) => ["ignored", "queue-limit", "merged", "parallel-limit"].includes(t)),
-  ).toHaveLength(rejections);
-  expect(handle.stage.find(".motion-event")).toHaveLength(0);
+describe.each(["click", "host"] as const)("five %s events", (event) => {
+  it.each([
+    ["restart", 5, 1, 0],
+    ["smooth", 5, 1, 0],
+    ["ignore", 1, 1, 4],
+    ["queue", 3, 3, 2],
+    ["merge", 2, 2, 3],
+    ["parallel", 2, 2, 3],
+  ] as const)("bounds retriggers with %s", (retrigger, starts, completions, rejections) => {
+    const { handle } = setup();
+    const { frame } = manualFrames();
+    const node = device();
+    node.motion = {
+      events: [
+        {
+          id: "pulse",
+          event,
+          ...(event === "host" ? { name: "locate" } : {}),
+          color: "#112233",
+          retrigger,
+          count: 2,
+        },
+      ],
+    };
+    handle.setNodes([node]);
+    const log: string[] = [];
+    handle.motionEvents.subscribe((e) => log.push(e.reason ?? e.type));
+    handle.setMode(EditorMode.DISPLAY);
+    for (let i = 0; i < 5; i++) {
+      if (event === "host") handle.motionEvents.emit("device", "locate");
+      else handle.stage.findOne("#device")!.fire("click");
+    }
+    frame(0);
+    frame(2000);
+    frame(4000);
+    frame(6000);
+    expect(log.filter((t) => t === "start")).toHaveLength(starts);
+    expect(log.filter((t) => t === "complete")).toHaveLength(completions);
+    expect(log.filter((t) => t === "cycle")).toHaveLength(completions * 2);
+    const reason = {
+      ignore: "ignored",
+      queue: "queue-limit",
+      parallel: "parallel-limit",
+      merge: "merged",
+      restart: "",
+      smooth: "",
+    }[retrigger];
+    expect(log.filter((t) => t === reason)).toHaveLength(rejections);
+    expect(handle.stage.find(".motion-event")).toHaveLength(0);
+  });
 });
-
 it("routes inputs only in playback and terminates cyclic lifecycle links", () => {
   const { handle, onSelectionChange, mouse } = setup();
   const valve = { ...device(), id: "valve" };
@@ -3587,4 +3606,31 @@ it("isolates touch, pointer and host lifecycle across two stages", () => {
   off();
   first.setMode(EditorMode.EDIT);
   expect(log).toHaveLength(7);
+});
+
+it("plays scene exit before teardown and releases hover when the source disappears", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const valve = { ...device(), id: "valve" };
+  valve.motion = {
+    events: [
+      { id: "hover", event: "enter", sourceId: "device", color: "#112233" },
+      { id: "bye", event: "scene-exit", color: "#aa2255" },
+    ],
+  };
+  handle.setNodes([device(), valve]);
+  const log: string[] = [];
+  handle.motionEvents.subscribe((e) => log.push(e.type));
+  handle.setMode(EditorMode.DISPLAY);
+  handle.stage.findOne("#device")!.fire("mouseenter");
+  handle.setNodes([valve]);
+  expect(handle.stage.find(".motion-event")).toHaveLength(0);
+  handle.motionEvents.leaveScene();
+  frame(0);
+  frame(500);
+  expect(handle.stage.find(".motion-event")).toHaveLength(1);
+  frame(1000);
+  expect(log.at(-1)).toBe("complete");
+  handle.setMode(EditorMode.EDIT);
+  expect(log.filter((e) => e === "scene-exit")).toHaveLength(1);
 });
