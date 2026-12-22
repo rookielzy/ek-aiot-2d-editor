@@ -21,6 +21,10 @@ import {
   type SimulationRow,
   collectRequiredBindingSources,
   VIEWER_LABELS,
+  MOTION_QUALITIES,
+  formatMotionMetrics,
+  type MotionQuality,
+  type MotionMetrics,
   viewerPreference,
   changeViewer,
   MOTION_PREVIEW_RATES,
@@ -490,6 +494,18 @@ const underlayUiRuntime = {
     edit((editorStore) => editorStore.removeCanvasUnderlay());
   },
 };
+const metrics = shallowRef<MotionMetrics>();
+watch(
+  [stageHandle, () => props.mode],
+  ([handle, mode], _, cleanup) => {
+    if (!handle || mode === EditorMode.EDIT) return;
+    const stop = handle.observeMotionMetrics?.((value) => {
+      metrics.value = value;
+    });
+    if (stop) cleanup(stop);
+  },
+  { immediate: true },
+);
 const viewer = shallowRef<MotionViewer>({});
 const effectiveViewer = computed(() => props.motionViewer ?? viewer.value);
 const rows = shallowRef<SimulationRow[] | null>(null);
@@ -1455,6 +1471,24 @@ defineExpose({
                 }}
               </summary>
               <div>
+                <select
+                  name="viewerQuality"
+                  :aria-label="viewerLabels.quality"
+                  :value="viewer.quality ?? 'auto'"
+                  @change="
+                    viewer = {
+                      ...viewer,
+                      quality: ($event.target as HTMLSelectElement).value as MotionQuality,
+                    }
+                  "
+                >
+                  <option v-for="key in MOTION_QUALITIES" :key="key" :value="key">
+                    {{ viewerLabels[key] }}
+                  </option>
+                </select>
+                <span data-motion-metrics class="text-xs">{{
+                  formatMotionMetrics(viewerLabels, metrics)
+                }}</span>
                 <select
                   v-if="props.mode === EditorMode.PREVIEW"
                   name="viewerSource"

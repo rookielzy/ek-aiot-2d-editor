@@ -186,6 +186,25 @@ export async function verifyPipePlayback(
   frame(10100);
   expect(findStage()).toBe(stage);
   expect(offset()).toBeCloseTo(22);
+  const quality = container.querySelector<HTMLSelectElement>('[name="viewerQuality"]')!;
+  expect(Array.from(quality.options, (o) => o.value)).toEqual([
+    "auto",
+    "high",
+    "balanced",
+    "performance",
+    "static",
+  ]);
+  await run(() => {
+    quality.value = "static";
+    quality.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  frame(10200);
+  expect(offset()).toBeCloseTo(22);
+  expect(container.querySelector("[data-motion-metrics]")?.textContent).toContain("100.0 ms");
+  await run(() => {
+    quality.value = "auto";
+    quality.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   const temperature = () =>
     findStage().findOne<Konva.Group>("#device")!.findOne<Konva.Text>("Text")!.text();
   await display(false, forward, "none");

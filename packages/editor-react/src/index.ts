@@ -196,6 +196,8 @@ export type {
   SnappingConfig,
   Emphasis,
   HostAlarms,
+  MotionMetrics,
+  MotionQuality,
   MotionViewer,
   MotionPreference,
   StageHandle,

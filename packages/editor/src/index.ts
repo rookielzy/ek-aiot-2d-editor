@@ -200,6 +200,8 @@ export type {
   SetCanvasUnderlayInput,
   Emphasis,
   HostAlarms,
+  MotionMetrics,
+  MotionQuality,
   MotionViewer,
   MotionPreference,
   StageHandle,

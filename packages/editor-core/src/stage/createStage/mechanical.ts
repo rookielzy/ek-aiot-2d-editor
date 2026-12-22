@@ -211,6 +211,7 @@ export function createMechanicalPlayback(rate: (id: string) => number) {
       for (const update of updates) update(values, issues);
     }) satisfies Update,
     playing: (id: string) => moving.has(id),
+    count: () => moving.size,
     active: () => moving.size > 0,
     advance(seconds: number) {
       for (const [parts, body] of follow) alignLocalOverlay(parts, body);

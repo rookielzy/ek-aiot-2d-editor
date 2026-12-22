@@ -3891,3 +3891,123 @@ it("cancels the player and restores the latest live packet on pause, reset and e
     if (release !== player.close) player.play();
   }
 });
+
+it("reports measured frame intervals and stops only the static viewer", () => {
+  const a = setup().handle,
+    b = setup().handle;
+  const { frame, pending } = manualFrames();
+  for (const handle of [a, b]) {
+    handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+    handle.setNodes([pipe("one"), pipe("two")]);
+    handle.setMode(EditorMode.DISPLAY);
+  }
+  frame(0);
+  frame(21);
+  expect(a.getMotionMetrics?.()).toMatchObject({
+    activeCount: 2,
+    frameIntervalMs: 21,
+    level: "high",
+  });
+  a.setMotionViewer({ quality: "static" });
+  expect(a.getMotionMetrics?.()).toMatchObject({
+    activeCount: 0,
+    level: "static",
+    reason: "manual",
+  });
+  expect(pending.size).toBe(1);
+  expect(b.getMotionMetrics?.()?.activeCount).toBe(2);
+  b.destroy();
+  expect(pending.size).toBe(0);
+});
+
+it("simplifies decoration before stopping motion and measures receipt through world draw", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([
+    pipe("one", { flowStyle: { kind: "arrows", width: 4, spacing: 16, color: "#123456" } }),
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  const line = overlay(handle.stage, "one");
+  expect(line.getAttrs().sceneFunc).toBeTypeOf("function");
+  frame(0);
+  for (let n = 1; n <= 12; n++) frame(n * 50);
+  expect(handle.getMotionMetrics?.()).toMatchObject({
+    level: "balanced",
+    reason: "slow",
+    activeCount: 1,
+  });
+  expect(line.getAttrs().sceneFunc).toBeUndefined();
+  for (let n = 13; n <= 36; n++) frame(n * 50);
+  expect(handle.getMotionMetrics?.()).toMatchObject({ level: "transitions", degradations: 3 });
+  expect(pending.size).toBe(0);
+  handle.setMotionViewer({ quality: "high" });
+  expect(line.getAttrs().sceneFunc).toBeTypeOf("function");
+  const now = vi.spyOn(performance, "now").mockReturnValue(3000);
+  handle.setBindingValues({});
+  now.mockReturnValue(3027);
+  line.getLayer()!.draw();
+  expect(handle.getMotionMetrics?.()?.updateLatencyMs).toBe(27);
+});
+
+it("suspends an offscreen canvas and restores the latest reverse state at low zoom", () => {
+  let intersect = (visible: boolean) => {
+    void visible;
+  };
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = (visible) => callback([{ isIntersecting: visible }]);
+      }
+      observe() {}
+      disconnect = disconnect;
+    },
+  );
+  const { handle } = setup();
+  const { pending } = manualFrames();
+  handle.setNodes([measuredPipe]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({ "pump:state": 1, "pump:speed": 20 });
+  intersect(false);
+  handle.setBindingValues({ "pump:state": 2, "pump:speed": 40 });
+  expect(handle.getMotionMetrics?.()).toMatchObject({ activeCount: 0, reason: "offscreen" });
+  expect(pending.size).toBe(0);
+  handle.zoomBy(0.1);
+  intersect(true);
+  expect(handle.getMotionMetrics?.()).toMatchObject({ reason: "zoom", activeCount: 1 });
+  expect(handle.stage.findOne<Konva.Text>(".pipe-state")?.text()).toContain("40");
+  handle.resetView();
+  expect(handle.getMotionMetrics?.()?.level).toBe("high");
+  handle.destroy();
+  expect(disconnect).toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+it("delivers the last draw when motion stops inside the observer throttle window", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  handle.setNodes([measuredPipe]);
+  handle.setMode(EditorMode.DISPLAY);
+  const layer = overlay(handle.stage, "measured").getLayer()!;
+  const now = vi.spyOn(performance, "now").mockReturnValue(100);
+  const listener = vi.fn();
+  const stop = handle.observeMotionMetrics!(listener);
+  handle.setBindingValues({ "pump:state": 1, "pump:speed": 20 });
+  layer.draw();
+  frame(0);
+  frame(16);
+  now.mockReturnValue(120);
+  handle.setBindingValues({ "pump:state": 0, "pump:speed": 20 });
+  now.mockReturnValue(127);
+  layer.draw();
+  expect(listener).toHaveBeenLastCalledWith(
+    expect.objectContaining({ activeCount: 0, updateLatencyMs: 7 }),
+  );
+  expect(pending.size).toBe(0);
+  stop();
+  listener.mockClear();
+  handle.setMotionViewer({ quality: "high" });
+  expect(listener).not.toHaveBeenCalled();
+});

@@ -887,6 +887,8 @@ export function createRotationPlayback(
     sync,
     updateReadings,
     advance,
+    count: () =>
+      Array.from(bodies).filter(([node, body]) => rate(node.id) && needsRotationFrame(body)).length,
     isMoving: () => moving,
     clear,
   };

@@ -1,9 +1,27 @@
 import { EditorMode } from "../types/interaction";
-import type { MotionPreference, MotionViewer } from "../stage/createStage/publicTypes";
+import type {
+  MotionPreference,
+  MotionViewer,
+  MotionMetrics,
+} from "../stage/createStage/publicTypes";
 
 export const VIEWER_LABELS = {
   "zh-CN": {
     title: "观看控制",
+    quality: "播放画质",
+    auto: "自动",
+    high: "高质量",
+    balanced: "均衡",
+    performance: "性能优先",
+    transitions: "仅过渡",
+    slow: "连续慢帧",
+    zoom: "低缩放",
+    hidden: "后台",
+    offscreen: "屏外",
+    manual: "手动",
+    active: "活动",
+    interval: "帧间隔",
+    latency: "更新延迟",
     target: "播放范围",
     all: "整张画布",
     pause: "暂停",
@@ -20,6 +38,20 @@ export const VIEWER_LABELS = {
   },
   "en-US": {
     title: "Playback",
+    quality: "Playback quality",
+    auto: "Auto",
+    high: "High",
+    balanced: "Balanced",
+    performance: "Performance",
+    transitions: "Transitions only",
+    slow: "Slow frames",
+    zoom: "Zoomed out",
+    hidden: "Hidden",
+    offscreen: "Offscreen",
+    manual: "Manual",
+    active: "Active",
+    interval: "Frame interval",
+    latency: "Update latency",
     target: "Playback scope",
     all: "Canvas",
     pause: "Pause",
@@ -58,4 +90,23 @@ export function changeViewer(
 
 export function usesLiveInput(mode: EditorMode, source: MotionViewer["previewSource"]) {
   return mode === EditorMode.DISPLAY || (mode === EditorMode.PREVIEW && source === "live");
+}
+
+export const MOTION_QUALITIES = ["auto", "high", "balanced", "performance", "static"] as const;
+export function formatMotionMetrics(
+  labels: (typeof VIEWER_LABELS)["en-US"],
+  metrics?: MotionMetrics,
+) {
+  if (!metrics) return "";
+  const ms = (value: number | null) => (value === null ? "—" : value.toFixed(1) + " ms");
+  const { level, reason, activeCount, frameIntervalMs, updateLatencyMs } = metrics;
+  return [
+    labels[level],
+    reason && labels[reason],
+    labels.active + " " + activeCount,
+    labels.interval + " " + ms(frameIntervalMs),
+    labels.latency + " " + ms(updateLatencyMs),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

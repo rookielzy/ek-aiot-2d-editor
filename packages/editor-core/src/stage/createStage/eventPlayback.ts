@@ -266,6 +266,8 @@ export function createEventPlayback(
       [...runs]
         .filter((run) => run.track.targetId === id)
         .map((run) => "events:" + run.track.rule.id),
+    count: () =>
+      [...runs].filter(({ track }) => !held(track.rule) && rate(track.targetId) > 0).length,
     active,
     advance,
     sync,

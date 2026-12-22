@@ -882,6 +882,8 @@ export function createStage(
     motionEvents: runtimeDisplay.motionEvents,
     seekSimulation: runtimeDisplay.seekSimulation,
     setMotionSimulation: runtimeDisplay.setMotionSimulation,
+    getMotionMetrics: runtimeDisplay.getMotionMetrics,
+    observeMotionMetrics: runtimeDisplay.observeMotionMetrics,
     setMotionViewer: runtimeDisplay.setMotionViewer,
     setMotionPreview: runtimeDisplay.setMotionPreview,
     setBindingValues: runtimeDisplay.setBindingValues,

@@ -185,11 +185,23 @@ export interface MotionPreference {
   rate?: MotionPreview["rate"];
 }
 export type HostAlarms = Readonly<Record<string, { active: boolean; acknowledged: boolean }>>;
+export type MotionQuality = "auto" | "high" | "balanced" | "performance" | "static";
+export interface MotionMetrics {
+  level: Exclude<MotionQuality, "auto"> | "transitions";
+  reason: "manual" | "slow" | "zoom" | "hidden" | "offscreen" | null;
+  activeCount: number;
+  frameIntervalMs: number | null;
+  updateLatencyMs: number | null;
+  degradations: number;
+}
 export interface MotionViewer extends MotionPreference {
+  quality?: MotionQuality;
   previewSource?: "none" | "live";
   objects?: Readonly<Record<string, MotionPreference>>;
 }
 export interface StageHandle {
+  getMotionMetrics?: () => MotionMetrics;
+  observeMotionMetrics?: (listener: (metrics: MotionMetrics) => void) => () => void;
   inspectMotion?: (
     nodeId: string,
   ) => import("../../runtime/motionDiagnostics").MotionReport | undefined;

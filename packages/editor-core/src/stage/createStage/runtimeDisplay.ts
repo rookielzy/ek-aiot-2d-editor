@@ -28,6 +28,7 @@ import type {
 } from "../../types/runtime";
 
 import { resolvePipeFlowState } from "../../runtime/pipeFlow";
+import { createMotionQuality } from "./motionQuality";
 import { createPlaybackClock } from "./playbackClock";
 import { formatBindingRuntimeText } from "../bindingText";
 import type {
@@ -36,12 +37,15 @@ import type {
   EditBindingOverlaysPayload,
   HostAlarms,
   MotionViewer,
+  MotionMetrics,
   MotionPreview,
 } from "./publicTypes";
 import type { NodeRenderRef } from "../types";
 
 import { createEventPlayback } from "./eventPlayback";
 export interface RuntimeDisplayHandle {
+  getMotionMetrics: () => MotionMetrics;
+  observeMotionMetrics: StageHandle["observeMotionMetrics"];
   inspectMotion: StageHandle["inspectMotion"];
   setMotionSources: StageHandle["setMotionSources"];
   motionEvents: StageHandle["motionEvents"];
@@ -135,6 +139,30 @@ export function createRuntimeDisplay(params: {
   let hostAlarms: HostAlarms = {};
   let viewer: MotionViewer = {};
   let mode = params.getMode();
+  const quality = createMotionQuality(
+    params.worldLayer,
+    params.worldGroup,
+    () =>
+      destroyed || replay || preview?.paused
+        ? 0
+        : events.count() +
+          Number(emphasis.active()) +
+          styles.count() +
+          movingFlowOverlays.size +
+          rolls.count() +
+          mechanical.count() +
+          fills.count() +
+          traces.count() +
+          transforms.count() +
+          rotation.count(),
+    onMotionPreferenceChange,
+  );
+  function simplified() {
+    return quality.level !== "high";
+  }
+  function emphasisRate(id: string) {
+    return quality.level === "performance" ? 0 : rate(id);
+  }
   const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const illustrations = new Map<string, Konva.Text>();
   function onMotionPreferenceChange() {
@@ -144,11 +172,15 @@ export function createRuntimeDisplay(params: {
   media?.addEventListener?.("change", onMotionPreferenceChange);
   function motionMode(id: string) {
     const local = viewerPreference(viewer, id);
-    if (viewer.mode === "static" || local.mode === "static") return "static";
+    if (quality.level === "static" || viewer.mode === "static" || local.mode === "static")
+      return "static";
     if (media?.matches || viewer.mode === "reduced" || local.mode === "reduced") return "reduced";
     return "full";
   }
   function rate(id: string, measured = false) {
+    return quality.level === "transitions" ? 0 : transitionRate(id, measured);
+  }
+  function transitionRate(id: string, measured = false) {
     const local = viewerPreference(viewer, id);
     const preference = motionMode(id);
     if (paused || viewer.paused || local.paused || preference === "static") return 0;
@@ -210,9 +242,11 @@ export function createRuntimeDisplay(params: {
     const wasLive = live();
     if (alarms) hostAlarms = alarms;
     viewer = next;
+    quality.select(next.quality);
     if (wasLive !== live()) clearPreview();
     syncMotionState();
     refreshBindingTexts();
+    quality.publish(true);
   }
   let previousFlow = new WeakMap<
     Konva.Line,
@@ -220,13 +254,20 @@ export function createRuntimeDisplay(params: {
   >();
   const movingFlowOverlays = new Map<Konva.Line, number>();
   const events = createEventPlayback(params, rate, syncClock);
-  const emphasis = createEmphasisPlayback(params.worldGroup, rate);
-  const styles = createStylePlayback(rate, params);
+  const emphasis = createEmphasisPlayback(params.worldGroup, emphasisRate);
+  const styles = createStylePlayback(emphasisRate, params);
   const configureFlow = createFlowPainter();
   const rolls = createTransitions();
   const mechanical = createMechanicalPlayback(rate);
-  const fills = createFillPlayback(rate, (id) => motionMode(id) !== "full");
-  const traces = createTracePlayback(rate, (id) => motionMode(id) !== "full");
+  const fills = createFillPlayback(
+    (id) => (simplified() ? 0 : rate(id)),
+    transitionRate,
+    (id) => motionMode(id) !== "full",
+  );
+  const traces = createTracePlayback(
+    (id) => (simplified() ? 0 : rate(id)),
+    (id) => simplified() || motionMode(id) !== "full",
+  );
   const transforms = createBodyPlayback(rate);
   const rotation = createRotationPlayback(
     params.uiLayer,
@@ -242,6 +283,7 @@ export function createRuntimeDisplay(params: {
   );
   const clock = createPlaybackClock(tick);
   function tick(delta: number) {
+    if (!replay) quality.frame(delta * 1000);
     const seconds = delta * (preview?.rate ?? 1);
     events.advance(seconds);
     if (emphasis.advance(delta)) syncClock();
@@ -288,20 +330,22 @@ export function createRuntimeDisplay(params: {
   }
 
   function syncClock(): void {
-    clock.setRunning(
+    const running =
+      !quality.suspended() &&
       !replay &&
-        !(preview?.paused ?? paused) &&
-        (events.active() ||
-          emphasis.active() ||
-          styles.active() ||
-          movingFlowOverlays.size > 0 ||
-          rolls.active() ||
-          mechanical.active() ||
-          fills.active() ||
-          traces.active() ||
-          transforms.active() ||
-          rotation.isMoving()),
-    );
+      !(preview?.paused ?? paused) &&
+      (events.active() ||
+        emphasis.active() ||
+        styles.active() ||
+        movingFlowOverlays.size > 0 ||
+        rolls.active() ||
+        mechanical.active() ||
+        fills.active() ||
+        traces.active() ||
+        transforms.active() ||
+        rotation.isMoving());
+    quality.setRunning(running);
+    clock.setRunning(running);
   }
 
   function clearPreview() {
@@ -384,6 +428,7 @@ export function createRuntimeDisplay(params: {
       mode = params.getMode();
       hostAlarms = {};
       viewer = {};
+      quality.select();
       paused = false;
     }
     if (
@@ -477,7 +522,7 @@ export function createRuntimeDisplay(params: {
     else mechanical.clear();
     movingFlowOverlays.clear();
 
-    let budget = 512;
+    let budget = simplified() ? 0 : 512;
     const showOverlay = live();
     if (refreshIllustrations) {
       for (const marker of illustrations.values()) marker.getParent()?.destroy();
@@ -677,7 +722,7 @@ export function createRuntimeDisplay(params: {
           JSON.stringify([meter.pointId, propertyId]),
           value,
           meter.rollMs,
-          rate(nodeId),
+          transitionRate(nodeId),
           (n, active) =>
             shape.text(
               active
@@ -700,6 +745,7 @@ export function createRuntimeDisplay(params: {
     nextPipeBindingValues?: PipeBindingValues,
     nextIssues: FeedbackIssues = {},
   ): void {
+    if (live() && !simulation) quality.receive();
     bindingValues = nextBindingValues;
     nodeBindingValues = nextNodeBindingValues;
     nodeEnumLabels = nextNodeEnumLabels;
@@ -714,6 +760,7 @@ export function createRuntimeDisplay(params: {
   function destroy(): void {
     diagnosticSources = {};
     destroyed = true;
+    quality.destroy();
     events.destroy();
     media?.removeEventListener?.("change", onMotionPreferenceChange);
     illustrations.clear();
@@ -730,6 +777,8 @@ export function createRuntimeDisplay(params: {
   }
 
   return {
+    getMotionMetrics: quality.read,
+    observeMotionMetrics: quality.observe,
     setMotionSources(next) {
       if (!destroyed) diagnosticSources = next;
     },

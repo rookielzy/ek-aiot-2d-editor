@@ -80,6 +80,7 @@ export function createTransitions() {
     finish() {
       for (const id of states.keys()) if (!seen.has(id)) states.delete(id);
     },
+    count: () => moving.size,
     active: () => moving.size > 0,
     advance(seconds: number) {
       for (const [id, step] of moving) if (step(seconds)) moving.delete(id);

@@ -21,6 +21,10 @@ import {
   type SimulationRow,
   collectRequiredBindingSources,
   VIEWER_LABELS,
+  MOTION_QUALITIES,
+  formatMotionMetrics,
+  type MotionQuality,
+  type MotionMetrics,
   viewerPreference,
   changeViewer,
   MOTION_PREVIEW_RATES,
@@ -316,6 +320,10 @@ function ReactEditorShellContent({
     setTarget("");
   }, [shellMode]);
   const stageRef = useRef<StageHandle | null>(null);
+  const [metrics, setMetrics] = useState<MotionMetrics>();
+  useEffect(() => {
+    if (shellMode !== EditorMode.EDIT) return stageRef.current?.observeMotionMetrics?.(setMetrics);
+  }, [shellMode]);
   const [rotationEditor] = useState(() =>
     createRotationEditor((preview, action) => {
       if (preview) setRows(null);
@@ -1623,6 +1631,23 @@ function ReactEditorShellContent({
                       {labels.title} · {live ? labels.live : labels.none}
                     </summary>
                     <div>
+                      <select
+                        name="viewerQuality"
+                        aria-label={labels.quality}
+                        value={viewer.quality ?? "auto"}
+                        onChange={(e) =>
+                          setViewer({ ...viewer, quality: e.target.value as MotionQuality })
+                        }
+                      >
+                        {MOTION_QUALITIES.map((key) => (
+                          <option key={key} value={key}>
+                            {labels[key]}
+                          </option>
+                        ))}
+                      </select>
+                      <span data-motion-metrics className="text-xs">
+                        {formatMotionMetrics(labels, metrics)}
+                      </span>
                       {shellMode === EditorMode.PREVIEW && (
                         <select
                           name="viewerSource"

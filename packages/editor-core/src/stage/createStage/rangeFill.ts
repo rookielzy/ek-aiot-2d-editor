@@ -50,7 +50,11 @@ function liquid(group: Konva.Group, w: number, h: number, ratio: number, reverse
     wave.points([...points, w, edge, 0, edge]);
   };
 }
-export function createFillPlayback(rate: (id: string) => number, still: (id: string) => boolean) {
+export function createFillPlayback(
+  rate: (id: string) => number,
+  transitionRate: (id: string) => number,
+  still: (id: string) => boolean,
+) {
   const meters = createMeters();
   const applied = new Set<string>();
   const layers = new Set<Konva.Group>();
@@ -124,7 +128,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
           layer,
           w,
           h,
-          fallback?.held ? 0 : rate(id),
+          fallback?.held ? 0 : transitionRate(id),
           still(id) || !!fallback?.held,
         );
         continue;
@@ -211,6 +215,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       meters.clear();
     },
     playing: (id: string) => applied.has(id),
+    count: () => waves.size + meters.count(),
     active: () => waves.size > 0 || meters.active(),
     advance(seconds: number) {
       meters.advance(seconds);

@@ -255,6 +255,8 @@ export type {
   EditBindingOverlaysPayload,
   MotionPreview,
   HostAlarms,
+  MotionMetrics,
+  MotionQuality,
   MotionViewer,
   MotionPreference,
   ExportPngOptions,
@@ -476,6 +478,8 @@ export { createShellHotkeyScope, restoreShellFocus } from "./utils/shellHotkeySc
 export {
   usesLiveInput,
   VIEWER_LABELS,
+  MOTION_QUALITIES,
+  formatMotionMetrics,
   viewerPreference,
   changeViewer,
 } from "./runtime/motionViewer";

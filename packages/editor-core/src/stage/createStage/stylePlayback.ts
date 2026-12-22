@@ -150,6 +150,7 @@ export function createStylePlayback(rate: (id: string) => number, assets: StateA
       clear();
       elapsed.clear();
     },
+    count: () => animated.size,
     active: () => animated.size > 0,
     advance(seconds: number) {
       for (const [id, track] of animated) {

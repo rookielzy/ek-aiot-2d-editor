@@ -134,6 +134,7 @@ export function createBodyPlayback(rate: (id: string) => number) {
           : [],
       );
     },
+    count: () => Array.from(tracks.values()).filter((t) => !t.stopped && rate(t.node.id)).length,
     active: () => Array.from(tracks.values()).some((t) => !t.stopped && rate(t.node.id)),
   };
 }
