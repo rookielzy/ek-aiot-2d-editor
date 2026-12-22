@@ -1,3 +1,4 @@
+import { flowKeys } from "../types/schema";
 import { createUuid } from "@ek-aiot/uuid";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
@@ -98,18 +99,6 @@ function mergeMotion(
   return { ...previous, ...m };
 }
 
-const flowKeys = [
-  "flowPending",
-  "flowEnabled",
-  "flowStyle",
-  "flowBinding",
-  "flowSpeedBinding",
-  "flowSpeedMode",
-  "flowSpeed",
-  "flowActiveValues",
-  "flowReverseValues",
-  "signedFlow",
-] as const;
 function hasFlow(n: { geometryData?: PathStyle }) {
   const g = n.geometryData;
   return (
@@ -341,7 +330,7 @@ function buildPlan(
         const g = structuredClone(source.geometryData!);
         if (publishing)
           for (const key of ["flowBinding", "flowSpeedBinding"] as const) {
-            const prior = geometry?.[key];
+            const prior = target.geometryData?.[key];
             if (prior && g[key]) g[key] = { ...prior, propertyId: g[key].propertyId };
           }
         if (!geometry) issues.push({ code: "invalid", detail: "flow" });
@@ -382,12 +371,12 @@ function buildPlan(
     rows,
     local: [...local],
     external: [...external],
-    command(ids: string[] = subscribers): DocumentCommand {
+    command(ids: string[] = subscribers, skipped?: "keepPrevious"): DocumentCommand {
       return issueDocumentCommand({ type: "node.motion.copy" }, { ids }, (draft, intent) => {
         const selected = new Set(intent.ids);
         if (
           !selected.size ||
-          (publishing && selected.size !== subscribers.length) ||
+          (publishing && skipped !== "keepPrevious" && selected.size !== subscribers.length) ||
           !areEditorDocumentsEqual(snapshot, draft) ||
           intent.ids.some((id) => !changes.has(id))
         )

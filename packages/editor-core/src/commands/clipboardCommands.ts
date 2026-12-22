@@ -190,8 +190,10 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
     const clone = cloneNodeInstance(sourceNode);
     if (input.independentMotion) delete clone.motionTemplate;
     clone.id = remapIdentity(sourceNode.id, "Pasted node ID");
-    for (const rule of clone.motion?.styles ?? [])
-      rule.id = allocateUniqueCommandIdentity("Pasted style rule ID", unavailableIds);
+    // Linked styles use template-local IDs to retain each instance’s input on publish.
+    if (!clone.motionTemplate)
+      for (const rule of clone.motion?.styles ?? [])
+        rule.id = allocateUniqueCommandIdentity("Pasted style rule ID", unavailableIds);
     clone.businessData.dataBindings = clone.businessData.dataBindings.map((binding) => ({
       ...binding,
       id: remapIdentity(binding.id, "Pasted binding ID"),

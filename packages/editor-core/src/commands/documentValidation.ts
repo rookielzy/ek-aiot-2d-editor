@@ -1,3 +1,4 @@
+import { flowKeys } from "../types/schema";
 import { validScenarios } from "../types/scenario";
 import { calculate, symbols } from "../runtime/calculation";
 import {
@@ -2111,18 +2112,7 @@ function parseLibrary(raw: JsonValue): MotionEntry[] {
     };
     const flow = getField(obj, "flow");
     if (flow !== undefined) {
-      const f = motionObject(flow, p + ".flow", [
-        "flowPending",
-        "flowEnabled",
-        "flowStyle",
-        "flowBinding",
-        "flowSpeedBinding",
-        "flowSpeedMode",
-        "flowSpeed",
-        "flowActiveValues",
-        "flowReverseValues",
-        "signedFlow",
-      ]);
+      const f = motionObject(flow, p + ".flow", [...flowKeys]);
       entry.flow = Object.fromEntries(
         Object.entries(parsePathStyle(f, p + ".flow")).filter(([, v]) => v !== undefined),
       );

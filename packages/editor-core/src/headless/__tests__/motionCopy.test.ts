@@ -281,7 +281,7 @@ it("retains different transform kinds on replacement", () => {
 });
 
 it("keeps a visual pipe switch pending across reopen even at fixed speed", () => {
-  const doc = playbackDocument(createHeadlessEditor().exportDocument());
+  const doc = structuredClone(playbackDocument(createHeadlessEditor().exportDocument()));
   const g = doc.nodes[1]!.geometryData!;
   delete g.flowSpeedBinding;
   g.flowSpeedMode = "fixed";
@@ -397,4 +397,80 @@ it("keeps local pivots and cannot publish a filtered preview as a partial update
   e.undo();
   e.redo();
   expect(e.exportDocument().nodes[1]!.motion!.rotation!.rpm).toBe(30);
+});
+
+it("publishes pipe settings without replacing the subscriber's flow devices", () => {
+  const doc = structuredClone(playbackDocument(createHeadlessEditor().exportDocument()));
+  doc.nodes.push({ ...doc.nodes[1]!, id: "other" });
+  const e = createHeadlessEditor({ initialDocument: doc });
+  e.execute(saveMotionEntry("measured", "Flow", "template"));
+  const saved = e.exportDocument();
+  const id = saved.canvas.motion!.library![0]!.id;
+  const fields = (c: string, d: string) => ({
+    ...lookup(c, d),
+    data: ["state", "speed"].map((key) => ({ ...lookup(c, d).data[0]!, key })),
+  });
+  expect(e.execute(planMotionEntry(saved, id, materials, fields).command(["other"])).status).toBe(
+    "changed",
+  );
+  const copy = structuredClone(e.exportDocument());
+  const g = copy.nodes[2]!.geometryData!;
+  g.flowBinding!.deviceId = "otherState";
+  g.flowSpeedBinding!.deviceId = "otherSpeed";
+  const editor = createHeadlessEditor({ initialDocument: copy });
+  expect(
+    editor.execute(planMotionEntry(copy, id, materials, fields, "measured").command()).status,
+  ).toBe("changed");
+  expect(editor.exportDocument().nodes[2]!.geometryData).toEqual(g);
+});
+
+it("retains the independent style source of a pasted template instance", () => {
+  const doc = pumps(0).exportDocument();
+  doc.nodes[0]!.type = "rect";
+  doc.nodes[0]!.motion = {
+    styles: [
+      {
+        id: "s",
+        name: "High",
+        propertyId: "rpm",
+        priority: 1,
+        enabled: true,
+        equals: 1,
+        fill: "#123456",
+      },
+    ],
+  };
+  const e = createHeadlessEditor({ initialDocument: doc });
+  e.execute(saveMotionEntry("device", "High", "template"));
+  const saved = e.exportDocument();
+  expect(
+    e.execute(
+      createPasteNodesCommand({
+        nodes: saved.nodes,
+        dataSources: saved.dataSources,
+        pasteCount: 0,
+      }),
+    ).status,
+  ).toBe("changed");
+  const copy = structuredClone(e.exportDocument());
+  const device = { connectionId: "station", deviceId: "other" };
+  copy.nodes[1]!.motion!.styles![0]!.device = device;
+  const editor = createHeadlessEditor({ initialDocument: copy });
+  const id = copy.canvas.motion!.library![0]!.id;
+  expect(
+    editor.execute(planMotionEntry(copy, id, materials, lookup, "device").command()).status,
+  ).toBe("changed");
+  expect(editor.exportDocument().nodes[1]!.motion!.styles![0]!.device).toEqual(device);
+});
+
+it("only leaves skipped references on the old version with explicit consent", () => {
+  const { doc, id } = linked();
+  doc.dataSources.bindings.p1!.deviceId = "p3x";
+  const e = createHeadlessEditor({ initialDocument: doc });
+  const plan = planMotionEntry(doc, id, materials, lookup, "device");
+  expect(e.execute(plan.command(["device"], "keepPrevious")).status).toBe("changed");
+  expect(motionReferences(e.exportDocument()).map((x) => x.status)).toEqual(["linked", "conflict"]);
+  expect(e.exportDocument().nodes[1]).toEqual(doc.nodes[1]);
+  e.undo();
+  expect(e.exportDocument()).toEqual(doc);
 });

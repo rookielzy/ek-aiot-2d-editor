@@ -580,6 +580,18 @@ export function matchesImpeller(
 
 export const ROTATION_LIMITS = { rpm: Number.MAX_SAFE_INTEGER, pivotX: 100, pivotY: 100 } as const;
 
+export const flowKeys = [
+  "flowPending",
+  "flowEnabled",
+  "flowStyle",
+  "flowBinding",
+  "flowSpeedBinding",
+  "flowSpeedMode",
+  "flowSpeed",
+  "flowActiveValues",
+  "flowReverseValues",
+  "signedFlow",
+] as const;
 export type MotionEntry = {
   id: string;
   version: string;

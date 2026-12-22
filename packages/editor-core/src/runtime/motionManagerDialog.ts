@@ -21,6 +21,7 @@ type Host = {
   locate: (id: string) => void;
 };
 const chinese = {
+  keepPrevious: "仅更新所选兼容项，跳过的引用保留旧版并标记冲突",
   savePreset: "另存预设",
   saveTemplate: "创建共享模板",
   entryName: "名称",
@@ -93,6 +94,8 @@ const chinese = {
   delete: "删除",
 };
 const english = {
+  keepPrevious:
+    "Update selected items only. Skipped references keep the old version and are flagged as conflicts.",
   savePreset: "Save preset",
   saveTemplate: "Create shared template",
   entryName: "Name",
@@ -304,7 +307,7 @@ export function showMotionManager(
       element(line, "strong", t(entry.kind) + " · " + entry.name + " · " + entry.id);
       if (host.editable())
         button(line, "applyEntry", t("applyEntry"), () =>
-          copyPanel({ object: entry.name, nodeId: "" }, entry.id),
+          copyPanel({ action: "applyEntry", object: entry.name, entryId: entry.id }),
         );
     }
     for (const ref of refs) {
@@ -324,20 +327,24 @@ export function showMotionManager(
       );
       if (!host.editable()) continue;
       if (linked && rows.some((r) => r.nodeId === ref.nodeId))
-        button(line, "publishTemplate", t("publish"), () => copyPanel(ref, ref.id, ref.nodeId));
+        button(line, "publishTemplate", t("publish"), () =>
+          copyPanel({ action: "publish", object: ref.object, nodeId: ref.nodeId, entryId: ref.id }),
+        );
       button(line, "detachTemplate", t("detach"), () => commit(detachMotionTemplate(ref.nodeId)));
     }
   }
   function copyPanel(
-    row: Pick<MotionRow, "object" | "nodeId">,
-    entryId?: string,
-    publishFrom?: string,
+    row: { object: string } & (
+      | { action: "copy"; nodeId: string }
+      | { action: "applyEntry"; entryId: string }
+      | { action: "publish"; entryId: string; nodeId: string }
+    ),
   ) {
+    const publishFrom = row.action === "publish" ? row.nodeId : undefined;
     if (!host.editable() || host.read().revision !== revision) return reload();
     actions.replaceChildren();
     list.replaceChildren();
-    summary.textContent =
-      t(publishFrom ? "publish" : entryId ? "applyEntry" : "copy") + " · " + row.object;
+    summary.textContent = t(row.action) + " · " + row.object;
     const options: CopyOptions = {};
     const completed = new Set<string>();
     const mapping = new Map<string, string>();
@@ -355,13 +362,19 @@ export function showMotionManager(
         preview();
       };
     }
-    if (!entryId) choice("mode", "copyMode", ["adapt", "visual", "full"]);
-    if (!entryId) choice("merge", "copyMerge", ["append", "replace", "overwrite"]);
+    if (row.action === "copy") choice("mode", "copyMode", ["adapt", "visual", "full"]);
+    if (row.action === "copy") choice("merge", "copyMerge", ["append", "replace", "overwrite"]);
     button(actions, "cancelCopy", messages.cancel, reload);
     function plan() {
       const state = host.read();
-      if (entryId)
-        return planMotionEntry(state.doc, entryId, state.materials ?? [], host.lookup, publishFrom);
+      if (row.action !== "copy")
+        return planMotionEntry(
+          state.doc,
+          row.entryId,
+          state.materials ?? [],
+          host.lookup,
+          publishFrom,
+        );
       return planMotionCopy(state.doc, row.nodeId, state.materials ?? [], host.lookup, {
         ...options,
         mapping,
@@ -375,7 +388,7 @@ export function showMotionManager(
       if (completed.size) element(list, "p", t("applied") + " " + completed.size);
       if (result.external.length)
         element(list, "p", t("external") + " · " + result.external.join(", "), "ek-manager-alert");
-      if (!entryId && result.local.length) {
+      if (row.action === "copy" && result.local.length) {
         const fields = element(list, "div", "", bar);
         for (const key of result.local) {
           const label = element(fields, "label", key + " → ", "ek-manager-body");
@@ -393,6 +406,21 @@ export function showMotionManager(
       const checks: HTMLInputElement[] = [];
       const count = element(controls, "span");
       const selected = () => checks.filter((c) => c.checked).map((c) => c.value);
+      let partial = false;
+      if (publishFrom) {
+        const label = element(controls, "label", t("keepPrevious"), "ek-manager-body");
+        const consent = element(label, "input");
+        consent.type = "checkbox";
+        consent.name = "keepPrevious";
+        consent.onchange = () => {
+          partial = consent.checked;
+          for (const c of checks) {
+            c.disabled = !partial;
+            c.checked = !partial;
+          }
+          update();
+        };
+      }
       let dirty = false;
       function update() {
         count.textContent =
@@ -408,7 +436,9 @@ export function showMotionManager(
           " " +
           (remaining.length - selected().length);
         apply.disabled =
-          dirty || !selected().length || (!!publishFrom && checks.length !== remaining.length);
+          dirty ||
+          !selected().length ||
+          (!!publishFrom && !partial && checks.length !== remaining.length);
       }
       if (!publishFrom)
         button(controls, "selectCompatible", t("selectAll"), () => {
@@ -423,13 +453,13 @@ export function showMotionManager(
         if (
           dirty ||
           JSON.stringify(current.rows) !== JSON.stringify(result.rows) ||
-          host.copy(current.command(ids)) !== "changed"
+          host.copy(current.command(ids, partial ? "keepPrevious" : undefined)) !== "changed"
         ) {
           count.textContent = t("failed");
           apply.disabled = true;
           return;
         }
-        if (ids.length < remaining.length) {
+        if (!publishFrom && ids.length < remaining.length) {
           for (const id of ids) completed.add(id);
           const state = host.read();
           revision = state.revision;
@@ -596,7 +626,10 @@ export function showMotionManager(
           button(line, "savePreset", t("savePreset"), () => savePanel(row, "preset"));
           button(line, "saveTemplate", t("saveTemplate"), () => savePanel(row, "template"));
         }
-        if (host.editable()) button(line, "copyMotion", t("copy"), () => copyPanel(row));
+        if (host.editable())
+          button(line, "copyMotion", t("copy"), () =>
+            copyPanel({ action: "copy", object: row.object, nodeId: row.nodeId }),
+          );
         if (host.editable())
           button(line, "locateMotion", messages.locate, () => {
             if (host.editable()) {
