@@ -23,6 +23,7 @@ export {
   createSetTraceCommand,
   createSetMechanicalCommand,
   createSetRangeFillCommand,
+  createSaveScenarioCommand,
   createSetCanvasPurposeCommand,
   createSetRotationRuleCommand,
 } from "./motionCommands";

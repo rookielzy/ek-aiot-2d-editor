@@ -561,7 +561,10 @@ export function matchesImpeller(
 export const ROTATION_LIMITS = { rpm: Number.MAX_SAFE_INTEGER, pivotX: 100, pivotY: 100 } as const;
 
 export interface CanvasConfig {
-  motion?: { purpose: CanvasPurpose };
+  motion?: {
+    purpose: CanvasPurpose;
+    scenarios?: readonly import("./scenario").SimulationScenario[];
+  };
   sizeMode: CanvasSizeMode;
   fixedSize: { width: number; height: number };
   backgroundColor: string;

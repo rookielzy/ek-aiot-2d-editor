@@ -1,3 +1,4 @@
+import { validScenarios } from "../types/scenario";
 import { copyRotation } from "../runtime/conditions";
 import type {
   StyleRule,
@@ -17,7 +18,7 @@ import type { DocumentCommand } from "./types";
 export function createSetCanvasPurposeCommand(purpose: CanvasPurpose): DocumentCommand {
   return issueDocumentCommand({ type: "canvas.set-purpose" }, { purpose }, (draft, intent) => {
     if ((draft.canvas.motion?.purpose ?? "monitoring") !== intent.purpose)
-      draft.canvas.motion = { purpose: intent.purpose };
+      draft.canvas.motion = { ...draft.canvas.motion, purpose: intent.purpose };
     return {};
   });
 }
@@ -150,6 +151,29 @@ export function createSetMotionEventsCommand(
         if (!intent.events.length) removeEffect(node, "events");
         else node.motion = { ...node.motion, events: intent.events.map((rule) => ({ ...rule })) };
       }
+      return {};
+    },
+  );
+}
+
+export function createSaveScenarioCommand(
+  scenario: import("../types/scenario").SimulationScenario,
+): DocumentCommand {
+  if (!validScenarios([scenario])) throw new Error("Invalid simulation scenario");
+  return issueDocumentCommand(
+    { type: "canvas.save-scenario" },
+    {
+      scenario: {
+        name: scenario.name,
+        frames: scenario.frames.map(({ at, inputs }) => ({ at, inputs: [...inputs] })),
+      },
+    },
+    (draft, { scenario }) => {
+      const motion = (draft.canvas.motion ??= { purpose: "monitoring" });
+      motion.scenarios = [
+        ...(motion.scenarios ?? []).filter((item) => item.name !== scenario.name),
+        structuredClone(scenario),
+      ];
       return {};
     },
   );

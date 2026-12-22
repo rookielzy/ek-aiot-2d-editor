@@ -878,6 +878,7 @@ export function createStage(
     },
     setMotionPaused: runtimeDisplay.setMotionPaused,
     motionEvents: runtimeDisplay.motionEvents,
+    seekSimulation: runtimeDisplay.seekSimulation,
     setMotionSimulation: runtimeDisplay.setMotionSimulation,
     setMotionViewer: runtimeDisplay.setMotionViewer,
     setMotionPreview: runtimeDisplay.setMotionPreview,

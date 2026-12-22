@@ -515,3 +515,43 @@ it("keeps separate direction and speed drafts through repair and reopening", () 
   doc.nodes[0]!.motion = { rotation: session.rule(true)! };
   expect(evaluateRotation(doc.canvas, doc.nodes[0]!, 1, undefined, 50, -1)?.degrees).toBe(-180);
 });
+
+import { createSaveScenarioCommand, captureScenarioFrame, changeSimulation } from "../../index";
+it("reopens authored inputs without samples, metadata or playback state", () => {
+  const editor = setup();
+  const row = {
+    source: { connectionId: "station", deviceId: "pump", propertyId: "run", token: "secret" },
+    label: "pump",
+    kind: "number" as const,
+    value: 42,
+    sample: 987654,
+    choices: [],
+  };
+  const frame = captureScenarioFrame(1000, [row, changeSimulation(row, "sample")]);
+  editor.execute(createSaveScenarioCommand({ name: "Pump", frames: [frame] }));
+  editor.execute(createSetCanvasPurposeCommand("training"));
+  const json = JSON.stringify(editor.exportDocument());
+  expect(json).not.toMatch(/secret|987654/);
+  const parsed = parseEditorDocumentJson(json);
+  if (!parsed.ok) throw Error(parsed.error);
+  expect(parsed.value.canvas.motion?.scenarios).toEqual([
+    {
+      name: "Pump",
+      frames: [
+        {
+          at: 1000,
+          inputs: [
+            {
+              connectionId: "station",
+              deviceId: "pump",
+              propertyId: "run",
+              kind: "number",
+              value: 42,
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  expect(parseEditorDocumentJson(json.replace('"run"', '"run","token":"secret"')).ok).toBe(false);
+});

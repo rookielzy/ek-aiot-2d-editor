@@ -44,6 +44,7 @@ export interface RuntimeDisplayHandle {
   motionEvents: StageHandle["motionEvents"];
   clearStyles: () => void;
   setMotionPreview: StageHandle["setMotionPreview"];
+  seekSimulation: StageHandle["seekSimulation"];
   setMotionSimulation: StageHandle["setMotionSimulation"];
   setMotionViewer: StageHandle["setMotionViewer"];
   setMotionPaused: (paused: boolean) => void;
@@ -163,9 +164,35 @@ export function createRuntimeDisplay(params: {
   function issues() {
     return simulation?.feedbackIssues ?? feedbackIssues;
   }
+  let replay: Parameters<StageHandle["seekSimulation"]>[0] | undefined;
+  let position = 0,
+    cursor = 0;
+  const seekSimulation: StageHandle["seekSimulation"] = (frames, at) => {
+    if (destroyed || params.getMode() === EditorMode.DISPLAY || !Number.isFinite(at) || at < 0)
+      return;
+    if (replay !== frames || at < position) {
+      clearPreview();
+      replay = frames;
+      cursor = 0;
+      rotation.setReplayTime(0);
+      simulation = { nodeBindingValues: {}, feedbackIssues: {}, pipeBindingValues: {} };
+      syncMotionState();
+      refreshBindingTexts();
+    }
+    while (cursor < frames.length && frames[cursor]!.at <= at) {
+      const { frame, at: time } = frames[cursor++]!;
+      rotation.advanceReplay(time, tick);
+      simulation = frame;
+      rotation.updateReadings({ time, values: values(), issues: issues() });
+      syncStylesAndPipeFlow();
+      refreshBindingTexts();
+    }
+    rotation.advanceReplay(at, tick);
+    position = at;
+  };
   function setMotionSimulation(next: typeof simulation) {
     if (destroyed || params.getMode() === EditorMode.DISPLAY || (!next && !simulation)) return;
-    if (!!next !== !!simulation || preview) clearPreview();
+    if (replay || !!next !== !!simulation || preview) clearPreview();
     simulation = next;
     syncMotionState();
     refreshBindingTexts();
@@ -209,7 +236,8 @@ export function createRuntimeDisplay(params: {
       params.worldLayer.batchDraw();
     },
   );
-  const clock = createPlaybackClock((delta) => {
+  const clock = createPlaybackClock(tick);
+  function tick(delta: number) {
     const seconds = delta * (preview?.rate ?? 1);
     events.advance(seconds);
     if (emphasis.advance(delta)) syncClock();
@@ -234,7 +262,7 @@ export function createRuntimeDisplay(params: {
       overlay.dashOffset(offset);
     }
     params.worldLayer.batchDraw();
-  });
+  }
 
   function resolvePipeFieldValue(
     nodeId: string,
@@ -257,7 +285,8 @@ export function createRuntimeDisplay(params: {
 
   function syncClock(): void {
     clock.setRunning(
-      !(preview?.paused ?? paused) &&
+      !replay &&
+        !(preview?.paused ?? paused) &&
         (events.active() ||
           emphasis.active() ||
           styles.active() ||
@@ -272,6 +301,8 @@ export function createRuntimeDisplay(params: {
   }
 
   function clearPreview() {
+    replay = undefined;
+    rotation.setReplayTime();
     events.exit();
     previousFlow = new WeakMap();
     clock.setRunning(false);
@@ -429,7 +460,7 @@ export function createRuntimeDisplay(params: {
       );
     else fills.clear();
     if (!refreshIllustrations) {
-      if (live()) mechanical.updateReadings(nodeBindingValues, feedbackIssues);
+      if (live()) mechanical.updateReadings(values(), issues());
     } else if (simulation || mode !== EditorMode.EDIT || preview)
       mechanical.sync(
         params.nodeIdToNode,
@@ -697,6 +728,7 @@ export function createRuntimeDisplay(params: {
     motionEvents: events.api,
     clearStyles: styles.clear,
     setMotionPreview,
+    seekSimulation,
     setMotionSimulation,
     setMotionViewer,
     setMotionPaused,

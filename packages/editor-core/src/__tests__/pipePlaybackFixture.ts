@@ -1289,3 +1289,38 @@ export async function verifyMultipleDevices(
   await click("add-1");
   expect(result("1.1")).toMatch(/采样 命中|Sample Match/);
 }
+
+export async function verifyScenario(
+  ...[container, , run, history, read]: Parameters<typeof verifyRotation>
+) {
+  const { click, set } = rotationControls(container, run);
+  const originalDocument = JSON.stringify(read());
+  await click("simulateInputs");
+  await set("simulationValue-0", "42");
+  const point = () =>
+    Konva.stages
+      .find((s) => container.contains(s.container()))!
+      .findOne<Konva.Group>("#device")!
+      .findOne<Konva.Text>("Text")!
+      .text();
+  expect(point()).toMatch(/模拟|Simulated/);
+  expect(point()).toContain("42.0");
+  await set("scenarioName", "Pump");
+  await set("scenarioTime", "1000");
+  await click("recordFrame");
+  await set("simulationType-0", "offline");
+  expect(point()).toContain("--");
+  await set("scenarioTime", "2000");
+  await click("recordFrame");
+  await click("saveScenario");
+  expect(read().canvas.motion?.scenarios?.[0]?.name).toBe("Pump");
+  await click("simulateInputs");
+  await set("loadScenario", "Pump");
+  await set("scenarioSeek", "1000");
+  expect(point()).toContain("42.0");
+  await set("scenarioSeek", "2000");
+  expect(point()).toContain("--");
+  await click("simulateInputs");
+  await run(() => history.undo());
+  expect(JSON.stringify(read())).toBe(originalDocument);
+}

@@ -75,6 +75,8 @@ export {
   createRemoveCanvasUnderlayCommand,
   createRerouteConnectionCommand,
   createSetCanvasUnderlayCommand,
+  createSaveScenarioCommand,
+  type SimulationScenario,
   createSetCanvasPurposeCommand,
   createSetStyleRulesCommand,
   createSetBodyTransformCommand,

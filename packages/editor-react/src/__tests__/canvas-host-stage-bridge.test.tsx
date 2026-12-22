@@ -158,6 +158,7 @@ function createMockStageHandle(): StageHandle {
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
     motionEvents: mockMotionEvents(),
+    seekSimulation: vi.fn(),
     setMotionSimulation: vi.fn(),
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),

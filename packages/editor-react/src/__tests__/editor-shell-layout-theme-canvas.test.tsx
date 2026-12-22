@@ -5,6 +5,7 @@ import {
   eventDocument,
   verifyPipePlayback,
   verifyRotation,
+  verifyScenario,
   feedbackFixture,
   verifyIndependent,
   verifyConditionGroups,
@@ -109,6 +110,7 @@ function createMockStageHandle(): StageHandle {
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
     motionEvents: mockMotionEvents(),
+    seekSimulation: vi.fn(),
     setMotionSimulation: vi.fn(),
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
@@ -242,7 +244,10 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     },
   );
 
-  it("authors and plays an illustrative rotation", async () => {
+  it.each([
+    ["authors and plays an illustrative rotation", verifyRotation],
+    ["saves and seeks a simulation scenario", verifyScenario],
+  ] as const)("%s", async (_, verify) => {
     stubCanvas();
     const core =
       await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
@@ -253,7 +258,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       <ReactEditorShell controller={controller} locale="en-US" />,
     );
     try {
-      await verifyRotation(
+      await verify(
         container,
         "Motion",
         async (action) => {

@@ -1,3 +1,4 @@
+import { createScenarioPlayer } from "../runtime/scenarioPlayer";
 import {
   applyStageBindingValues,
   projectDataSourceRuntimeValues,
@@ -1758,6 +1759,35 @@ it("rotates only a matching host impeller and retains static feedback on a versi
   expect(port()).toEqual(before);
   handle.setMotionPreview(null);
   expect(handle.stage.findOne(".motion-pivot")).toBeUndefined();
+  const packets: Record<string, number>[] = [
+    { run: 42, speed: 30 },
+    { run: 42, speed: 30 },
+    { run: 42, speed: 60 },
+    { run: 42 },
+    {},
+    { run: 17 },
+  ];
+  const frames = packets.map((device, i) => ({
+    at: (i + 1) * 1000,
+    frame: { nodeBindingValues: { device }, pipeBindingValues: {}, feedbackIssues: {} },
+  }));
+  function inspect(time: number) {
+    handle.seekSimulation(frames, time);
+    return {
+      angle: handle.stage.findOne(".pump-impeller")!.rotation(),
+      text: handle.stage.findOne<Konva.Text>(".rotation-feedback")!.text(),
+    };
+  }
+  const times = [0, 1000, 2000, 3000, 3250, 4000, 4500, 5000, 6000];
+  const forward = times.map(inspect);
+  expect(forward[2]?.angle).toBeCloseTo(180);
+  expect(forward[4]!.angle % 360).toBeCloseTo(90);
+  expect(forward[5]?.text).toContain("运行");
+  expect(forward[6]?.angle).toBe(forward[5]?.angle);
+  expect(forward[8]?.text).toContain("离线");
+  for (let i = times.length - 1; i >= 0; i--) expect(inspect(times[i]!)).toEqual(forward[i]);
+  expect(pending.size).toBe(0);
+  handle.setMotionSimulation(null);
   handle.setMode(EditorMode.DISPLAY);
   const send = (run: number | null, speed = 30) =>
     handle.setBindingValues({}, { device: { run, speed } });
@@ -3699,4 +3729,85 @@ it("marks mixed illustrations per object and never substitutes them for lost fee
   expect(handle.stage.findOne<Konva.Text>(".rotation-feedback")?.text()).toContain("中断");
   handle.setCanvasConfig(createDefaultCanvasConfig());
   expect(pending.size).toBe(0);
+});
+
+it("seeks across delayed entry and hysteresis on the simulation clock", () => {
+  const { handle } = setup(),
+    node = device(),
+    source = { connectionId: "a", deviceId: "pump", propertyId: "v" };
+  node.motion = {
+    rotation: {
+      enabled: true,
+      rpm: 30,
+      direction: "clockwise",
+      pivotX: 50,
+      pivotY: 50,
+      conditions: {
+        device: { connectionId: "a", deviceId: "pump" },
+        propertyId: "v",
+        type: "number",
+        op: "gt",
+        values: [80],
+      },
+      trigger: { mode: "continuous", enterMs: 500, exitThreshold: 70 },
+    },
+  };
+  handle.setNodes([node]);
+  const frames = [60, 90, 75, 65].map((value, i) => ({
+    at: i * 1000,
+    frame: projectDataSourceRuntimeValues({
+      snapshot: { nodes: [node], dataSources: { bindings: {}, connections: {} } },
+      hostScopedBindingValues: [{ ...source, value }],
+    }),
+  }));
+  const angle = () =>
+    handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();
+  handle.seekSimulation(frames, 2500);
+  expect(angle()).toBeCloseTo(180);
+  handle.seekSimulation(frames, 1200);
+  expect(angle()).toBe(0);
+  handle.seekSimulation(frames, 2000);
+  expect(angle()).toBeCloseTo(90);
+  handle.seekSimulation(frames, 2500);
+  expect(angle()).toBeCloseTo(180);
+  handle.setMotionSimulation(null);
+  expect(angle()).toBe(0);
+});
+
+it("cancels the player and restores the latest live packet on pause, reset and exit", () => {
+  const { handle, text } = setup();
+  handle.setMode(EditorMode.PREVIEW);
+  handle.setMotionViewer({ previewSource: "live" });
+  const { pending, frame } = manualFrames();
+  const player = createScenarioPlayer(
+    () => handle,
+    () => {},
+  );
+  const source = { connectionId: "station", deviceId: "pump", propertyId: "t" };
+  player.load(
+    {
+      nodes: [device()],
+      dataSources: { bindings: { device: { ...source, nodeId: "device" } }, connections: {} },
+    },
+    {
+      name: "Pump",
+      frames: [0, 1000, 2000].map((at, i) => ({
+        at,
+        inputs: [{ ...source, kind: "number", value: 42 + i }],
+      })),
+    },
+  );
+  player.configure({ rate: 2 });
+  player.play();
+  frame(0);
+  frame(500);
+  expect(text.text()).toContain("43.0");
+  handle.setBindingValues({}, { device: { t: 17 } });
+  expect(text.text()).toContain("43.0");
+  for (const release of [player.pause, player.reset, player.close]) {
+    release();
+    expect(pending.size).toBe(0);
+    expect(text.text()).toContain("17.0");
+    if (release !== player.close) player.play();
+  }
 });

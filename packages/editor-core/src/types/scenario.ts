@@ -1,0 +1,87 @@
+import type { BindingRuntimeValue } from "./runtime";
+export const simulationKinds = [
+  "number",
+  "boolean",
+  "string",
+  "enum",
+  "missing",
+  "empty",
+  "expired",
+  "offline",
+  "bad",
+] as const;
+export type ScenarioInput = { connectionId: string; deviceId: string; propertyId: string } & {
+  kind: (typeof simulationKinds)[number];
+  value: BindingRuntimeValue;
+};
+export type ScenarioFrame = { at: number; inputs: readonly ScenarioInput[] };
+export type SimulationScenario = { name: string; frames: readonly ScenarioFrame[] };
+
+function record(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.keys(value).every((k) => keys.includes(k))
+  );
+}
+function identifier(value: unknown) {
+  return typeof value === "string" && !!value.trim();
+}
+function validInputs(inputs: unknown) {
+  const seen = new Set<string>();
+  return (
+    Array.isArray(inputs) &&
+    inputs.every((input: unknown) => {
+      if (!record(input, ["connectionId", "deviceId", "propertyId", "kind", "value"])) return false;
+      const { connectionId, deviceId, propertyId, kind, value } = input;
+      const id = JSON.stringify([connectionId, deviceId, propertyId]);
+      if (
+        ![connectionId, deviceId, propertyId].every(identifier) ||
+        seen.has(id) ||
+        !simulationKinds.some((k) => k === kind)
+      )
+        return false;
+      seen.add(id);
+      if (typeof value === "number" && !Number.isFinite(value)) return false;
+      if (kind === "enum")
+        return value === null || ["number", "boolean", "string"].includes(typeof value);
+      return kind === "number" || kind === "boolean" || kind === "string"
+        ? typeof value === kind
+        : value === null;
+    })
+  );
+}
+export function validScenarios(list: unknown): list is SimulationScenario[] {
+  const names = new Set<string>();
+  return (
+    Array.isArray(list) &&
+    list.every((item: unknown) => {
+      if (
+        !record(item, ["name", "frames"]) ||
+        typeof item.name !== "string" ||
+        !identifier(item.name) ||
+        names.has(item.name)
+      )
+        return false;
+      names.add(item.name);
+      let last = -1;
+      return (
+        Array.isArray(item.frames) &&
+        item.frames.length > 0 &&
+        item.frames.every((frame: unknown) => {
+          if (
+            !record(frame, ["at", "inputs"]) ||
+            typeof frame.at !== "number" ||
+            !Number.isSafeInteger(frame.at) ||
+            frame.at <= last ||
+            !validInputs(frame.inputs)
+          )
+            return false;
+          last = frame.at;
+          return true;
+        })
+      );
+    })
+  );
+}

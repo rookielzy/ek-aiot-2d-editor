@@ -100,6 +100,8 @@ export {
   createDeleteInstanceConnectionPortCommand,
   createRemoveCanvasUnderlayCommand,
   createSetCanvasUnderlayCommand,
+  createSaveScenarioCommand,
+  type SimulationScenario,
   createSetCanvasPurposeCommand,
   createSetStyleRulesCommand,
   createSetBodyTransformCommand,

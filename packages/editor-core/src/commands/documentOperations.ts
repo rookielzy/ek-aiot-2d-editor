@@ -404,7 +404,7 @@ export function cloneCanvasConfig(canvas: DeepReadonly<CanvasConfig>): CanvasCon
       strokeWidth: canvas.grid.strokeWidth,
     },
   };
-  if (canvas.motion) next.motion = { ...canvas.motion };
+  if (canvas.motion) next.motion = structuredClone(canvas.motion);
   if (canvas.snapping) next.snapping = { enabled: canvas.snapping.enabled };
   if (canvas.underlay) next.underlay = cloneCanvasUnderlay(canvas.underlay);
   return next;

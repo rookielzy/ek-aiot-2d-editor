@@ -29,6 +29,8 @@ import {
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
   createSetCanvasUnderlayCommand,
+  createSaveScenarioCommand,
+  type SimulationScenario,
   createSetCanvasPurposeCommand,
   createSetStyleRulesCommand,
   type StyleRule,
@@ -157,6 +159,8 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetCanvasFixedSizeCommand(width, height)),
     setCanvasBackgroundColor: (color: string) =>
       execute(context, () => createSetCanvasBackgroundColorCommand(color)),
+    saveScenario: (scenario: SimulationScenario) =>
+      execute(context, () => createSaveScenarioCommand(scenario)),
     setCanvasPurpose: (purpose: CanvasPurpose) =>
       execute(context, () => createSetCanvasPurposeCommand(purpose)),
     setStyleRules: (id: string, rules: StyleRule[]) =>

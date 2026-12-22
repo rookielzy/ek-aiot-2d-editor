@@ -1,5 +1,8 @@
 import {
   usesLiveInput,
+  createScenarioPlayer,
+  emptyScenario,
+  type ScenarioState,
   simulationRows,
   simulationFrame,
   simulationLabels,
@@ -789,6 +792,10 @@ function ReactEditorShellContent({
   }, [live, snapshot.document]);
 
   const [rows, setRows] = useState<SimulationRow[] | null>(null);
+  const [scenario, setScenario] = useState<ScenarioState>(emptyScenario);
+  const player = useMemo(() => createScenarioPlayer(() => stageRef.current, setScenario), []);
+  useLayoutEffect(() => () => player.stop(), [player]);
+  const scenarios = snapshot.document.canvas.motion?.scenarios ?? [];
   const sim = simulationLabels[locale ?? "zh-CN"];
   const canSimulate = useMemo(
     () =>
@@ -799,8 +806,10 @@ function ReactEditorShellContent({
   );
   useLayoutEffect(() => {
     if (rows) applyRows(null);
-  }, [allowSimulation, shellMode, snapshot.documentRevision]);
+  }, [allowSimulation, shellMode, snapshot.documentRevision, effectiveViewer.previewSource]);
   function applyRows(next: SimulationRow[] | null) {
+    if (next) player.stop();
+    else player.close();
     setRows(next);
     stageRef.current?.setMotionSimulation(next ? simulationFrame(snapshot.document, next) : null);
   }
@@ -1198,6 +1207,118 @@ function ReactEditorShellContent({
                       {sim[snapshot.document.canvas.motion?.purpose ?? "monitoring"]} ·{" "}
                       {rows ? sim.stop : sim.start}
                     </button>
+                    {rows && (
+                      <div className="mt-2 flex max-w-md flex-wrap items-center gap-2">
+                        <select
+                          name="loadScenario"
+                          aria-label={sim.load}
+                          value={
+                            scenarios.some((s) => s.name === scenario.name) ? scenario.name : ""
+                          }
+                          onChange={(e) =>
+                            player.load(
+                              snapshot.document,
+                              scenarios.find((s) => s.name === e.target.value),
+                            )
+                          }
+                        >
+                          <option value="">{sim.load}</option>
+                          {scenarios.map((s) => (
+                            <option key={s.name}>{s.name}</option>
+                          ))}
+                        </select>
+                        {editable && (
+                          <>
+                            <input
+                              name="scenarioName"
+                              placeholder={sim.scenario}
+                              aria-label={sim.scenario}
+                              value={scenario.name}
+                              onChange={(e) => player.configure({ name: e.target.value })}
+                            />
+                            <label>
+                              {sim.time}
+                              <input
+                                className="w-24"
+                                type="number"
+                                min="0"
+                                name="scenarioTime"
+                                value={scenario.time}
+                                onChange={(e) => player.configure({ time: Number(e.target.value) })}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              name="recordFrame"
+                              onClick={() => player.record(snapshot.document, rows)}
+                            >
+                              {sim.record}
+                            </button>
+                            <button
+                              type="button"
+                              name="saveScenario"
+                              disabled={!scenario.name.trim() || !scenario.frames.length}
+                              onClick={() =>
+                                edit((actions) =>
+                                  actions.saveScenario({
+                                    name: scenario.name.trim(),
+                                    frames: scenario.frames,
+                                  }),
+                                )
+                              }
+                            >
+                              {sim.save}
+                            </button>
+                            {rows.some((row) => row.sampled) && <span>{sim.excluded}</span>}
+                          </>
+                        )}
+                        {scenario.frames.length > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={scenario.playing ? player.pause : player.play}
+                            >
+                              {scenario.playing ? sim.pause : sim.play}
+                            </button>
+                            <button type="button" onClick={player.reset}>
+                              {sim.reset}
+                            </button>
+                            <select
+                              aria-label={sim.rate}
+                              value={scenario.rate}
+                              onChange={(e) => player.configure({ rate: Number(e.target.value) })}
+                            >
+                              {[0.5, 1, 2].map((rate) => (
+                                <option key={rate} value={rate}>
+                                  {rate}×
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="range"
+                              name="scenarioSeek"
+                              aria-label={sim.seek}
+                              min="0"
+                              max={scenario.duration}
+                              value={scenario.position}
+                              onChange={(e) => player.seek(Number(e.target.value))}
+                            />
+                            <span>
+                              {Math.round(scenario.position)} / {scenario.duration} ms
+                            </span>
+                            {scenario.frames.map((frame) => (
+                              <button
+                                key={frame.at}
+                                type="button"
+                                onClick={() => player.seek(frame.at)}
+                              >
+                                {frame.at} ms
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    )}
                     {rows?.map((row, i) => (
                       <fieldset
                         key={i}

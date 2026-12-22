@@ -1,3 +1,4 @@
+import { validScenarios } from "../types/scenario";
 import { calculate, symbols } from "../runtime/calculation";
 import {
   MAX_DEPTH,
@@ -2016,7 +2017,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     const canvasMotion =
       hasMotion && isJsonObject(canvasValue) ? getField(canvasValue, "motion") : undefined;
     if (canvasMotion !== undefined) {
-      const obj = motionObject(canvasMotion, "canvas.motion", ["purpose"]);
+      const obj = motionObject(canvasMotion, "canvas.motion", ["purpose", "scenarios"]);
       const purpose = requireField(obj, "purpose", "canvas.motion");
       if (
         purpose !== "monitoring" &&
@@ -2026,6 +2027,12 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       )
         invalidValue("canvas.motion.purpose", "monitoring|process|training|mixed");
       canvas.motion = { purpose };
+      const scenarios = getField(obj, "scenarios");
+      if (scenarios !== undefined) {
+        if (!validScenarios(scenarios))
+          invalidValue("canvas.motion.scenarios", "simulation scenarios");
+        canvas.motion.scenarios = structuredClone(scenarios);
+      }
     }
     const nodesValue = requireField(root, "nodes", "");
     const nodesArray = requireArray(nodesValue, "nodes");

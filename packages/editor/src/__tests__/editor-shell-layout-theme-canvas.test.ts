@@ -5,6 +5,7 @@ import {
   eventDocument,
   verifyPipePlayback,
   verifyRotation,
+  verifyScenario,
   feedbackFixture,
   verifyIndependent,
   verifyConditionGroups,
@@ -166,6 +167,7 @@ function createStageHandle(): StageHandle {
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
     motionEvents: mockMotionEvents(),
+    seekSimulation: vi.fn(),
     setMotionSimulation: vi.fn(),
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
@@ -1611,7 +1613,10 @@ it.each([
   },
 );
 
-it("authors and plays an illustrative rotation", async () => {
+it.each([
+  ["authors and plays an illustrative rotation", verifyRotation],
+  ["saves and seeks a simulation scenario", verifyScenario],
+] as const)("%s", async (_, verify) => {
   stubCanvas();
   createStageMock.mockImplementationOnce(createStage);
   const ui = await mountDatasetShell();
@@ -1619,7 +1624,7 @@ it("authors and plays an illustrative rotation", async () => {
     ui.store.resetDocument(playbackDocument(createDocument()), "test");
     ui.store.setSelectedNodeIds(["device"]);
     await nextTick();
-    await verifyRotation(
+    await verify(
       ui.container,
       "动效",
       async (action) => {

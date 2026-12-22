@@ -191,7 +191,15 @@ export interface MotionViewer extends MotionPreference {
 }
 export interface StageHandle {
   motionEvents: import("../../runtime/motionEvents").MotionEvents;
-  /** Isolated edit or preview inputs. Pass null to resume the underlying source. Ignored in display. */
+  /** Seek immutable, time-ordered simulation packets in milliseconds. Ignored in display. */
+  seekSimulation: (
+    frames: readonly {
+      at: number;
+      frame: NonNullable<Parameters<StageHandle["setMotionSimulation"]>[0]>;
+    }[],
+    at: number,
+  ) => void;
+  /** Pass null to release simulation and resume the underlying source. */
   setMotionSimulation: (
     frame: {
       nodeBindingValues: NodeBindingValues;

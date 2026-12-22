@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import {
+  createScenarioPlayer,
+  emptyScenario,
+  type ScenarioState,
   simulationRows,
   simulationFrame,
   simulationLabels,
@@ -478,7 +481,22 @@ const underlayUiRuntime = {
   },
 };
 const viewer = shallowRef<MotionViewer>({});
+const effectiveViewer = computed(() => props.motionViewer ?? viewer.value);
 const rows = shallowRef<SimulationRow[] | null>(null);
+const scenario = shallowRef<ScenarioState>(emptyScenario);
+const player = createScenarioPlayer(
+  () => stageHandle.value,
+  (s) => {
+    scenario.value = s;
+  },
+);
+onBeforeUnmount(player.stop);
+const scenarios = computed(() => store.canvas.motion?.scenarios ?? []);
+function saveScenario() {
+  edit((actions) =>
+    actions.saveScenario({ name: scenario.value.name.trim(), frames: scenario.value.frames }),
+  );
+}
 const sim = computed(() => simulationLabels[props.locale]);
 const canSimulate = computed(
   () =>
@@ -487,6 +505,8 @@ const canSimulate = computed(
     collectRequiredBindingSources(store.document).length > 0,
 );
 function applyRows(next: SimulationRow[] | null) {
+  if (next) player.stop();
+  else player.close();
   rows.value = next;
   stageHandle.value?.setMotionSimulation(next ? simulationFrame(store.document, next) : null);
 }
@@ -507,7 +527,13 @@ function updateRow(i: number, kind: SimulationRow["kind"] | "sample", value?: st
   if (rows.value) applyRows(updateSimulationRow(rows.value, i, kind, value, readSimulationRows));
 }
 watch(
-  () => [props.mode, props.allowSimulation, store.documentRevision] as const,
+  () =>
+    [
+      props.mode,
+      props.allowSimulation,
+      store.documentRevision,
+      effectiveViewer.value.previewSource,
+    ] as const,
   () => {
     if (rows.value) applyRows(null);
   },
@@ -515,7 +541,7 @@ watch(
 const viewerTarget = ref("");
 const viewerLabels = computed(() => VIEWER_LABELS[props.locale]);
 const preference = computed(() => viewerPreference(viewer.value, viewerTarget.value));
-const effectiveViewer = computed(() => props.motionViewer ?? viewer.value);
+
 function updateViewer(patch: MotionPreference) {
   viewer.value = changeViewer(viewer.value, viewerTarget.value, patch);
 }
@@ -1062,6 +1088,96 @@ defineExpose({
                 {{ sim[store.canvas.motion?.purpose ?? "monitoring"] }} ·
                 {{ rows ? sim.stop : sim.start }}
               </button>
+              <div v-if="rows" class="mt-2 flex max-w-md flex-wrap items-center gap-2">
+                <select
+                  name="loadScenario"
+                  :aria-label="sim.load"
+                  :value="scenarios.some((s) => s.name === scenario.name) ? scenario.name : ''"
+                  @change="
+                    player.load(
+                      store.document,
+                      scenarios.find((s) => s.name === ($event.target as HTMLSelectElement).value),
+                    )
+                  "
+                >
+                  <option value="">{{ sim.load }}</option>
+                  <option v-for="s in scenarios" :key="s.name">{{ s.name }}</option>
+                </select>
+                <template v-if="editable">
+                  <input
+                    name="scenarioName"
+                    :placeholder="sim.scenario"
+                    :aria-label="sim.scenario"
+                    :value="scenario.name"
+                    @input="player.configure({ name: ($event.target as HTMLInputElement).value })"
+                  />
+                  <label
+                    >{{ sim.time
+                    }}<input
+                      class="w-24"
+                      type="number"
+                      min="0"
+                      name="scenarioTime"
+                      :value="scenario.time"
+                      @input="
+                        player.configure({
+                          time: Number(($event.target as HTMLInputElement).value),
+                        })
+                      "
+                  /></label>
+                  <button
+                    type="button"
+                    name="recordFrame"
+                    @click="player.record(store.document, rows)"
+                  >
+                    {{ sim.record }}
+                  </button>
+                  <button
+                    type="button"
+                    name="saveScenario"
+                    :disabled="!scenario.name.trim() || !scenario.frames.length"
+                    @click="saveScenario"
+                  >
+                    {{ sim.save }}
+                  </button>
+                  <span v-if="rows.some((row) => row.sampled)">{{ sim.excluded }}</span>
+                </template>
+                <template v-if="scenario.frames.length">
+                  <button type="button" @click="scenario.playing ? player.pause() : player.play()">
+                    {{ scenario.playing ? sim.pause : sim.play }}
+                  </button>
+                  <button type="button" @click="player.reset()">{{ sim.reset }}</button>
+                  <select
+                    :aria-label="sim.rate"
+                    :value="scenario.rate"
+                    @change="
+                      player.configure({ rate: Number(($event.target as HTMLSelectElement).value) })
+                    "
+                  >
+                    <option v-for="rate in [0.5, 1, 2]" :key="rate" :value="rate">
+                      {{ rate }}×
+                    </option>
+                  </select>
+                  <input
+                    type="range"
+                    name="scenarioSeek"
+                    :aria-label="sim.seek"
+                    min="0"
+                    :max="scenario.duration"
+                    :value="scenario.position"
+                    @input="player.seek(Number(($event.target as HTMLInputElement).value))"
+                  />
+                  <span>{{ Math.round(scenario.position) }} / {{ scenario.duration }} ms</span>
+                  <button
+                    v-for="frame in scenario.frames"
+                    :key="frame.at"
+                    type="button"
+                    @click="player.seek(frame.at)"
+                  >
+                    {{ frame.at }} ms
+                  </button>
+                </template>
+              </div>
               <fieldset
                 v-for="(row, i) in rows"
                 :key="i"

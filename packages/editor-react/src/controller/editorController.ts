@@ -31,6 +31,8 @@ import {
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
   createSetCanvasUnderlayCommand,
+  createSaveScenarioCommand,
+  type SimulationScenario,
   createSetCanvasPurposeCommand,
   createSetStyleRulesCommand,
   type StyleRule,
@@ -229,6 +231,7 @@ export type EditorControllerActions = {
   setCanvasSizeMode: (mode: CanvasSizeMode) => CommandResult;
   setCanvasFixedSize: (width: number, height: number) => CommandResult;
   setCanvasBackgroundColor: (color: string) => CommandResult;
+  saveScenario: (scenario: SimulationScenario) => CommandResult;
   setCanvasPurpose: (purpose: CanvasPurpose) => CommandResult;
   setStyleRules: (id: string, rules: StyleRule[]) => CommandResult;
   setEmphasis: (
@@ -945,6 +948,8 @@ export function createEditorController(
       executeCreatedCommand(() => createSetCanvasFixedSizeCommand(width, height)),
     setCanvasBackgroundColor: (color) =>
       executeCreatedCommand(() => createSetCanvasBackgroundColorCommand(color)),
+    saveScenario: (scenario: SimulationScenario) =>
+      executeCreatedCommand(() => createSaveScenarioCommand(scenario)),
     setCanvasPurpose: (purpose) =>
       executeCreatedCommand(() => createSetCanvasPurposeCommand(purpose)),
     setStyleRules: (id, rules) =>

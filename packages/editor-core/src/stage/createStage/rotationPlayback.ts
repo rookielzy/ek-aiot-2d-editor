@@ -67,6 +67,7 @@ function needsRotationFrame({ state, ended, stopping }: Body) {
 type TriggerEvent = ReturnType<ReturnType<typeof createTemporalTrigger>["advance"]>;
 interface FeedbackTarget {
   condition?: BindingRuntimeValue;
+  deadline?: number;
   gate?: ReturnType<typeof createTemporalTrigger>;
   timer?: ReturnType<typeof setTimeout>;
   until?: number;
@@ -86,6 +87,7 @@ interface FeedbackTarget {
 }
 
 interface LiveInputs {
+  time?: number;
   values?: NodeBindingValues;
   issues: FeedbackIssues;
 }
@@ -146,7 +148,7 @@ function readRun(
       received = true;
     if (gate && rule.trigger?.mode === "delta") {
       const stamp = read(scoped, id, motionSampleKey(leaf)).value;
-      sampleId = JSON.stringify([stamp, value]);
+      sampleId = JSON.stringify([inputs.time ?? stamp, value]);
     }
     return {
       value,
@@ -157,7 +159,11 @@ function readRun(
   return {
     value: reading.result,
     issue: undefined,
-    event: gate?.sample(received ? reading : { result: null }, performance.now(), sampleId),
+    event: gate?.sample(
+      received ? reading : { result: null },
+      inputs.time ?? performance.now(),
+      sampleId,
+    ),
   };
 }
 function read(inputs: LiveInputs, id: string, key?: string) {
@@ -550,13 +556,14 @@ export function createRotationPlayback(
   // Only packets feed the sample window. A deadline advances the existing state.
   function project(node: NodeInstance, target: FeedbackTarget, event: TriggerEvent) {
     const trigger = node.motion!.rotation!.trigger!;
-    const now = performance.now();
+    const now = replayTime ?? performance.now();
     if (event.active === null) target.until = undefined;
     if (event.fired) target.until = now + (trigger.pulseMs ?? 500);
     const pulse = (target.until ?? 0) > now;
     const deadline = Math.min(event.due ?? Infinity, pulse ? target.until! : Infinity);
     clearTimeout(target.timer);
-    if (Number.isFinite(deadline))
+    target.deadline = deadline;
+    if (replayTime === undefined && Number.isFinite(deadline))
       target.timer = setTimeout(
         () => {
           const next = target.gate!.advance(performance.now());
@@ -685,7 +692,7 @@ export function createRotationPlayback(
             ? (old?.gate ?? createTemporalTrigger(rule.trigger, rule.conditions?.op))
             : undefined;
         const input = live
-          ? readRun(live, id, rule, old?.gate ? undefined : gate)
+          ? readRun({ ...live, time: replayTime }, id, rule, old?.gate ? undefined : gate)
           : {
               event: undefined,
               value: sample(
@@ -721,7 +728,7 @@ export function createRotationPlayback(
         };
         targets.set(node, target);
         if (gate) {
-          event = input.event ?? gate.advance(performance.now());
+          event = input.event ?? gate.advance(replayTime ?? performance.now());
           target.value = project(node, target, event);
         }
       }
@@ -787,7 +794,7 @@ export function createRotationPlayback(
       const speed = rate(node.id);
       if (!speed) continue;
       const seconds = delta * speed;
-      if (body.awaitingFrame) body.awaitingFrame = false;
+      if (body.awaitingFrame && replayTime === undefined) body.awaitingFrame = false;
       else if (needsRotationFrame(body)) {
         const ms = seconds * 1000 * (body.rule.timing?.rate ?? 1);
         if (body.stopping) advanceStop(node, body, ms);
@@ -826,5 +833,36 @@ export function createRotationPlayback(
     moving = false;
   }
 
-  return { control, sync, updateReadings, advance, isMoving: () => moving, clear };
+  let replayTime: number | undefined;
+  function setReplayTime(time?: number) {
+    replayTime = time;
+  }
+  function advanceReplay(end: number, tick: (seconds: number) => void) {
+    while (replayTime !== undefined && replayTime < end) {
+      let next = end;
+      for (const target of targets.values()) next = Math.min(next, target.deadline ?? Infinity);
+      tick((next - replayTime) / 1000);
+      replayTime = next;
+      for (const [node, target] of targets) {
+        if (target.deadline !== next || !target.gate) continue;
+        const event = target.gate.advance(next);
+        const value = project(node, target, event);
+        if (value !== target.value || event.fired) {
+          target.value = value;
+          applyEvent(node, target.render, event);
+          updateLegend();
+        }
+      }
+    }
+  }
+  return {
+    setReplayTime,
+    advanceReplay,
+    control,
+    sync,
+    updateReadings,
+    advance,
+    isMoving: () => moving,
+    clear,
+  };
 }

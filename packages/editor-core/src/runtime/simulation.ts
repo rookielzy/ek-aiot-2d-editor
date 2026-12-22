@@ -10,6 +10,17 @@ import { collectRequiredBindingSources } from "./requiredBindingKeys";
 
 export const simulationLabels = {
   "zh-CN": {
+    scenario: "场景名称",
+    load: "新场景",
+    record: "记录或替换帧",
+    save: "保存场景",
+    play: "播放",
+    pause: "暂停",
+    reset: "复位",
+    seek: "定位",
+    time: "时间 (ms)",
+    rate: "倍率",
+    excluded: "样例不会保存",
     start: "模拟工况",
     stop: "模拟中 · 退出",
     sample: "取最近样例",
@@ -29,6 +40,17 @@ export const simulationLabels = {
     mixed: "混合场景",
   },
   "en-US": {
+    scenario: "Scenario name",
+    load: "New scenario",
+    record: "Record or replace frame",
+    save: "Save scenario",
+    play: "Play",
+    pause: "Pause",
+    reset: "Reset",
+    seek: "Seek",
+    time: "Time (ms)",
+    rate: "Rate",
+    excluded: "Sample excluded",
     start: "Simulate inputs",
     stop: "Simulating · Exit",
     sample: "Use latest sample",
@@ -48,23 +70,30 @@ export const simulationLabels = {
     mixed: "Mixed",
   },
 };
-export const simulationKinds = [
-  "number",
-  "boolean",
-  "string",
-  "enum",
-  "missing",
-  "empty",
-  "expired",
-  "offline",
-  "bad",
-] as const;
+import { simulationKinds, type ScenarioFrame, type ScenarioInput } from "../types/scenario";
+export { simulationKinds };
+export function captureScenarioFrame(at: number, rows: SimulationRow[]): ScenarioFrame {
+  return {
+    at,
+    inputs: rows
+      .filter((row) => !row.sampled)
+      .map(({ source: { connectionId, deviceId, propertyId }, kind, value }) => ({
+        connectionId,
+        deviceId,
+        propertyId,
+        kind,
+        value,
+      })),
+  };
+}
+
 type Kind = (typeof simulationKinds)[number];
 export interface SimulationRow {
   source: BindingSource;
   label: string;
   kind: Kind;
   value: BindingRuntimeValue;
+  sampled?: boolean;
   sample?: BindingRuntimeValue;
   unavailable?: boolean;
   choices: readonly { value: BindingRuntimeValue; desc: string }[];
@@ -104,6 +133,7 @@ export function changeSimulation(
     const value = row.sample;
     return {
       ...row,
+      sampled: true,
       unavailable: false,
       value,
       kind:
@@ -128,15 +158,24 @@ export function changeSimulation(
           : kind === "enum"
             ? (row.choices[Number(raw ?? 0)]?.value ?? null)
             : null;
-  return { ...row, kind, value, unavailable: false };
+  return { ...row, sampled: false, kind, value, unavailable: false };
 }
 export function simulationFrame(
   snapshot: ProjectDataSourceRuntimeValuesInput["snapshot"],
   rows: SimulationRow[],
 ) {
+  return projectScenarioInputs(
+    snapshot,
+    rows.map(({ source, kind, value }) => ({ ...source, kind, value })),
+  );
+}
+export function projectScenarioInputs(
+  snapshot: ProjectDataSourceRuntimeValuesInput["snapshot"],
+  inputs: readonly ScenarioInput[],
+) {
   return projectSimulation(
     snapshot,
-    rows.map(({ source, kind, value }) => ({
+    inputs.map(({ kind, value, ...source }) => ({
       ...source,
       value,
       issue:

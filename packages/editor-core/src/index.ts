@@ -488,3 +488,6 @@ export * from "./runtime/emphasis";
 export * from "./runtime/simulation";
 
 export { allowsIllustration } from "./types/schema";
+
+export type { SimulationScenario, ScenarioFrame, ScenarioInput } from "./types/scenario";
+export * from "./runtime/scenarioPlayer";
