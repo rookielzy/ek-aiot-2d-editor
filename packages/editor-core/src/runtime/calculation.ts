@@ -2,6 +2,7 @@ import type { DeepReadonly } from "../commands/types";
 import type { MotionDevice } from "../types/schema";
 
 export const symbols = "ABCDEFGH";
+export type CalculationFailure = "unit" | "calculation";
 export type Calculation = {
   expression: string;
   unit: string;
@@ -32,8 +33,13 @@ export const calculationHint = ["A/B,", ...precedence.keys(), "( )", ...function
 export function calculate(
   c: DeepReadonly<Calculation>,
   read?: (index: number) => Quantity,
-): Quantity & { steps: string[]; error?: string } {
+): Quantity & { steps: string[]; error?: string; failure?: CalculationFailure } {
   const steps: string[] = [];
+  let failure: CalculationFailure = "calculation";
+  function unitError(reason: string, pos: number): never {
+    failure = "unit";
+    fail(reason, pos);
+  }
   let at = 0;
   function fail(reason: string, pos = at): never {
     throw new Error(pos + 1 + " [" + (c.expression[pos] ?? "end") + "] " + reason);
@@ -59,12 +65,12 @@ export function calculate(
   }
   function compatible(a: string | undefined, b: string | undefined, pos: number) {
     if (a !== undefined && b !== undefined && a !== b)
-      fail("incompatible units / 单位不兼容 " + a + " ≠ " + b, pos);
+      unitError("incompatible units / 单位不兼容 " + a + " ≠ " + b, pos);
     return a ?? b;
   }
   function divide(a: Quantity, b: Quantity, pos: number) {
     if (b.value === 0) fail("division by zero / 除零", pos);
-    if (b.unit && a.unit !== b.unit) fail("incompatible units / 单位不兼容", pos);
+    if (b.unit && a.unit !== b.unit) unitError("incompatible units / 单位不兼容", pos);
     return b.unit ? "" : (a.unit ?? b.unit);
   }
   let count = 0;
@@ -93,7 +99,7 @@ export function calculate(
       const reading = read?.(i);
       const value = reading?.value;
       if (reading?.unit !== undefined && reading.unit !== unit)
-        fail("unit changed / 单位变化 " + unit + " → " + reading.unit, start);
+        unitError("unit changed / 单位变化 " + unit + " → " + reading.unit, start);
       if (read && value === undefined) fail("missing or invalid field / 字段缺失或无效", start);
       left = record(start, { value, unit });
     } else if (/[a-z]/.test(ch)) {
@@ -147,7 +153,7 @@ export function calculate(
       const pos = at;
       const right = parse(rank + 1, depth + 1);
       if (op === "*" && left.unit && right.unit)
-        fail("compound units unsupported / 不支持复合单位", pos);
+        unitError("compound units unsupported / 不支持复合单位", pos);
       const unit =
         op === "/"
           ? divide(left, right, pos)
@@ -179,6 +185,6 @@ export function calculate(
     return { ...q, steps };
   } catch (e) {
     if (!(e instanceof Error)) throw e;
-    return { steps, unit: "", error: e.message };
+    return { steps, unit: "", error: e.message, failure };
   }
 }

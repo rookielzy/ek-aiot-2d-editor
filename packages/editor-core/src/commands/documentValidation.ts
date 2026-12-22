@@ -1,6 +1,6 @@
 import { flowKeys } from "../types/schema";
 import { validScenarios } from "../types/scenario";
-import { calculate, symbols } from "../runtime/calculation";
+import { calculate, symbols, type CalculationFailure } from "../runtime/calculation";
 import {
   MAX_DEPTH,
   MAX_NODES,
@@ -86,6 +86,7 @@ export type EditorDocumentValidationErrorCategory =
   | "invalid-document";
 
 export interface EditorDocumentValidationError {
+  calculationFailure?: CalculationFailure;
   category: EditorDocumentValidationErrorCategory;
   path: string;
   message: string;
@@ -1365,8 +1366,16 @@ function parseCalculation(value: JsonValue, path: string) {
     return { device, propertyId, unit: unitOf(x, p) };
   });
   const calculation = { expression, inputs, unit: unitOf(fields, path) };
-  const { error } = calculate(calculation);
-  if (error) invalidValue(path + ".expression", error);
+  const { error, failure } = calculate(calculation);
+  if (error) {
+    const expressionPath = path + ".expression";
+    throw new EditorDocumentValidationException({
+      category: "invalid-value",
+      path: expressionPath,
+      message: `Invalid value: ${expressionPath} (expected ${error})`,
+      calculationFailure: failure,
+    });
+  }
   return calculation;
 }
 function parseConditions(

@@ -1,4 +1,5 @@
 import { styleProperties } from "./styleRules";
+import { resolveTransformEffects, transformEffects } from "./bodyTransform";
 import type { StyleRule, InputFallback } from "../types/schema";
 import { calculate } from "./calculation";
 import type { MotionCondition } from "./conditions";
@@ -57,11 +58,7 @@ export function checkMotionPublish(
     const index = /nodes\[(\d+)\]/.exec(path);
     issues.push({
       severity: "error",
-      code: path.includes("calculation")
-        ? message.includes("unit")
-          ? "unit"
-          : "calculation"
-        : "invalid",
+      code: checked.error.calculationFailure ?? "invalid",
       detail: path + " · " + message,
       nodeId: index ? document.nodes[Number(index[1])]?.id : undefined,
     });
@@ -94,8 +91,20 @@ export function checkMotionPublish(
     (r) => r.kind === "emphasis" && nodes.get(r.nodeId)?.motion?.emphasis?.kind === "blink",
   ).length;
   const styles = new Map<string, StyleRule>();
-  for (const n of doc.nodes)
+  const overridden = new Map<string, string>();
+  for (const n of doc.nodes) {
     for (const s of n.motion?.styles ?? []) styles.set(motionKey(n.id, "styles", s.id), s);
+    if (!n.motion?.transform) continue;
+    const effects = transformEffects(n.motion.transform);
+    const winners = resolveTransformEffects(effects, n.motion.rotation);
+    effects.forEach((effect, index) => {
+      if (effect.enabled && !winners.includes(effect))
+        overridden.set(
+          motionKey(n.id, "transform", String(index)),
+          [effect.kind, index + 1, effect.target, effect.priority ?? 0].join(" · "),
+        );
+    });
+  }
   for (const row of rows) {
     const m = nodes.get(row.nodeId)?.motion;
     function add(
@@ -107,6 +116,17 @@ export function checkMotionPublish(
     }
     const label = [row.kind, row.detail].filter(Boolean).join(" · ");
     if (row.enabled) {
+      const conflict = overridden.get(row.key);
+      if (conflict) add("conflict", conflict, "warning");
+      const geometry = nodes.get(row.nodeId)?.geometryData;
+      if (
+        row.kind === "flow" &&
+        geometry &&
+        !geometry.flowBinding &&
+        geometry.flowSpeedMode !== "signed" &&
+        !geometry.flowPending
+      )
+        add("illustration", label, "warning");
       function fallback(slot: string, policy?: InputFallback) {
         for (const [reason, action] of Object.entries(policy ?? {}))
           if (action === "hold" || typeof action === "object")
@@ -177,7 +197,7 @@ export function checkMotionPublish(
       const calc = c.calculation;
       if (!calc) return;
       const inputs = [c, ...calc.inputs];
-      const { error } = calculate(calc, (i) => {
+      const { error, failure } = calculate(calc, (i) => {
         const input = inputs[i]!;
         const field = fields(input.device.connectionId, input.device.deviceId)?.find(
           (f) => f.key === input.propertyId,
@@ -187,7 +207,7 @@ export function checkMotionPublish(
           value: typeof field?.value === "number" ? field.value : undefined,
         };
       });
-      if (error) add(error.includes("unit") ? "unit" : "calculation", c.propertyId + " · " + error);
+      if (error) add(failure ?? "calculation", c.propertyId + " · " + error);
     }
     if (row.kind === "rotation" && m?.rotation?.conditions) condition(m.rotation.conditions);
     if (row.status === "pending") add("binding", label);

@@ -14,7 +14,7 @@ import {
   planMotionCopy,
   type CopyOptions,
 } from "../../headless";
-import { device, playbackDocument } from "../../__tests__/pipePlaybackFixture";
+import { device, pipe, playbackDocument } from "../../__tests__/pipePlaybackFixture";
 
 const part = { partId: "impeller", version: "1", pivotX: 50, pivotY: 50, radius: 30 };
 const materials = [{ type: "pump", impeller: part }];
@@ -600,4 +600,27 @@ it("reports canvas-wide risks and lets hosts block warnings", () => {
   );
   expect(report.canPublish).toBe(true);
   expect(checkMotionPublish(doc, { ...options, blockWarnings: true }).canPublish).toBe(false);
+});
+
+it("flags legacy flow and locates the overridden transform by rule key", () => {
+  const doc = playbackDocument(createHeadlessEditor().exportDocument());
+  doc.nodes[1] = pipe("legacy");
+  const turn = {
+    enabled: true,
+    kind: "turn",
+    target: "body",
+    periodMs: 2000,
+    alternate: true,
+    degrees: 30,
+    composition: "replace",
+    priority: 10,
+  } as const;
+  doc.nodes[0]!.motion = { transform: { ...turn, additional: [{ ...turn, priority: 20 }] } };
+  const { issues } = checkMotionPublish(doc);
+  expect(issues).toContainEqual(
+    expect.objectContaining({ nodeId: "legacy", code: "illustration" }),
+  );
+  expect(issues.filter((i) => i.code === "conflict").map((i) => i.ruleKey)).toEqual([
+    listMotionRules(doc)[0]!.key,
+  ]);
 });

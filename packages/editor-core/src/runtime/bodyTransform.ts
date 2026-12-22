@@ -26,8 +26,12 @@ export function resolveTransforms(
   transform?: DeepReadonly<BodyTransform>,
   rotation?: RotationRule,
 ) {
+  return resolveTransformEffects(transformEffects(transform), rotation);
+}
+
+export function resolveTransformEffects(effects: TransformEffect[], rotation?: RotationRule) {
   const precise = rotation?.enabled && rotation.parameter?.target === "angle";
-  const active = transformEffects(transform).filter(
+  const active = effects.filter(
     (rule) =>
       !(precise && rule.kind === "turn") &&
       rule.enabled &&
