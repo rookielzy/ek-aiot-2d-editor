@@ -39,6 +39,7 @@ import {
   createSetBodyTransformCommand,
   createSetEmphasisCommand,
   createSetTraceCommand,
+  createSetCustomEffectCommand,
   createSetMechanicalCommand,
   createSetRangeFillCommand,
   type BodyTransform,
@@ -241,6 +242,10 @@ export type EditorControllerActions = {
     rule: import("@ek-aiot/2d-editor-core").Emphasis | null,
   ) => CommandResult;
   setTrace: (id: string, rule: import("@ek-aiot/2d-editor-core").PathTrace | null) => CommandResult;
+  setCustomEffect: (
+    id: string,
+    rule: import("@ek-aiot/2d-editor-core").CustomEffect | null,
+  ) => CommandResult;
   setMechanical: (
     id: string,
     rule: import("@ek-aiot/2d-editor-core").Mechanical | null,
@@ -959,6 +964,9 @@ export function createEditorController(
       executeCreatedCommand(() => createSetStyleRulesCommand(id, rules)),
     setEmphasis: (id, rule) => executeCreatedCommand(() => createSetEmphasisCommand(id, rule)),
     setTrace: (id, rule) => executeCreatedCommand(() => createSetTraceCommand(id, rule)),
+    setCustomEffect: (id, rule) =>
+      executeCreatedCommand(() => createSetCustomEffectCommand(id, rule)),
+
     setMechanical: (id, rule) => executeCreatedCommand(() => createSetMechanicalCommand(id, rule)),
     setRangeFill: (id, rule) => executeCreatedCommand(() => createSetRangeFillCommand(id, rule)),
     setBodyTransform: (id, rule) =>

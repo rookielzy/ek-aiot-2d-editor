@@ -1,3 +1,4 @@
+import { type CustomEffect, copyCustom } from "../runtime/customEffect";
 import { canEnableMotion, motionKey, listMotionRules } from "../runtime/motionManager";
 import { validScenarios } from "../types/scenario";
 import { copyRotation } from "../runtime/conditions";
@@ -248,4 +249,20 @@ export function createManageMotionCommand(
     }
     return {};
   });
+}
+export function createSetCustomEffectCommand(
+  nodeId: string,
+  custom: CustomEffect | null,
+): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.motion.set-custom" },
+    { nodeId, custom },
+    (draft, intent) => {
+      const node = draft.nodes.find((item) => item.id === intent.nodeId);
+      if (!node) return {};
+      if (intent.custom === null) removeEffect(node, "custom");
+      else node.motion = { ...node.motion, custom: copyCustom(intent.custom) };
+      return {};
+    },
+  );
 }

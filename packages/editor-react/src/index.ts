@@ -82,6 +82,7 @@ export {
   createSetBodyTransformCommand,
   createSetEmphasisCommand,
   createSetTraceCommand,
+  createSetCustomEffectCommand,
   createSetMechanicalCommand,
   createSetRangeFillCommand,
   type StyleRule,
@@ -441,3 +442,5 @@ export type {
   SetNodeDeviceBindingCommandInput,
   UpdateDataConnectionCommandInput,
 } from "@ek-aiot/2d-editor-core";
+
+export { registerMotionEffect, type MotionEffect } from "@ek-aiot/2d-editor-core";

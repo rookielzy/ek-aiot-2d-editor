@@ -12,6 +12,7 @@ import {
   verifyConditionGroups,
   verifyMultipleDevices,
   verifyFeedback,
+  verifyCustomEffect,
   verifyMechanical,
   verifyRangeFill,
   presetCases,
@@ -1577,6 +1578,7 @@ it.each([
   ["condition groups", verifyConditionGroups],
   ["multiple devices", verifyMultipleDevices],
   ["feedback", verifyFeedback],
+  ["custom", verifyCustomEffect],
   ["mechanical", verifyMechanical],
   ["range fill", verifyRangeFill],
 ] as const)(

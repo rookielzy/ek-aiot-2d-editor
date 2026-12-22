@@ -1,3 +1,4 @@
+import { copyCustom } from "../runtime/customEffect";
 import { copyRotation } from "../runtime/conditions";
 import { cloneSignedFlow } from "../runtime/signedFlow";
 import {
@@ -532,6 +533,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
   if (node.motionTemplate) next.motionTemplate = { ...node.motionTemplate };
   if (node.motion)
     next.motion = {
+      ...(node.motion.custom ? { custom: copyCustom(node.motion.custom) } : {}),
       ...(node.motion.mechanical ? { mechanical: { ...node.motion.mechanical } } : {}),
       ...(node.motion.rangeFill ? { rangeFill: { ...node.motion.rangeFill } } : {}),
       ...(node.motion.events ? { events: node.motion.events.map((rule) => ({ ...rule })) } : {}),

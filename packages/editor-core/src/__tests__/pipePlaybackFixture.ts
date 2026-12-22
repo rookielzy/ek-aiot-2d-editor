@@ -1,3 +1,4 @@
+import { registerMotionEffect } from "../runtime/customEffect";
 import Konva from "konva";
 import type { DataRequestExecutor } from "../data-sources/service";
 import { vi, expect } from "vitest";
@@ -1456,4 +1457,48 @@ export async function verifyMotionManager(
     );
   });
   expect(document.activeElement).toBe(get("manageMotion"));
+}
+
+export async function verifyCustomEffect(
+  container: HTMLElement,
+  tabName: string,
+  run: (action: () => void) => Promise<void>,
+  read: () => ReadonlyEditorDocument,
+  display: () => Promise<void>,
+) {
+  const { control, click, set, findControl } = rotationControls(container, run);
+  let off = () => {};
+  await run(() => {
+    off = registerMotionEffect({
+      id: "wave",
+      version: "1",
+      label: "Wave",
+      targets: ["rect"],
+      fields: [{ key: "size", label: "Size", min: 0, max: 100, initial: 1, bindable: true }],
+      create: () => ({ frame: (_, p) => String(p.size), dispose() {} }),
+      staticFrame: (p) => String(p.size),
+    });
+  });
+  try {
+    await vi.waitFor(() => expect(control("pointMotion-active:low")).toBeTruthy());
+    await click("pointMotion-active:low");
+    expect(control("customEffect").parentElement?.textContent).toContain(
+      tabName === "动效" ? "自定义效果" : "Custom effect",
+    );
+    await set("customEffect", "wave@1");
+    await click("bind-size");
+    await set("custom-size", "opening");
+    await click("applyEffect");
+    expect(read().nodes[0]?.motion?.custom).toEqual({
+      id: "wave",
+      version: "1",
+      params: { size: { propertyId: "opening" } },
+    });
+    await display();
+    expect(findControl("applyEffect")?.closest("fieldset")?.disabled ?? true).toBe(true);
+    const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+    await vi.waitFor(() => expect(stage.findOne<Konva.Text>(".custom-effect")?.text()).toBe("63"));
+  } finally {
+    await run(off);
+  }
 }

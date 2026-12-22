@@ -293,6 +293,7 @@ export function rotationInputs(rule?: DeepReadonly<RotationRule>) {
   ] as const;
 }
 export function motionInputs(motion?: {
+  custom?: import("../runtime/customEffect").CustomEffect;
   mechanical?: Mechanical;
   rotation?: DeepReadonly<RotationRule>;
   rangeFill?: RangeFill;
@@ -307,6 +308,7 @@ export function motionInputs(motion?: {
       | "condition"
       | "style"
       | "rangeFill"
+      | "custom"
       | "mechanical";
     device?: MotionDevice;
     propertyId?: string;
@@ -326,6 +328,9 @@ export function motionInputs(motion?: {
   if (rotation?.conditions)
     for (const { device, propertyId } of leaves(rotation.conditions))
       inputs.push({ device, propertyId, slot: "condition", enabled: rotation.enabled });
+  for (const param of Object.values(motion?.custom?.params ?? {}))
+    if (typeof param !== "number")
+      inputs.push({ slot: "custom", propertyId: param.propertyId, enabled: true });
   if (motion?.mechanical?.device)
     for (const propertyId of mechanicalProperties(motion.mechanical))
       inputs.push({
@@ -670,6 +675,7 @@ export interface DataBindingItem {
 export interface NodeInstance {
   motionTemplate?: Pick<MotionEntry, "id" | "version">;
   motion?: {
+    custom?: import("../runtime/customEffect").CustomEffect;
     mechanical?: Mechanical;
     rangeFill?: RangeFill;
     events?: import("../runtime/motionEvents").MotionEventRule[];

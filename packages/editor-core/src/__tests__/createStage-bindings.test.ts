@@ -1,3 +1,4 @@
+import { registerMotionEffect } from "../runtime/customEffect";
 import { createScenarioPlayer } from "../runtime/scenarioPlayer";
 import {
   applyStageBindingValues,
@@ -4066,5 +4067,101 @@ it("publishes the last static draw even when packets arrive within 500ms", () =>
     expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ updateLatencyMs: 23 }));
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("hot swaps trusted effects, freezes playback and releases broken players", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const node = device();
+  node.motion = { custom: { id: "wave", version: "2", params: { speed: 3 } } };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.PREVIEW);
+  const marker = () => handle.stage.findOne<Konva.Text>(".custom-effect")?.text();
+  expect(marker()).toContain("wave@2");
+  const dispose = vi.fn();
+  const effect = {
+    id: "wave",
+    version: "2",
+    label: "Wave",
+    targets: ["rect"],
+    fields: [{ key: "speed", label: "Speed", min: 0, max: 10, initial: 1 }],
+    create: () => ({
+      frame: (seconds: number, p: Readonly<Record<string, number>>) => String(seconds * p.speed!),
+      dispose,
+    }),
+    staticFrame: () => "still",
+  };
+  const off = registerMotionEffect(effect);
+  try {
+    frame(0);
+    frame(500);
+    expect(marker()).toBe("1.5");
+    handle.setMotionViewer({ paused: true });
+    expect(pending.size).toBe(0);
+    expect(marker()).toBe("1.5");
+    handle.setMotionViewer({ mode: "static" });
+    expect(marker()).toBe("still");
+    off();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(marker()).toContain("wave@2");
+    handle.setMotionViewer({});
+    const release = vi.fn();
+    const remove = registerMotionEffect({
+      ...effect,
+      create: () => ({
+        frame() {
+          throw Error("fault");
+        },
+        dispose: release,
+      }),
+    });
+    try {
+      expect(release).toHaveBeenCalledOnce();
+      expect(marker()).toContain("wave@2");
+      expect(pending.size).toBe(0);
+    } finally {
+      remove();
+    }
+  } finally {
+    off();
+    handle.destroy();
+  }
+});
+
+it("keeps unbound effects static on monitoring canvases and replaces only the exact version", () => {
+  const { handle } = setup();
+  const node = device();
+  node.motion = { custom: { id: "test", version: "1", params: {} } };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const marker = () => handle.stage.findOne<Konva.Text>(".custom-effect")?.text();
+  const create = vi.fn(() => ({ frame: () => "playing", dispose: vi.fn() }));
+  const def = {
+    id: "test",
+    label: "Test",
+    version: "1",
+    targets: ["rect"],
+    fields: [],
+    create,
+    staticFrame: () => "first",
+  };
+  const other = registerMotionEffect({ ...def, version: "2" });
+  try {
+    expect(marker()).toContain("test@1");
+    const old = registerMotionEffect(def);
+    const stop = registerMotionEffect({ ...def, staticFrame: () => "second" });
+    try {
+      old();
+      expect(marker()).toBe("second");
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      old();
+      stop();
+    }
+  } finally {
+    other();
+    handle.destroy();
   }
 });

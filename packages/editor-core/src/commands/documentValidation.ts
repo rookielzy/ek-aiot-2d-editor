@@ -1,3 +1,4 @@
+import { copyCustom, validCustomEffect } from "../runtime/customEffect";
 import { flowKeys } from "../types/schema";
 import { validScenarios } from "../types/scenario";
 import { calculate, symbols, type CalculationFailure } from "../runtime/calculation";
@@ -1813,6 +1814,7 @@ function parseRotationTarget(value: JsonValue, path: string): RotationRule["targ
 }
 
 const motionKeys = [
+  "custom",
   "events",
   "rotation",
   "transform",
@@ -2008,12 +2010,14 @@ function parseNodeMotion(motion: JsonValue | undefined, path: string, type: stri
     const field = pathKey(path, "motion");
     const fields = motionObject(motion, field, motionKeys);
     const transform = getField(fields, "transform");
+    const custom = getField(fields, "custom");
     const mechanical = getField(fields, "mechanical");
     const fill = getField(fields, "rangeFill");
     const emphasis = getField(fields, "emphasis");
     const trace = getField(fields, "trace");
     result.motion =
       (getField(fields, "events") === undefined &&
+        custom === undefined &&
         mechanical === undefined &&
         fill === undefined &&
         emphasis === undefined &&
@@ -2027,6 +2031,10 @@ function parseNodeMotion(motion: JsonValue | undefined, path: string, type: stri
     if (events !== undefined) {
       if (!validMotionEvents(events)) invalidValue(pathKey(field, "events"), "valid event rules");
       result.motion.events = events.map((rule) => ({ ...rule }));
+    }
+    if (custom !== undefined) {
+      if (!validCustomEffect(custom)) invalidValue(pathKey(field, "custom"), "custom effect");
+      result.motion.custom = copyCustom(custom);
     }
     if (mechanical !== undefined) {
       const obj = requireObject(mechanical, field);

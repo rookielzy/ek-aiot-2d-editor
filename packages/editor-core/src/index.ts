@@ -502,3 +502,14 @@ export { allowsIllustration } from "./types/schema";
 
 export type { SimulationScenario, ScenarioFrame, ScenarioInput } from "./types/scenario";
 export * from "./runtime/scenarioPlayer";
+
+export { type CustomEffect } from "./runtime/customEffect";
+
+export { registerMotionEffect, type MotionEffect } from "./runtime/customEffect";
+export {
+  motionEffects,
+  observeMotionEffects,
+  effectKey,
+  resolveEffect,
+} from "./runtime/customEffect";
+export { mountCustomEffectForm } from "./runtime/customEffectForm";

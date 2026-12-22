@@ -21,7 +21,8 @@ import { MotionNavigation } from "../RotationDrawer";
 import { useRef, useContext, useState, useEffect } from "react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
 import { ConnectionPortsPanel } from "./node/ConnectionPortsPanel";
-import { useEditorSnapshot } from "../../hooks/useEditorController";
+import { mountCustomEffectForm } from "@ek-aiot/2d-editor-core";
+import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../i18n/messages";
 import { RotationPanel } from "./node/RotationPanel";
 import { MultiSelectionPanel } from "./MultiSelectionPanel";
@@ -148,6 +149,7 @@ function NodeTabs({
           ) : (
             <RotationPanel key={JSON.stringify([editable, node.motion?.rotation])} {...common} />
           )}
+          <CustomEffectPanel {...common} />
           {mechanicalKinds(node.type).length > 0 && (
             <MechanicalPanel
               key={JSON.stringify([
@@ -203,6 +205,27 @@ function NodeTabs({
   );
 }
 
+function CustomEffectPanel({
+  node,
+  editable,
+  messages,
+}: import("./node/NodeIdentityPanel").NodeIdentityPanelProps) {
+  const root = useRef<HTMLDivElement>(null);
+  const { actions } = useEditorController();
+  useEffect(
+    () =>
+      mountCustomEffectForm(
+        root.current!,
+        node.type,
+        node.motion?.custom,
+        messages.sidebar.rotationFeedback,
+        editable,
+        (rule) => actions.setCustomEffect(node.id, rule),
+      ),
+    [node.id, node.type, node.motion?.custom, editable, messages, actions],
+  );
+  return <div ref={root} />;
+}
 export function NodePropertiesPanel(props: NodePropertiesPanelProps) {
   const { editable, messages } = props;
   const snapshot = useEditorSnapshot();

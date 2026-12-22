@@ -10,7 +10,8 @@ import {
   supportsTrace,
 } from "@ek-aiot/2d-editor-core";
 import { motionNavigationKey } from "../../rotationEditor";
-import { nextTick, inject, computed, ref, watch } from "vue";
+import { mountCustomEffectForm } from "@ek-aiot/2d-editor-core";
+import { watchEffect, nextTick, inject, computed, ref, watch } from "vue";
 
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../types/schema";
@@ -158,6 +159,25 @@ const selectedMaterialWarning = computed(() => {
 
   return { type: node.type };
 });
+
+const customRoot = ref<HTMLElement>();
+watchEffect((cleanup) => {
+  const root = customRoot.value,
+    node = selectedNode.value;
+  if (root && node)
+    cleanup(
+      mountCustomEffectForm(
+        root,
+        node.type,
+        node.motion?.custom,
+        sidebarMessages.value.rotationFeedback,
+        props.editable,
+        (rule) => {
+          if (props.editable) store.setCustomEffect(node.id, rule);
+        },
+      ),
+    );
+});
 </script>
 
 <template>
@@ -240,6 +260,7 @@ const selectedMaterialWarning = computed(() => {
             :node="selectedNode"
             :editable="editable"
           />
+          <div v-if="activeTab === 'motion'" ref="customRoot" />
           <MechanicalPanel
             v-if="activeTab === 'motion' && mechanicalKinds(selectedNode.type).length"
             :key="
