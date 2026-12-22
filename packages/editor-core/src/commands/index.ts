@@ -25,6 +25,8 @@ export {
   createSetRangeFillCommand,
   createSaveScenarioCommand,
   createSetCanvasPurposeCommand,
+  createManageMotionCommand,
+  type MotionBatchAction,
   createSetRotationRuleCommand,
 } from "./motionCommands";
 export { CommandManager } from "./commandManager";
@@ -237,3 +239,5 @@ export type {
   PasteNodesCommandInput,
   PasteNodesCommandOutput,
 } from "./clipboardCommands";
+
+export { listMotionRules, type MotionRow } from "../runtime/motionManager";

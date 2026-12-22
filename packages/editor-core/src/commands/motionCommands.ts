@@ -1,3 +1,4 @@
+import { motionKey, listMotionRules } from "../runtime/motionManager";
 import { validScenarios } from "../types/scenario";
 import { copyRotation } from "../runtime/conditions";
 import type {
@@ -177,4 +178,74 @@ export function createSaveScenarioCommand(
       return {};
     },
   );
+}
+
+export type MotionBatchAction = "enable" | "disable" | "delete";
+export function createManageMotionCommand(
+  keys: string[],
+  action: MotionBatchAction,
+): DocumentCommand {
+  return issueDocumentCommand({ type: "node.motion.manage" }, { keys, action }, (draft, intent) => {
+    const selected = new Set(intent.keys);
+    const enabled = intent.action === "enable",
+      remove = intent.action === "delete";
+    if (enabled)
+      for (const row of listMotionRules(draft))
+        if (row.status === "pending" || row.status === "error") selected.delete(row.key);
+    for (const n of draft.nodes) {
+      const m = n.motion,
+        g = n.geometryData;
+      if (g && selected.has(motionKey(n.id, "flow"))) {
+        if (remove) {
+          for (const key of [
+            "flowEnabled",
+            "flowStyle",
+            "flowBinding",
+            "flowSpeedBinding",
+            "flowSpeedMode",
+            "flowSpeed",
+            "flowActiveValues",
+            "flowReverseValues",
+            "signedFlow",
+          ] as const)
+            delete g[key];
+        } else g.flowEnabled = enabled;
+      }
+      if (!m) continue;
+      for (const kind of ["rotation", "mechanical", "rangeFill", "trace", "emphasis"] as const) {
+        const rule = m[kind];
+        if (rule && selected.has(motionKey(n.id, kind))) {
+          if (remove) removeEffect(n, kind);
+          else rule.enabled = enabled;
+        }
+      }
+      function keep(
+        kind: "transform" | "styles" | "events",
+        id: string,
+        rule: { enabled?: boolean },
+      ) {
+        if (!selected.has(motionKey(n.id, kind, id))) return true;
+        if (!remove) rule.enabled = enabled;
+        return !remove;
+      }
+      for (const kind of ["styles", "events"] as const) {
+        const rules = m[kind];
+        if (!rules) continue;
+        for (let i = rules.length - 1; i >= 0; i--) {
+          const rule = rules[i]!;
+          if (!keep(kind, rule.id, rule)) rules.splice(i, 1);
+        }
+        if (!rules.length) removeEffect(n, kind);
+      }
+      if (m.transform) {
+        const { additional, ...first } = m.transform;
+        const [head, ...tail] = [first, ...(additional ?? [])].filter((rule, i) =>
+          keep("transform", String(i), rule),
+        );
+        if (!head) removeEffect(n, "transform");
+        else m.transform = tail.length ? { ...head, additional: tail } : head;
+      }
+    }
+    return {};
+  });
 }

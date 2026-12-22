@@ -6,6 +6,7 @@ import {
   verifyPipePlayback,
   verifyRotation,
   verifyScenario,
+  verifyMotionManager,
   feedbackFixture,
   verifyIndependent,
   verifyConditionGroups,
@@ -2003,5 +2004,29 @@ it("guards canvas underlay mutations through the live shell mode and supports un
     expect(shell.store.exportDocument()).toEqual(initial);
   } finally {
     shell.dispose();
+  }
+});
+
+it("manages canvas motion and returns keyboard focus in preview", async () => {
+  const { initialDocument } = feedbackFixture(createDocument(), true);
+  initialDocument.nodes[0]!.motion!.events = [{ id: "focus", event: "focus", color: "#123456" }];
+  const ui = await mountDatasetShell();
+  try {
+    ui.store.resetDocument(initialDocument, "test");
+    await nextTick();
+    await verifyMotionManager(
+      ui.container,
+      async (run) => {
+        run();
+        await nextTick();
+      },
+      () => {
+        ui.state.mode = EditorMode.PREVIEW;
+      },
+      () => ui.store.exportDocument(),
+      () => ui.store.selectedNodeIds,
+    );
+  } finally {
+    ui.dispose();
   }
 });

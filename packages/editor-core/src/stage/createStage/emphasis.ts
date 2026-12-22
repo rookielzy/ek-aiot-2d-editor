@@ -136,7 +136,7 @@ export function createEmphasisPlayback(world: Konva.Group, rate: (id: string) =>
       if (!render || !node.visual.visible) continue;
       const alarm =
         alarms && Object.prototype.hasOwnProperty.call(alarms, id) ? alarms[id] : undefined;
-      const rule = node.motion?.emphasis;
+      const rule = node.motion?.emphasis?.enabled === false ? undefined : node.motion?.emphasis;
       if (!alarm?.active && !rule) continue;
       const group = new Konva.Group({ ...anchor(render, node), listening: false });
       world.add(group);

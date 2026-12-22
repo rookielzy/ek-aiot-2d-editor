@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { observeMotion, type InspectorView, type MotionSources } from "@ek-aiot/2d-editor-core";
+import {
+  showMotionManager,
+  observeMotion,
+  type InspectorView,
+  type MotionSources,
+} from "@ek-aiot/2d-editor-core";
 import {
   restoreScenarioRows,
   createScenarioPlayer,
@@ -793,6 +798,23 @@ function openMotion(nodeId: string, propertyId?: string, locate = false) {
   requestPanels({ properties: true, ...(narrowShell ? { resources: false } : {}) });
   motionRequest.value = { nodeId, propertyId, locate };
 }
+const manager = ref<HTMLDialogElement>();
+watch(editable, () => manager.value?.close?.());
+function manageMotion(event: MouseEvent) {
+  if (!manager.value) return;
+  showMotionManager(manager.value, event.currentTarget as HTMLButtonElement, english.value, {
+    read: () => ({
+      doc: store.document,
+      materials: store.materials,
+      revision: store.documentRevision,
+      inspect: stageHandle.value?.inspectMotion,
+    }),
+    editable: () => editable.value && !rotationEditor.getSnapshot(),
+    apply: (keys, action) => store.manageMotion(keys, action),
+    locate: (id) =>
+      canOpenMotion.value ? openMotion(id, undefined, true) : store.setSelectedNodeIds([id]),
+  });
+}
 const inspectId = ref("");
 const view = shallowRef<InspectorView>();
 const english = computed(() => props.locale !== "zh-CN");
@@ -1012,6 +1034,15 @@ defineExpose({
             :show-view-controls="false"
             @open-data-sources="toggleDataSources"
           >
+            <button
+              type="button"
+              class="shrink-0 rounded border px-2 py-1 text-xs"
+              name="manageMotion"
+              @click="manageMotion"
+            >
+              {{ english ? "Motion manager" : "动效管理" }}
+            </button>
+            <dialog ref="manager" />
             <Button
               v-for="action in visibleToolbarActions"
               :key="action.id"

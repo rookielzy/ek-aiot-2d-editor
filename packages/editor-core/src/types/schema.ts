@@ -135,12 +135,13 @@ export type RangeFill =
       amplitude: number;
       speed: number;
     };
-export type Emphasis = { color: string; frequency: number; count: number } & (
+export type Emphasis = { enabled?: boolean; color: string; frequency: number; count: number } & (
   | { kind: "glow"; target?: "marker" | "body" | "outline"; radius: number; intensity: number }
   | { kind: "blink"; mode: "visibility" | "color" }
   | { kind: "shake"; amplitude: number; direction: "horizontal" | "vertical" | "random" }
 );
 export type PathTrace = {
+  enabled?: boolean;
   color: string;
   width: number;
   start: number;

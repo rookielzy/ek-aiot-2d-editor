@@ -1,4 +1,9 @@
-import { observeMotion, type InspectorView, type MotionSources } from "@ek-aiot/2d-editor-core";
+import {
+  showMotionManager,
+  observeMotion,
+  type InspectorView,
+  type MotionSources,
+} from "@ek-aiot/2d-editor-core";
 import {
   usesLiveInput,
   restoreScenarioRows,
@@ -1019,6 +1024,10 @@ function ReactEditorShellContent({
         ?.focus(),
     );
   }
+  const manager = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    manager.current?.close?.();
+  }, [editable]);
   const motionMenu = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!motionMenu.current) return;
@@ -1100,6 +1109,34 @@ function ReactEditorShellContent({
                 showViewControls={false}
                 onOpenDataSources={toggleDataSources}
               >
+                <button
+                  type="button"
+                  className="ek-editor-react__toolbar-button"
+                  name="manageMotion"
+                  onClick={(event) => {
+                    if (manager.current)
+                      showMotionManager(manager.current, event.currentTarget, english, {
+                        read: () => {
+                          const s = controller.getSnapshot();
+                          return {
+                            doc: s.document,
+                            materials: s.materials,
+                            revision: s.documentRevision,
+                            inspect: stageRef.current?.inspectMotion,
+                          };
+                        },
+                        editable: () => editableRef.current && !rotationEditor.getSnapshot(),
+                        apply: (keys, action) => controller.actions.manageMotion(keys, action),
+                        locate: (id) =>
+                          canOpenMotion
+                            ? openMotion(id, undefined, true)
+                            : controller.actions.setSelectedNodeIds([id]),
+                      });
+                  }}
+                >
+                  {english ? "Motion manager" : "动效管理"}
+                </button>
+                <dialog ref={manager} />
                 {visibleToolbarActions.map((action) => (
                   <Button
                     key={action.id}

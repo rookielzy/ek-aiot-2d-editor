@@ -791,3 +791,56 @@
     opacity: 0.2;
   }
 }
+
+.ek-motion-manager {
+  @apply m-auto overflow-auto whitespace-normal rounded-xl p-4 text-left text-sm shadow-xl;
+  background: var(--ek-panel-bg, white);
+  color: var(--ek-text-primary, #0f172a);
+  width: min(94vw, 52rem);
+  max-height: 88dvh;
+  overflow-wrap: anywhere;
+}
+.ek-motion-manager::backdrop {
+  background: #0006;
+}
+.ek-manager-bar {
+  @apply flex flex-wrap items-center gap-2 my-2;
+}
+.ek-manager-control {
+  @apply min-w-0 max-w-full rounded border px-2 py-1;
+  background: var(--ek-panel-bg, white);
+  color: inherit;
+}
+.ek-manager-control:disabled {
+  @apply opacity-50;
+}
+button.ek-manager-control:enabled:hover,
+.ek-manager-group {
+  background: var(--ek-accent-soft, #ccfbf1);
+}
+.ek-manager-title {
+  @apply mr-auto;
+}
+.ek-manager-summary {
+  @apply my-3 font-medium;
+}
+.ek-manager-scope {
+  @apply max-h-28 w-full overflow-auto;
+}
+.ek-manager-group {
+  @apply mt-3 p-2 font-semibold;
+}
+.ek-manager-row {
+  @apply border-b pb-2;
+}
+.ek-manager-body,
+.ek-motion-manager input {
+  @apply min-w-0 flex-1;
+  flex-basis: 14rem;
+}
+.ek-manager-alert {
+  color: var(--ek-warning, #b45309);
+}
+.ek-manager-muted {
+  color: var(--ek-text-muted, #64748b);
+}

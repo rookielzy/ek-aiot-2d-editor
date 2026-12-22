@@ -363,9 +363,9 @@ export function createRuntimeDisplay(params: {
         node.geometryData?.flowBinding ||
         node.geometryData?.flowSpeedBinding;
       const illustrated =
-        motion?.emphasis ||
+        (motion?.emphasis && motion.emphasis.enabled !== false) ||
         motion?.transform?.enabled ||
-        motion?.trace ||
+        (motion?.trace && motion.trace.enabled !== false) ||
         (motion?.rotation?.enabled &&
           !motionInputs({ rotation: motion.rotation }).some((i) => i.propertyId));
       const parts = [];

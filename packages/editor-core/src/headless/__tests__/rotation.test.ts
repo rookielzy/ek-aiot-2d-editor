@@ -3,6 +3,8 @@ import { expect, it } from "vitest";
 import { DEFAULT_ROTATION_TIMING } from "../../types/schema";
 import type { RotationFeedback } from "../../types/schema";
 import {
+  listMotionRules,
+  createManageMotionCommand,
   createHeadlessEditor,
   createClearNodeDeviceBindingCommand,
   createSetNodeDeviceBindingCommand,
@@ -554,4 +556,74 @@ it("reopens authored inputs without samples, metadata or playback state", () => 
     },
   ]);
   expect(parseEditorDocumentJson(json.replace('"run"', '"run","token":"secret"')).ok).toBe(false);
+});
+
+it("finds scoped fields across rules and changes only visible rows in one history entry", () => {
+  const initialDocument = playbackDocument(setup().exportDocument());
+  const node = device();
+  initialDocument.nodes = [node];
+  const style = {
+    id: "temp",
+    name: "Hot",
+    enabled: true,
+    propertyId: "t",
+    equals: 1,
+    fill: "#abcdef",
+    priority: 1,
+  };
+  node.motion = {
+    rotation: { ...rotation, feedback: { propertyId: "t", running: 42 } },
+    styles: [
+      style,
+      { ...style, id: "other", device: { connectionId: "station", deviceId: "other" } },
+    ],
+  };
+  const editor = createHeadlessEditor({ initialDocument });
+  const rows = listMotionRules(editor.exportDocument());
+  const visible = rows.filter((r) => r.fields.includes(JSON.stringify(["station", "pump", "t"])));
+  expect(visible.map((r) => r.kind)).toEqual(["rotation", "styles"]);
+  editor.execute(
+    createManageMotionCommand(
+      visible.map((r) => r.key),
+      "disable",
+    ),
+  );
+  const after = editor.exportDocument();
+  expect(after.nodes[0]?.motion?.rotation?.enabled).toBe(false);
+  expect(after.nodes[0]?.motion?.styles?.map((s) => s.enabled)).toEqual([false, true]);
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion).toEqual(node.motion);
+  editor.redo();
+  expect(editor.exportDocument()).toEqual(after);
+});
+
+it("keeps unresolved targets searchable and persists switches for effects and legacy flow", () => {
+  const initialDocument = playbackDocument(setup().exportDocument());
+  initialDocument.nodes[0]!.motion = {
+    rotation: {
+      ...rotation,
+      feedback: { propertyId: "t", running: 42 },
+      target: { kind: "impeller", partId: "lost", version: "1" },
+    },
+    events: [{ id: "focus", event: "focus", color: "#123456" }],
+    emphasis: { kind: "blink", color: "#123456", frequency: 1, count: 1, mode: "color" },
+    trace: { color: "#123456", width: 2, start: 0, progress: 50, length: 20, reverse: false },
+  };
+  const editor = createHeadlessEditor({ initialDocument });
+  const rows = listMotionRules(editor.exportDocument(), []);
+  expect(rows.filter((r) => r.status === "error").map((r) => r.kind)).toContain("rotation");
+  const keys = rows.filter((r) => r.kind !== "rotation").map((r) => r.key);
+  expect(keys).toHaveLength(4);
+  editor.execute(createManageMotionCommand(keys, "disable"));
+  const reopened = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  if (!reopened.ok) throw new Error(reopened.error);
+  expect(
+    listMotionRules(reopened.value)
+      .filter((r) => r.enabled)
+      .map((r) => r.kind),
+  ).toEqual(["rotation"]);
+  editor.execute(createManageMotionCommand(keys, "delete"));
+  expect(listMotionRules(editor.exportDocument()).map((r) => r.kind)).toEqual(["rotation"]);
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(reopened.value);
 });

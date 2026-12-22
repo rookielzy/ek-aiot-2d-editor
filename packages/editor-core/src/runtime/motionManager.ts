@@ -1,0 +1,157 @@
+import {
+  motionInputs,
+  type MotionDevice,
+  type MaterialItem,
+  type NodeInstance,
+} from "../types/schema";
+import type { ReadonlyEditorDocument } from "../commands/types";
+import { mechanicalProperties } from "./mechanical";
+import type { MotionReport } from "./motionDiagnostics";
+
+type Kind = keyof NonNullable<NodeInstance["motion"]> | "flow";
+export function motionKey(node: string, kind: Kind, id = "") {
+  return JSON.stringify([node, kind, id]);
+}
+export type MotionRow = {
+  key: string;
+  nodeId: string;
+  object: string;
+  layer: string;
+  kind: Kind;
+  detail: string;
+  fields: string[];
+  devices: string[];
+  enabled: boolean;
+  status: "pending" | "error" | "enabled" | "disabled" | "active";
+  playback?: string;
+};
+type Input = { device?: MotionDevice; propertyId?: string };
+export function listMotionRules(
+  doc: ReadonlyEditorDocument,
+  materials?: readonly Pick<MaterialItem, "type" | "impeller" | "valveHandle">[],
+  inspect?: (id: string) => MotionReport | undefined,
+) {
+  const rows: MotionRow[] = [];
+  const { bindings, connections } = doc.dataSources;
+  const ids = new Set(doc.nodes.map((n) => n.id));
+  for (const n of doc.nodes) {
+    const m = n.motion,
+      g = n.geometryData;
+    const owner = Object.prototype.hasOwnProperty.call(bindings, n.id) ? bindings[n.id] : undefined;
+    const report = (m?.rotation || m?.styles) && inspect?.(n.id);
+    function add(
+      kind: Kind,
+      enabled: boolean,
+      detail = "",
+      inputs: Input[] = [],
+      id = "",
+      invalid = false,
+      pending = false,
+      playback?: string,
+    ) {
+      const fields = new Set<string>(),
+        devices = new Set<string>();
+      for (const input of inputs) {
+        const device = input.device ?? owner;
+        if (!device || !input.propertyId) pending = true;
+        if (device && !Object.prototype.hasOwnProperty.call(connections, device.connectionId))
+          invalid = true;
+        const pair = [device?.connectionId ?? "", device?.deviceId ?? ""];
+        devices.add(JSON.stringify(pair));
+        fields.add(JSON.stringify([...pair, input.propertyId ?? ""]));
+      }
+      if (!devices.size && owner) devices.add(JSON.stringify([owner.connectionId, owner.deviceId]));
+      const status =
+        invalid || playback === "missingPart" || playback === "degraded"
+          ? "error"
+          : pending
+            ? "pending"
+            : !enabled
+              ? "disabled"
+              : ["playing", "positioned", "active"].includes(playback ?? "")
+                ? "active"
+                : "enabled";
+      rows.push({
+        key: motionKey(n.id, kind, id),
+        nodeId: n.id,
+        object: n.name + " · " + n.id,
+        layer: String(n.visual.zIndex),
+        kind,
+        detail,
+        fields: [...fields],
+        devices: [...devices],
+        enabled,
+        status,
+        playback,
+      });
+    }
+    const rot = m?.rotation;
+    if (rot) {
+      const t = rot.target,
+        material = materials?.find((x) => x.type === n.type);
+      const part = t?.kind === "valve" ? material?.valveHandle : material?.impeller;
+      const invalid =
+        !!materials &&
+        !!t &&
+        t.kind !== "marker" &&
+        (part?.partId !== t.partId || part.version !== t.version);
+      add(
+        "rotation",
+        rot.enabled,
+        t?.kind ?? "",
+        motionInputs({ rotation: rot }).filter((i) => !!i.propertyId),
+        "",
+        invalid,
+        rot.parameterPending,
+        report?.rotation?.status,
+      );
+    }
+    for (const s of m?.styles ?? [])
+      add(
+        "styles",
+        s.enabled,
+        s.name,
+        [s],
+        s.id,
+        false,
+        false,
+        report?.styles.find((x) => x.id === s.id)?.status,
+      );
+    if (m?.rangeFill) add("rangeFill", m.rangeFill.enabled, m.rangeFill.kind, [m.rangeFill]);
+    if (m?.mechanical)
+      add(
+        "mechanical",
+        m.mechanical.enabled,
+        m.mechanical.kind,
+        mechanicalProperties(m.mechanical).map((propertyId) => ({ propertyId })),
+      );
+    if (m?.transform)
+      [m.transform, ...(m.transform.additional ?? [])].forEach((t, i) =>
+        add("transform", t.enabled, t.kind, [], String(i)),
+      );
+    if (m?.emphasis) add("emphasis", m.emphasis.enabled !== false, m.emphasis.kind);
+    if (m?.trace) add("trace", m.trace.enabled !== false);
+    for (const e of m?.events ?? [])
+      add(
+        "events",
+        e.enabled !== false,
+        [e.event, e.name, e.sourceId, e.sourceRuleId, e.id].filter(Boolean).join(" · "),
+        [],
+        e.id,
+        !!e.sourceId && !ids.has(e.sourceId),
+      );
+    if (g && (g.flowEnabled !== undefined || g.flowBinding || g.flowSpeedBinding || g.flowStyle))
+      add(
+        "flow",
+        !!g.flowEnabled,
+        g.flowStyle?.kind,
+        [g.flowBinding, g.flowSpeedBinding]
+          .filter((x) => !!x)
+          .map((x) => ({ device: x, propertyId: x.propertyId })),
+        "",
+        false,
+        (g.flowSpeedMode === "signed" || g.flowSpeedMode === "value") && !g.flowSpeedBinding,
+      );
+  }
+  return rows;
+}

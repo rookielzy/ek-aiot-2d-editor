@@ -19,7 +19,8 @@ export function isEmphasis(value: unknown): value is Emphasis {
   const v = value as Record<string, unknown>;
   const { kind, color } = v;
   if (!isKind(kind)) return false;
-  const keys = ["frequency", "count", "color", ...Object.keys(emphasisDefaults[kind])];
+  if (v.enabled !== undefined && typeof v.enabled !== "boolean") return false;
+  const keys = ["enabled", "frequency", "count", "color", ...Object.keys(emphasisDefaults[kind])];
   if (
     Object.keys(v).some((k) => !keys.includes(k)) ||
     typeof color !== "string" ||

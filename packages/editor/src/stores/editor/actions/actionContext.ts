@@ -40,6 +40,8 @@ import {
   createSetMechanicalCommand,
   createSetRangeFillCommand,
   type BodyTransform,
+  createManageMotionCommand,
+  type MotionBatchAction,
   createSetRotationRuleCommand,
   type CanvasPurpose,
   type RotationRule,
@@ -175,6 +177,8 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetRangeFillCommand(id, rule)),
     setBodyTransform: (id: string, rule: BodyTransform | null) =>
       execute(context, () => createSetBodyTransformCommand(id, rule)),
+    manageMotion: (keys: string[], action: MotionBatchAction) =>
+      execute(context, () => createManageMotionCommand(keys, action)),
     setRotationRule: (id: string, rule: RotationRule | null) =>
       execute(context, () => createSetRotationRuleCommand(id, rule)),
     setCanvasUnderlay: (input: SetCanvasUnderlayInput) =>

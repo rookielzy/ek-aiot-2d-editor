@@ -22,6 +22,7 @@ const triggers = [
 ] as const;
 const policies = ["restart", "smooth", "ignore", "merge", "queue", "parallel"] as const;
 export type MotionEventRule = {
+  enabled?: boolean;
   id: string;
   event: (typeof triggers)[number];
   sourceId?: string;
@@ -52,6 +53,7 @@ export function validMotionEvents(input: unknown): input is MotionEventRule[] {
     return (
       Object.keys(rule).every((k) =>
         [
+          "enabled",
           "id",
           "event",
           "sourceId",
@@ -64,6 +66,7 @@ export function validMotionEvents(input: unknown): input is MotionEventRule[] {
           "retrigger",
         ].includes(k),
       ) &&
+      (rule.enabled === undefined || typeof rule.enabled === "boolean") &&
       triggers.includes(rule.event) &&
       (rule.event === "host" ? identifier(rule.name) : rule.name === undefined) &&
       (rule.sourceId === undefined || (local && identifier(rule.sourceId))) &&

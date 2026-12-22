@@ -42,6 +42,8 @@ import {
   createSetMechanicalCommand,
   createSetRangeFillCommand,
   type BodyTransform,
+  createManageMotionCommand,
+  type MotionBatchAction,
   createSetRotationRuleCommand,
   type CanvasPurpose,
   type RotationRule,
@@ -248,6 +250,7 @@ export type EditorControllerActions = {
     rule: import("@ek-aiot/2d-editor-core").RangeFill | null,
   ) => CommandResult;
   setBodyTransform: (id: string, rule: BodyTransform | null) => CommandResult;
+  manageMotion: (keys: string[], action: MotionBatchAction) => CommandResult;
   setRotationRule: (id: string, rule: RotationRule | null) => CommandResult;
   setCanvasUnderlay: (
     input: SetCanvasUnderlayInput,
@@ -960,6 +963,8 @@ export function createEditorController(
     setRangeFill: (id, rule) => executeCreatedCommand(() => createSetRangeFillCommand(id, rule)),
     setBodyTransform: (id, rule) =>
       executeCreatedCommand(() => createSetBodyTransformCommand(id, rule)),
+    manageMotion: (keys, action) =>
+      executeCreatedCommand(() => createManageMotionCommand(keys, action)),
     setRotationRule: (id, rule) =>
       executeCreatedCommand(() => createSetRotationRuleCommand(id, rule)),
     setCanvasUnderlay: (input) =>

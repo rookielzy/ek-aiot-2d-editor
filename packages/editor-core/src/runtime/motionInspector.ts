@@ -2,7 +2,7 @@ import { operators } from "./conditions";
 import type { MotionReport } from "./motionDiagnostics";
 import type { StageHandle } from "../stage/createStage/publicTypes";
 
-const zh: Record<string, string> = {
+export const zh: Record<string, string> = {
   illustration: "示意",
   body: "主体",
   impeller: "叶轮",

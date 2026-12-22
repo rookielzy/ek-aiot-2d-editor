@@ -1339,3 +1339,41 @@ export async function verifyScenario(
   await run(() => history.undo());
   expect(JSON.stringify(read())).toBe(originalDocument);
 }
+
+export async function verifyMotionManager(
+  container: HTMLElement,
+  step: (run: () => void) => Promise<void>,
+  preview: () => void,
+  doc: () => EditorDocument,
+  selected: () => readonly string[],
+) {
+  const get = (name: string) =>
+    container.querySelector<HTMLButtonElement>('[name="' + name + '"]')!;
+  const click = (name: string) => step(() => get(name).click());
+  await click("manageMotion");
+  expect(container.querySelector("dialog")?.textContent).toContain("runningStatus");
+  const field = container.querySelector<HTMLSelectElement>('[name="motionField"]')!;
+  expect(container.querySelectorAll('[name="locateMotion"]')).toHaveLength(2);
+  await step(() => {
+    field.selectedIndex = 1;
+    field.dispatchEvent(new Event("change"));
+  });
+  expect(container.querySelectorAll('[name="locateMotion"]')).toHaveLength(1);
+  await click("disableMotion");
+  expect(doc().nodes[0]?.motion?.rotation?.enabled).toBe(true);
+  await click("confirmMotion");
+  expect(doc().nodes[0]?.motion?.rotation?.enabled).toBe(false);
+  expect(doc().nodes[0]?.motion?.events?.[0]?.enabled).toBeUndefined();
+  await click("locateMotion");
+  expect(selected()).toEqual(["device"]);
+  await step(preview);
+  await click("manageMotion");
+  expect(get("enableMotion")).toBeNull();
+  expect(document.activeElement).toBe(get("motionSearch"));
+  await step(() => {
+    get("motionSearch").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  expect(document.activeElement).toBe(get("manageMotion"));
+}

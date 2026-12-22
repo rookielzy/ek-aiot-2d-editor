@@ -25,7 +25,8 @@ export function supportsTrace(type: string) {
 export function isPathTrace(value: unknown): value is PathTrace {
   return (
     isPlainRecord(value) &&
-    Object.keys(value).length === 6 &&
+    Object.keys(value).filter((k) => k !== "enabled").length === 6 &&
+    (value.enabled === undefined || typeof value.enabled === "boolean") &&
     typeof value.color === "string" &&
     /^#[a-f0-9]{6}$/i.test(value.color) &&
     within(value.width, 1, 64) &&

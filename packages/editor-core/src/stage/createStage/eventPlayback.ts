@@ -221,6 +221,7 @@ export function createEventPlayback(
     const next: Track[] = [];
     for (const node of nodes.values())
       for (const rule of node.motion?.events ?? []) {
+        if (rule.enabled === false) continue;
         next.push({ targetId: node.id, rule, pending: [] });
       }
     if (

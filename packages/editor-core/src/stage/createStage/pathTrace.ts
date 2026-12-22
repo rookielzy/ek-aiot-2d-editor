@@ -51,7 +51,14 @@ export function createTracePlayback(
     for (const [id, node] of nodes) {
       const rule = node.motion?.trace,
         render = renders.get(id);
-      if (!rule || !render || !node.visual.visible || render.materialWarningFrame) continue;
+      if (
+        !rule ||
+        rule.enabled === false ||
+        !render ||
+        !node.visual.visible ||
+        render.materialWarningFrame
+      )
+        continue;
       const points = contour(node, render.primaryShape);
       let total = 0;
       for (let i = 2; i < points.length; i += 2)

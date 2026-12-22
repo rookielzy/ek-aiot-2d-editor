@@ -6,6 +6,7 @@ import {
   verifyPipePlayback,
   verifyRotation,
   verifyScenario,
+  verifyMotionManager,
   feedbackFixture,
   verifyIndependent,
   verifyConditionGroups,
@@ -1624,6 +1625,33 @@ it("guards canvas underlay mutations through the live shell mode and supports un
     expect(undo2).toEqual({ status: "changed" });
     expect(undo3).toEqual({ status: "changed" });
     expect(controller.exportDocument()).toEqual(initial);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("manages canvas motion and returns keyboard focus in preview", async () => {
+  vi.mocked(createStage).mockReturnValue(createMockStageHandle());
+  const { initialDocument } = feedbackFixture(createDoc(), true);
+  initialDocument.nodes[0]!.motion!.events = [{ id: "focus", event: "focus", color: "#123456" }];
+  const controller = createEditorController({ initialDocument });
+  const shell = (mode: "edit" | "preview") => (
+    <ReactEditorShell controller={controller} locale="en-US" mode={mode} />
+  );
+  const { root, container } = await render(shell("edit"));
+  try {
+    await verifyMotionManager(
+      container,
+      async (run) => {
+        await act(async () => {
+          run();
+        });
+      },
+      () => root.render(shell("preview")),
+      () => controller.exportDocument(),
+      () => controller.getSnapshot().selectedNodeIds,
+    );
   } finally {
     await act(async () => root.unmount());
     container.remove();
