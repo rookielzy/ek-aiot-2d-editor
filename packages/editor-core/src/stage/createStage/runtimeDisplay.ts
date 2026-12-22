@@ -328,6 +328,7 @@ export function createRuntimeDisplay(params: {
         node.geometryData?.flowBinding ||
         node.geometryData?.flowSpeedBinding;
       const illustrated =
+        motion?.emphasis ||
         motion?.transform?.enabled ||
         motion?.trace ||
         (motion?.rotation?.enabled &&
@@ -372,10 +373,8 @@ export function createRuntimeDisplay(params: {
     )
       transforms.sync(params.nodeIdToNode, params.nodeIdToRender, preview);
     else transforms.clear();
-    if (
-      allowsIllustration(params.getCanvas().motion?.purpose) &&
-      (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas")
-    )
+    const wholeCanvas = !!simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas";
+    if (allowsIllustration(params.getCanvas().motion?.purpose) && wholeCanvas)
       traces.sync(params.nodeIdToNode, params.nodeIdToRender);
     else traces.clear();
     if (params.getMode() === EditorMode.EDIT && !preview && !simulation) rotation.clear();
@@ -390,7 +389,7 @@ export function createRuntimeDisplay(params: {
         transforms.replacesRotation,
         live() ? { values: values(), issues: issues() } : undefined,
       );
-    if (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas")
+    if (wholeCanvas)
       emphasis.sync(
         params.nodeIdToNode,
         params.nodeIdToRender,
@@ -399,7 +398,7 @@ export function createRuntimeDisplay(params: {
         live() && !simulation ? hostAlarms : undefined,
       );
     else emphasis.clear();
-    if (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas") events.sync();
+    if (wholeCanvas) events.sync();
     else events.exit();
     markSources();
     traces.advance(0);

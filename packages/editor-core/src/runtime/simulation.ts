@@ -13,6 +13,7 @@ export const simulationLabels = {
     start: "模拟工况",
     stop: "模拟中 · 退出",
     sample: "取最近样例",
+    unavailable: "暂无样例",
     number: "数值",
     boolean: "布尔",
     string: "字符串",
@@ -31,6 +32,7 @@ export const simulationLabels = {
     start: "Simulate inputs",
     stop: "Simulating · Exit",
     sample: "Use latest sample",
+    unavailable: "No sample available",
     number: "Number",
     boolean: "Boolean",
     string: "String",
@@ -64,6 +66,7 @@ export interface SimulationRow {
   kind: Kind;
   value: BindingRuntimeValue;
   sample?: BindingRuntimeValue;
+  unavailable?: boolean;
   choices: readonly { value: BindingRuntimeValue; desc: string }[];
 }
 export function simulationRows(
@@ -97,9 +100,11 @@ export function changeSimulation(
   raw?: string,
 ): SimulationRow {
   if (kind === "sample") {
-    const value = row.sample ?? null;
+    if (row.sample === undefined) return { ...row, unavailable: true };
+    const value = row.sample;
     return {
       ...row,
+      unavailable: false,
       value,
       kind:
         value === null
@@ -123,7 +128,7 @@ export function changeSimulation(
           : kind === "enum"
             ? (row.choices[Number(raw ?? 0)]?.value ?? null)
             : null;
-  return { ...row, kind, value };
+  return { ...row, kind, value, unavailable: false };
 }
 export function simulationFrame(
   snapshot: ProjectDataSourceRuntimeValuesInput["snapshot"],
@@ -143,5 +148,33 @@ export function simulationFrame(
               ? kind
               : undefined,
     })),
+  );
+}
+
+export function simulationRange(row: SimulationRow) {
+  const value = Number(row.value);
+  return { min: Math.min(0, value), max: Math.max(100, value), step: "any" };
+}
+export function simulationSelection(row: SimulationRow) {
+  return row.kind === "boolean"
+    ? String(row.value)
+    : row.choices.findIndex((choice) => choice.value === row.value);
+}
+export function updateSimulationRow(
+  rows: SimulationRow[],
+  index: number,
+  kind: Kind | "sample",
+  raw: string | undefined,
+  read: () => SimulationRow[],
+) {
+  const current = kind === "sample" ? read()[index] : undefined;
+  return rows.map((row, i) =>
+    i !== index
+      ? row
+      : changeSimulation(
+          current ? { ...row, sample: current.sample, choices: current.choices } : row,
+          kind,
+          raw,
+        ),
   );
 }

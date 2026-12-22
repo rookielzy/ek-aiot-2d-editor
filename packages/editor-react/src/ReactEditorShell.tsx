@@ -3,7 +3,9 @@ import {
   simulationRows,
   simulationFrame,
   simulationLabels,
-  changeSimulation,
+  updateSimulationRow,
+  simulationRange,
+  simulationSelection,
   simulationKinds,
   type SimulationRow,
   collectRequiredBindingSources,
@@ -796,30 +798,27 @@ function ReactEditorShellContent({
     [allowSimulation, shellMode, snapshot.document],
   );
   useLayoutEffect(() => {
-    setRows(null);
-    stageRef.current?.setMotionSimulation(null);
+    if (rows) applyRows(null);
   }, [allowSimulation, shellMode, snapshot.documentRevision]);
   function applyRows(next: SimulationRow[] | null) {
     setRows(next);
     stageRef.current?.setMotionSimulation(next ? simulationFrame(snapshot.document, next) : null);
   }
-  function toggleSimulation() {
-    applyRows(
-      rows
-        ? null
-        : simulationRows(
-            {
-              snapshot: snapshot.document,
-              hostBindingValues: baseBindingValues,
-              hostScopedBindingValues: scopedBindingValues,
-            },
-            dataService,
-          ),
+  function readSimulationRows() {
+    return simulationRows(
+      {
+        snapshot: snapshot.document,
+        hostBindingValues: baseBindingValues,
+        hostScopedBindingValues: scopedBindingValues,
+      },
+      dataService,
     );
   }
+  function toggleSimulation() {
+    applyRows(rows ? null : readSimulationRows());
+  }
   function updateRow(i: number, kind: SimulationRow["kind"] | "sample", value?: string) {
-    if (rows)
-      applyRows(rows.map((row, index) => (index === i ? changeSimulation(row, kind, value) : row)));
+    if (rows) applyRows(updateSimulationRow(rows, i, kind, value, readSimulationRows));
   }
   const realtimeStates = useDeviceRealtimeSubscriptions(dataService, activeRealtimeConnectionIds);
 
@@ -1225,9 +1224,7 @@ function ReactEditorShellContent({
                           <input
                             type="range"
                             aria-label={row.label}
-                            min={Math.min(0, Number(row.value))}
-                            max={Math.max(100, Number(row.value))}
-                            step="any"
+                            {...simulationRange(row)}
                             value={Number(row.value)}
                             onChange={(e) => updateRow(i, row.kind, e.target.value)}
                           />
@@ -1246,11 +1243,7 @@ function ReactEditorShellContent({
                         {(row.kind === "boolean" || row.kind === "enum") && (
                           <select
                             aria-label={row.label}
-                            value={
-                              row.kind === "boolean"
-                                ? String(row.value)
-                                : row.choices.findIndex((c) => c.value === row.value)
-                            }
+                            value={simulationSelection(row)}
                             onChange={(e) => updateRow(i, row.kind, e.target.value)}
                           >
                             {row.kind === "boolean" ? (
@@ -1267,11 +1260,15 @@ function ReactEditorShellContent({
                             )}
                           </select>
                         )}
-                        {row.sample !== undefined && (
-                          <button type="button" onClick={() => updateRow(i, "sample")}>
-                            {sim.sample}
-                          </button>
-                        )}
+
+                        <button
+                          type="button"
+                          name={"simulationSample-" + i}
+                          onClick={() => updateRow(i, "sample")}
+                        >
+                          {sim.sample}
+                        </button>
+                        {row.unavailable && <span role="status">{sim.unavailable}</span>}
                       </fieldset>
                     ))}
                   </section>

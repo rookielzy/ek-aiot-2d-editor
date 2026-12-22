@@ -202,6 +202,10 @@ export async function verifyPipePlayback(
   await click("simulateInputs");
   await set("simulationValue-0", "42");
   expect(temperature()).toContain("42.0");
+  await display(false, { ...real, "pump:t": 23 }, "live", true);
+  expect(temperature()).toContain("42.0");
+  await click("simulationSample-0");
+  expect(temperature()).toContain("23.0");
   await display(false, real, "live", false);
   expect(findControl("simulateInputs")).toBeNull();
   expect(temperature()).toContain("17.0");
@@ -333,6 +337,7 @@ export async function verifyRotation(
   await set("transformMin", "-1");
   expect(control("applyTransform").disabled).toBe(true);
   await set("transformMin", "0.25");
+  const { frame } = manualFrames();
   await click("previewTransform");
   const measurement = Konva.stages
     .find((s) => container.contains(s.container()))!
@@ -381,7 +386,6 @@ export async function verifyRotation(
   await set("rpm", "15");
   await set("pivotX", "25");
   await set("pivotY", "75");
-  const { frame } = manualFrames();
   const currentStage = () => Konva.stages.find((s) => container.contains(s.container()))!;
   const angle = () =>
     currentStage().findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation();

@@ -3,7 +3,9 @@ import {
   simulationRows,
   simulationFrame,
   simulationLabels,
-  changeSimulation,
+  updateSimulationRow,
+  simulationRange,
+  simulationSelection,
   simulationKinds,
   type SimulationRow,
   collectRequiredBindingSources,
@@ -488,25 +490,21 @@ function applyRows(next: SimulationRow[] | null) {
   rows.value = next;
   stageHandle.value?.setMotionSimulation(next ? simulationFrame(store.document, next) : null);
 }
-function toggleSimulation() {
-  applyRows(
-    rows.value
-      ? null
-      : simulationRows(
-          {
-            snapshot: store.document,
-            hostBindingValues: props.bindingValues,
-            hostScopedBindingValues: props.scopedBindingValues,
-          },
-          dataSourcesRuntime.service,
-        ),
+function readSimulationRows() {
+  return simulationRows(
+    {
+      snapshot: store.document,
+      hostBindingValues: props.bindingValues,
+      hostScopedBindingValues: props.scopedBindingValues,
+    },
+    dataSourcesRuntime.service,
   );
 }
+function toggleSimulation() {
+  applyRows(rows.value ? null : readSimulationRows());
+}
 function updateRow(i: number, kind: SimulationRow["kind"] | "sample", value?: string) {
-  if (rows.value)
-    applyRows(
-      rows.value.map((row, index) => (index === i ? changeSimulation(row, kind, value) : row)),
-    );
+  if (rows.value) applyRows(updateSimulationRow(rows.value, i, kind, value, readSimulationRows));
 }
 watch(
   () => [props.mode, props.allowSimulation, store.documentRevision] as const,
@@ -1094,9 +1092,7 @@ defineExpose({
                   v-if="row.kind === 'number'"
                   type="range"
                   :aria-label="row.label"
-                  :min="Math.min(0, Number(row.value))"
-                  :max="Math.max(100, Number(row.value))"
-                  step="any"
+                  v-bind="simulationRange(row)"
                   :value="row.value ?? 0"
                   @input="updateRow(i, row.kind, ($event.target as HTMLInputElement).value)"
                 />
@@ -1113,11 +1109,7 @@ defineExpose({
                 <select
                   v-if="row.kind === 'boolean' || row.kind === 'enum'"
                   :aria-label="row.label"
-                  :value="
-                    row.kind === 'boolean'
-                      ? String(row.value)
-                      : row.choices.findIndex((c) => c.value === row.value)
-                  "
+                  :value="simulationSelection(row)"
                   @change="updateRow(i, row.kind, ($event.target as HTMLSelectElement).value)"
                 >
                   <template v-if="row.kind === 'boolean'"
@@ -1130,12 +1122,12 @@ defineExpose({
                   >
                 </select>
                 <button
-                  v-if="row.sample !== undefined"
+                  :name="'simulationSample-' + i"
                   type="button"
                   @click="updateRow(i, 'sample')"
                 >
-                  {{ sim.sample }}
-                </button>
+                  {{ sim.sample }}</button
+                ><span role="status" v-if="row.unavailable">{{ sim.unavailable }}</span>
               </fieldset>
             </section>
             <details

@@ -3667,7 +3667,17 @@ it("marks mixed illustrations per object and never substitutes them for lost fee
   node.motion = { rotation: { ...rule, feedback: { propertyId: "run", running: 42 } } };
   const demo = { ...device(), id: "demo", motion: { rotation: rule } };
   handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "mixed" } });
-  handle.setNodes([node, demo]);
+  handle.setNodes([
+    node,
+    demo,
+    {
+      ...device(),
+      id: "blink",
+      motion: {
+        emphasis: { kind: "blink", mode: "visibility", color: "#ffaa00", frequency: 1, count: 1 },
+      },
+    },
+  ]);
   handle.setMode(EditorMode.PREVIEW);
   handle.setMotionSimulation({
     nodeBindingValues: { device: { run: 42 } },
@@ -3680,6 +3690,7 @@ it("marks mixed illustrations per object and never substitutes them for lost fee
       ?.findOne<Konva.Text>(".motion-source")
       ?.text();
   expect(source("demo")).toContain("示意");
+  expect(source("blink")).toContain("示意");
   expect(source("device")).toContain("模拟");
   expect(pending.size).toBe(1);
   handle.setMode(EditorMode.DISPLAY);
