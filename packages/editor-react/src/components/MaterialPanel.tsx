@@ -39,6 +39,10 @@ export function MaterialPanel({
   const [layerSearch, setLayerSearch] = useState("");
   const layerListRef = useRef<HTMLDivElement>(null);
   const [materialSearch, setMaterialSearch] = useState("");
+  const importListener = useRef(onMaterialImport);
+  useLayoutEffect(() => {
+    importListener.current = onMaterialImport;
+  }, [onMaterialImport]);
   const svgRoot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!editable || !svgRoot.current) return;
@@ -49,20 +53,13 @@ export function MaterialPanel({
         if (!editable) return;
         setMaterialSearch("");
         controller.setMaterials([material, ...controller.getSnapshot().materials]);
-        onMaterialImport?.(material);
+        importListener.current?.(material);
       },
-      (material) => {
-        if (editable)
-          controller.actions.addNodeFromMaterial({
-            materialType: material.type,
-            dropWorld: {
-              x: 24 + material.defaultVisual.width / 2,
-              y: 24 + material.defaultVisual.height / 2,
-            },
-          });
+      (input) => {
+        if (editable) controller.actions.addNodeFromMaterial(input);
       },
     );
-  }, [controller, editable, english, onMaterialImport]);
+  }, [controller, editable, english]);
   const filteredMaterials = snapshot.materials.filter((material) =>
     material.name.toLocaleLowerCase().includes(materialSearch.trim().toLocaleLowerCase()),
   );
@@ -159,8 +156,9 @@ export function MaterialPanel({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="materials" asChild>
+        <TabsContent value="materials" forceMount asChild>
           <div
+            hidden={activeTab !== "materials"}
             id={materialsPanelId}
             className="ek-resource-content"
             role="tabpanel"

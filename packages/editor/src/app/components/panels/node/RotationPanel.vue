@@ -87,7 +87,7 @@ function save(rule: RotationRule | null) {
           ? msg.rotationFeedback[
               saved.target.kind === "marker"
                 ? "marker"
-                : rotorLabels(node.type, saved.target).preset
+                : rotorLabels(node.type, saved.target, part).preset
             ]
           : saved.conditions
             ? msg.rotationFeedback.conditionGroups
@@ -172,7 +172,7 @@ function save(rule: RotationRule | null) {
           variant="outline"
           :disabled="!editable"
           @click="defaults && save(defaults)"
-          >{{ msg.rotationFeedback[rotorLabels(node.type).restore] }}</Button
+          >{{ msg.rotationFeedback[rotorLabels(node.type, saved.target, part).restore] }}</Button
         >
         <Button
           name="deleteRotation"

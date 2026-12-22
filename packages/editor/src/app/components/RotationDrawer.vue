@@ -105,6 +105,7 @@ const options = computed(() => {
     numericFields: local.numericFields,
   };
 });
+const material = computed(() => store.materials.find((m) => m.type === target.value?.type));
 const pivot = computed(
   () =>
     draft.value &&
@@ -112,9 +113,7 @@ const pivot = computed(
     pivotControls(
       draft.value.values,
       target.value.visual,
-      store.materials.find((m) => m.type === target.value?.type)?.[
-        draft.value.values.target?.kind === "valve" ? "valveHandle" : "impeller"
-      ],
+      material.value?.[draft.value.values.target?.kind === "valve" ? "valveHandle" : "impeller"],
     ),
 );
 const fields = computed(
@@ -126,6 +125,7 @@ const fields = computed(
       msg.value.rotationFeedback,
       target.value?.type,
       runtime.dataSources?.service,
+      material.value?.impeller,
     ),
 );
 const rule = computed(() => draft.value && editor.rule(!!binding.value));

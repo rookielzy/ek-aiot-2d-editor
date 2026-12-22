@@ -340,6 +340,7 @@ export function rotationFormFields(
   labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
   nodeType?: string,
   service?: Pick<import("../data-sources/service").CoreDataService, "getEditRealtimeSample">,
+  part?: MaterialItem["impeller"],
 ) {
   const policy = policyFields(values, labels);
   const samples = usesSampleFeedback(values)
@@ -515,7 +516,9 @@ export function rotationFormFields(
     policy,
     samples,
     limitSamples: limits ? choices(...limitSamples(!!values.closedField)) : null,
-    title: values.target ? labels[rotorLabels(nodeType, values.target).preset] : labels.rotation,
+    title: values.target
+      ? labels[rotorLabels(nodeType, values.target, part).preset]
+      : labels.rotation,
     externalPivot: hasExternalPivot(values.target),
     controls: controls.map((c) => ({ ...c, table: isTableField(c.key) })),
     advanced: advanced.map((c) => ({ ...c, table: false })),

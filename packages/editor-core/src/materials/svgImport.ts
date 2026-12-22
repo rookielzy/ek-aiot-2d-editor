@@ -2,10 +2,11 @@ import { createUuid } from "@ek-aiot/uuid";
 import type { MaterialItem } from "../types/schema";
 import { SaxesParser } from "saxes";
 
+export const SVG_DATA_PREFIX = "data:image/svg+xml;charset=utf-8,";
 export const SVG_MAX_BYTES = 1024 * 1024;
 const geometry = new Set("path rect circle ellipse line polygon polyline".split(" "));
 const attributes = new Set(
-  "id x y width height rx ry r cx cy x1 y1 x2 y2 points d transform viewBox preserveAspectRatio fill fill-rule fill-opacity stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit opacity color".split(
+  "id display visibility x y width height rx ry r cx cy x1 y1 x2 y2 points d transform viewBox preserveAspectRatio fill fill-rule fill-opacity stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit opacity color".split(
     " ",
   ),
 );
@@ -118,7 +119,16 @@ export function inspectSvg(source: string) {
     if (!parent) root = shape;
     else {
       parent.children.push(shape);
-      if (tag === "g" || attrs.id) candidates.push(shape);
+      // Splitting opacity across layers would blend overlapping siblings twice.
+      const composited = stack.some(
+        ({ attrs }) => attrs.opacity !== undefined && Number(attrs.opacity) !== 1,
+      );
+      const hidden = ({ attrs }: Shape) =>
+        attrs.display?.trim().toLowerCase() === "none" ||
+        /^(hidden|collapse)$/i.test(attrs.visibility?.trim() ?? "") ||
+        Number(attrs.opacity) === 0;
+      if (!composited && !stack.some(hidden) && !hidden(shape) && (tag === "g" || attrs.id))
+        candidates.push(shape);
     }
     stack.push(shape);
   });
@@ -132,7 +142,7 @@ export function inspectSvg(source: string) {
   root.attrs.xmlns = "http://www.w3.org/2000/svg";
   const svg = root;
   function image(start: number, end: number) {
-    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(encode(svg, start, end));
+    return SVG_DATA_PREFIX + encodeURIComponent(encode(svg, start, end));
   }
   const preview = image(1, count);
   const choices = unsupported ? [] : candidates.filter((s) => s.tag !== "g" || s.children.length);
@@ -185,5 +195,19 @@ export function inspectSvg(source: string) {
     candidates: choices.map(({ label }) => ({ label })),
     isolate,
     confirm,
+  };
+}
+
+// A host that adopts a material takes over its lifetime, including later removal.
+export function createMaterialImports() {
+  const local = new Map<string, MaterialItem>();
+  return {
+    remember(item: MaterialItem) {
+      local.set(item.type, structuredClone(item));
+    },
+    merge(catalog: readonly MaterialItem[]) {
+      for (const { type } of catalog) local.delete(type);
+      return [...Array.from(local.values()).reverse(), ...catalog];
+    },
   };
 }

@@ -36,15 +36,8 @@ watchEffect((cleanup) => {
         store.setMaterials([material, ...store.materials]);
         props.onMaterialImport?.(material);
       },
-      (material) => {
-        if (props.editable)
-          store.addNodeFromMaterial({
-            materialType: material.type,
-            dropWorld: {
-              x: 24 + material.defaultVisual.width / 2,
-              y: 24 + material.defaultVisual.height / 2,
-            },
-          });
+      (input) => {
+        if (props.editable) store.addNodeFromMaterial(input);
       },
     ),
   );

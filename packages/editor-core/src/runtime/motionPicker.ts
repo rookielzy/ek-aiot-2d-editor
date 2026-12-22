@@ -13,13 +13,17 @@ import {
 import { fallbackRenderTypeForNodeType } from "../utils/render";
 import { ROTATION_FEEDBACK_LABELS } from "./rotation";
 
-export function rotorLabels(type?: string, target?: RotationRule["target"]) {
+export function rotorLabels(
+  type?: string,
+  target?: RotationRule["target"],
+  part?: MaterialItem["impeller"],
+) {
   if (target?.kind === "valve")
     return {
       preset: target.mode === "limits" ? "valveLimits" : "valvePercent",
       restore: "restoreValve",
     } as const;
-  if (type?.startsWith("svg_")) return { preset: "svgRotation", restore: "restoreSvg" } as const;
+  if (part?.svg) return { preset: "svgRotation", restore: "restoreSvg" } as const;
   return type === "cooling_tower"
     ? ({ preset: "tower", restore: "restoreTower" } as const)
     : ({ preset: "pump", restore: "restorePump" } as const);
@@ -88,7 +92,8 @@ export function motionChoices(
     else if (supportsDeviceStates(type))
       group(labels.recommended, "signalStates", "marker", "pulse");
     else if (valve) group(labels.recommended, "valvePercent", "valveLimits", "marker", "pulse");
-    else if (part) group(labels.recommended, rotorLabels(type).preset, "marker", "pulse");
+    else if (part)
+      group(labels.recommended, rotorLabels(type, undefined, part).preset, "marker", "pulse");
     else group(labels.recommended, "marker", "pulse");
     const effects: MotionChoice[] = ["breathe", "move", "scale", "opacity", "turn"];
     if (type === "rect") effects.unshift("rotation");

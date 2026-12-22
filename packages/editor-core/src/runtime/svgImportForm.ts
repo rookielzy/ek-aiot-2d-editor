@@ -1,11 +1,11 @@
 import type { MaterialItem } from "../types/schema";
-import { inspectSvg, SVG_MAX_BYTES } from "./svgImport";
+import { inspectSvg, SVG_MAX_BYTES } from "../materials/svgImport";
 
 export function mountSvgImport(
   root: HTMLElement,
   english: boolean,
   save: (item: MaterialItem) => void,
-  place: (item: MaterialItem) => void,
+  place: (input: { materialType: string; dropWorld: { x: number; y: number } }) => void,
 ) {
   const t = (zh: string, en: string) => (english ? en : zh);
   const input = document.createElement("input");
@@ -31,6 +31,7 @@ export function mountSvgImport(
     reader?.abort();
     reader = undefined;
     panel.replaceChildren();
+    input.disabled = open.hidden = false;
     open.focus();
   }
   function edit(draft: ReturnType<typeof inspectSvg>, file: string) {
@@ -78,7 +79,13 @@ export function mountSvgImport(
       reset();
       save(material);
       const add = button("svgPlace", t("添加到画布", "Add to canvas") + " · " + material.name, () =>
-        place(material),
+        place({
+          materialType: material.type,
+          dropWorld: {
+            x: 24 + material.defaultVisual.width / 2,
+            y: 24 + material.defaultVisual.height / 2,
+          },
+        }),
       );
       panel.append(add);
       add.focus();
@@ -102,6 +109,8 @@ export function mountSvgImport(
     actions.className = "ek-svg-actions";
     actions.append(confirm, button("svgCancel", t("取消", "Cancel"), reset));
     panel.append(actions);
+    // Require an explicit confirm or cancel before replacing the current draft.
+    input.disabled = open.hidden = true;
     name.focus();
   }
   function error(message: string) {
@@ -111,6 +120,7 @@ export function mountSvgImport(
     panel.replaceChildren(alert);
   }
   input.onchange = () => {
+    if (input.disabled) return;
     const file = input.files?.[0];
     if (!file) return;
     input.value = "";

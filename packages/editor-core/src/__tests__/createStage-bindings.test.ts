@@ -4252,4 +4252,24 @@ it("previews only the confirmed SVG layer and restores the static original on ex
   session.exit();
   expect(handle.stage.findOne(".svg-rotor")).toBeUndefined();
   expect((original().image() as HTMLImageElement).src).toBe(material.defaultVisual.src);
+
+  const rotation = {
+    ...session.rule()!,
+    pivotX: 30,
+    enabled: true,
+    feedback: { propertyId: "run", running: 42, offline: 17 },
+  };
+  handle.setNodes([{ ...device(), type: material.type, motion: { rotation } }]);
+  handle.setMode(EditorMode.DISPLAY);
+  const send = (run: number | null) => handle.setBindingValues({}, { device: { run } });
+  send(42);
+  frame(1000);
+  frame(1500);
+  const live = handle.stage.findOne(".svg-rotor")!;
+  expect(live.rotation()).toBe(90);
+  for (const state of [17, null, 42]) {
+    send(state);
+    expect(live.offset()).toEqual({ x: 30, y: 30 });
+    expect(live.position()).toEqual({ x: -20, y: 0 });
+  }
 });

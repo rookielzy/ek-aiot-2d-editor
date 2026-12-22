@@ -4,6 +4,7 @@ import {
   type DocumentCommandExecutionResult,
 } from "@ek-aiot/2d-editor-core";
 import {
+  createMaterialImports,
   showMotionManager,
   selectionMotionNotice,
   observeMotion,
@@ -1992,22 +1993,17 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
     if (props.mode !== undefined) controller.setMode(props.mode);
   }, [controller, props.mode]);
 
-  const importedMaterials = useRef<MaterialItem[]>([]);
+  const importedMaterials = useMemo(() => createMaterialImports(), [controller]);
   const onMaterialImport = useCallback(
     (item: MaterialItem) => {
-      importedMaterials.current.unshift(structuredClone(item));
+      importedMaterials.remember(item);
       props.onMaterialImport?.(item);
     },
-    [props.onMaterialImport],
+    [props.onMaterialImport, importedMaterials],
   );
   useEffect(() => {
-    controller.setMaterials([
-      ...importedMaterials.current.filter(
-        (item) => !resolvedMaterials.some((m) => m.type === item.type),
-      ),
-      ...resolvedMaterials,
-    ]);
-  }, [controller, resolvedMaterials]);
+    controller.setMaterials(importedMaterials.merge(resolvedMaterials));
+  }, [controller, resolvedMaterials, importedMaterials]);
 
   useEffect(() => {
     return controller.subscribeDocumentChanges((event) => {

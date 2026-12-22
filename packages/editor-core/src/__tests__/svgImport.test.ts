@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
 import {
+  motionChoices,
+  ROTATION_FEEDBACK_LABELS,
   createRotationEditor,
   createHeadlessEditor,
   createSetRotationRuleCommand,
@@ -77,4 +79,23 @@ it("only binds the confirmed layer, using a stable ID distinct from its name and
   expect(editor.exportDocument().nodes[0]?.motion).toBeUndefined();
   editor.redo();
   expect(editor.exportDocument()).toEqual(parsed.value);
+});
+
+it("offers SVG rotation by confirmed part, regardless of host material type", () => {
+  const material = inspectSvg(grouped).confirm("Fan", { index: 0, name: "Rotor" });
+  const part = material.impeller!;
+  const choices = (type: string, impeller: typeof part) =>
+    motionChoices(type, "", ROTATION_FEEDBACK_LABELS.en, impeller).flatMap((group) => group.items);
+  expect(choices("host_fan", part)).toContain("svgRotation");
+  expect(choices("svg_pump", { ...part, svg: undefined })).toContain("pump");
+});
+
+it("keeps invisible artwork hidden and composited groups indivisible", () => {
+  const draft = inspectSvg(
+    '<svg><g display="none" id="off"><rect width="50" height="20"/></g><rect id="spare" visibility="hidden"/><g id="fan" opacity=".5"><rect width="40" height="40"/><circle id="dot" r="20"/></g></svg>',
+  );
+  expect(draft.candidates).toEqual([{ label: "#fan" }]);
+  expect(decodeURIComponent(draft.preview)).toContain('display="none"');
+  expect(decodeURIComponent(draft.preview)).toContain('visibility="hidden"');
+  expect(decodeURIComponent(draft.isolate(0))).toContain('id="dot"');
 });

@@ -507,7 +507,11 @@ export function createRotationPlayback(
         );
         return;
       }
-      if (bodies.delete(node)) restore(render);
+      if (bodies.delete(node)) {
+        // Part positions and offsets belong to the material even when stopped.
+        if (rule.target) render.primaryShape.rotation(0);
+        else restore(render);
+      }
       return;
     }
     if (previous?.stoppedByFeedback) previous = undefined;

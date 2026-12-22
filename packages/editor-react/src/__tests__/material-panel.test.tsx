@@ -128,8 +128,8 @@ describe("MaterialPanel", () => {
         ?.getAttribute("aria-labelledby"),
     ).toBe(materialsTab.id);
 
-    materialsTab.focus();
     await act(async () => {
+      materialsTab.focus();
       materialsTab.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
       );
@@ -137,6 +137,8 @@ describe("MaterialPanel", () => {
     });
     expect(layersTab.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(layersTab);
+    await act(async () => materialsTab.click());
+    expect(container.querySelector("[name=svgImport]")).not.toBeNull();
 
     await act(async () => root.unmount());
   });

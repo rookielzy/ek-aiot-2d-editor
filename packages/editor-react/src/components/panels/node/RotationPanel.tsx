@@ -91,7 +91,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
                 ? msg.rotationFeedback[
                     saved.target.kind === "marker"
                       ? "marker"
-                      : rotorLabels(node.type, saved.target).preset
+                      : rotorLabels(node.type, saved.target, part).preset
                   ]
                 : saved.conditions
                   ? msg.rotationFeedback.conditionGroups
@@ -192,7 +192,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
                   disabled={!editable}
                   onClick={() => save(defaults)}
                 >
-                  {msg.rotationFeedback[rotorLabels(node.type).restore]}
+                  {msg.rotationFeedback[rotorLabels(node.type, saved.target, part).restore]}
                 </Button>
               )}
               <Button

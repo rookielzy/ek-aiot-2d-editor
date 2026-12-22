@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  createMaterialImports,
   showMotionManager,
   selectionMotionNotice,
   observeMotion,
@@ -643,10 +644,10 @@ function invokeAction(action: EditorToolbarAction): void {
   if (!visibleToolbarActions.value.includes(action) || actionDisabled(action)) return;
   action.onInvoke(extensionContext.value);
 }
-const importedMaterials: MaterialItem[] = [];
+const importedMaterials = createMaterialImports();
 function onMaterialImport(item: MaterialItem) {
   if (!editable.value) return;
-  importedMaterials.unshift(structuredClone(item));
+  importedMaterials.remember(item);
   emit("material-import", item);
 }
 const resolvedMaterials = computed(() =>
@@ -758,10 +759,7 @@ provideEditorUiRuntime({
 watch(
   resolvedMaterials,
   (nextMaterials) => {
-    store.setMaterials([
-      ...importedMaterials.filter((item) => !nextMaterials.some((m) => m.type === item.type)),
-      ...nextMaterials,
-    ]);
+    store.setMaterials(importedMaterials.merge(nextMaterials));
   },
   { immediate: true },
 );

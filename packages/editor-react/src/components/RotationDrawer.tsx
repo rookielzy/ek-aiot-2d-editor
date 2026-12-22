@@ -166,14 +166,13 @@ export function RotationDrawer({
       </SourcePicker>
     );
   }
+  const material = materials.find((m) => m.type === target?.type);
   const pivot =
     target &&
     pivotControls(
       values,
       target.visual,
-      materials.find((m) => m.type === target.type)?.[
-        values.target?.kind === "valve" ? "valveHandle" : "impeller"
-      ],
+      material?.[values.target?.kind === "valve" ? "valveHandle" : "impeller"],
     );
   const fields = rotationFormFields(
     values,
@@ -181,6 +180,7 @@ export function RotationDrawer({
     msg.rotationFeedback,
     target?.type,
     service ?? undefined,
+    material?.impeller,
   );
   const rule = editor.rule(!!binding);
   const renderFields = (items: typeof fields.controls) =>
