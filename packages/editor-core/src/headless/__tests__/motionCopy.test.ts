@@ -2,6 +2,11 @@
 import { expect, it } from "vitest";
 import { collectRequiredBindingSources } from "../../runtime/requiredBindingKeys";
 import {
+  createPasteNodesCommand,
+  motionReferences,
+  saveMotionEntry,
+  planMotionEntry,
+  detachMotionTemplate,
   listMotionRules,
   createHeadlessEditor,
   planMotionCopy,
@@ -290,4 +295,106 @@ it("keeps a visual pipe switch pending across reopen even at fixed speed", () =>
   const saved = createHeadlessEditor({ initialDocument: editor.exportDocument() }).exportDocument();
   expect(listMotionRules(saved).find((r) => r.nodeId === "other")?.status).toBe("pending");
   expect(saved.nodes[2]?.geometryData?.flowBinding).toBeUndefined();
+});
+
+function linked() {
+  const e = pumps(2);
+  for (const kind of ["preset", "template"] as const)
+    expect(e.execute(saveMotionEntry("device", kind, kind)).status).toBe("changed");
+  const [preset, template] = e.exportDocument().canvas.motion!.library!;
+  for (const [id, target] of [
+    [template!.id, "p1"],
+    [preset!.id, "p2"],
+  ] as const)
+    expect(
+      e.execute(planMotionEntry(e.exportDocument(), id, materials, lookup).command([target]))
+        .status,
+    ).toBe("changed");
+  const doc = structuredClone(e.exportDocument());
+  doc.nodes[0]!.motion!.rotation!.rpm = 30;
+  return { doc, id: template!.id };
+}
+it("publishes to linked pumps only, preserving device bindings across reopen and undo", () => {
+  const { doc, id } = linked();
+  const e = createHeadlessEditor({ initialDocument: doc });
+  const publish = () => planMotionEntry(e.exportDocument(), id, materials, lookup, "device");
+  expect(publish().rows.map((r) => r.id)).toEqual(["device", "p1"]);
+  expect(e.execute(publish().command()).status).toBe("changed");
+  const speeds = () => e.exportDocument().nodes.map((n) => n.motion?.rotation?.rpm);
+  expect(speeds()).toEqual([30, 30, 10]);
+  expect(e.exportDocument().dataSources).toEqual(doc.dataSources);
+  e.undo();
+  expect(e.exportDocument()).toEqual(doc);
+  e.execute(detachMotionTemplate("p1"));
+  e.execute(publish().command());
+  expect(speeds()).toEqual([30, 10, 10]);
+});
+
+it("checks all subscribers and keeps independent feedback sources", () => {
+  const { doc, id } = linked();
+  const node = doc.nodes[1]!;
+  const device = { connectionId: "station", deviceId: "remote" };
+  node.motion!.rotation!.feedback!.device = device;
+  const e = createHeadlessEditor({ initialDocument: doc });
+  const plan = planMotionEntry(doc, id, materials, lookup, "device");
+  expect(e.execute(plan.command()).status).toBe("changed");
+  expect(e.exportDocument().nodes[1]!.motion!.rotation!.feedback!.device).toEqual(device);
+  doc.dataSources.bindings.p1!.deviceId = "p3x";
+  const blocked = planMotionEntry(doc, id, materials, lookup, "device");
+  expect(blocked.rows[1]!.issues).toContainEqual({ code: "missing", detail: "rpm" });
+  const other = createHeadlessEditor({ initialDocument: doc });
+  expect(other.execute(blocked.command(["device"])).status).toBe("failed");
+  expect(other.exportDocument()).toEqual(doc);
+  expect(planMotionEntry(doc, id, [], lookup, "device").rows[1]!.issues).toContainEqual({
+    code: "part",
+    detail: "impeller",
+  });
+});
+
+it("keeps pasted instances linked and isolates foreign versions until resolved", () => {
+  const { doc, id } = linked();
+  const paste = (independent = false) =>
+    createPasteNodesCommand({
+      nodes: [doc.nodes[0]!],
+      dataSources: { ...doc.dataSources, bindings: { device: doc.dataSources.bindings.device! } },
+      pasteCount: 0,
+      independentMotion: independent,
+    });
+  const e = createHeadlessEditor({ initialDocument: doc });
+  expect(e.execute(paste()).status).toBe("changed");
+  expect(motionReferences(e.exportDocument()).map((r) => r.status)).toEqual([
+    "linked",
+    "linked",
+    "linked",
+  ]);
+  expect(e.execute(paste(true)).status).toBe("changed");
+  expect(e.exportDocument().nodes.at(-1)?.motionTemplate).toBeUndefined();
+  const foreign = pumps(1).exportDocument();
+  foreign.canvas.motion = structuredClone(doc.canvas.motion!);
+  foreign.canvas.motion.library = foreign.canvas.motion.library!.map((x) =>
+    x.id === id ? { ...x, version: "other" } : x,
+  );
+  const other = createHeadlessEditor({ initialDocument: foreign });
+  other.execute(paste());
+  expect(motionReferences(other.exportDocument())[0]?.status).toBe("conflict");
+  const missing = other.exportDocument();
+  delete missing.canvas.motion;
+  expect(
+    motionReferences(createHeadlessEditor({ initialDocument: missing }).exportDocument())[0]
+      ?.status,
+  ).toBe("missing");
+});
+
+it("keeps local pivots and cannot publish a filtered preview as a partial update", () => {
+  const { doc, id } = linked();
+  doc.nodes[1]!.motion!.rotation!.pivotX = 25;
+  const e = createHeadlessEditor({ initialDocument: doc });
+  const plan = planMotionEntry(doc, id, materials, lookup, "device");
+  plan.rows.pop();
+  expect(e.execute(plan.command(["device"])).status).toBe("failed");
+  expect(e.execute(plan.command()).status).toBe("changed");
+  expect(e.exportDocument().nodes[1]!.motion!.rotation!.pivotX).toBe(25);
+  e.undo();
+  e.redo();
+  expect(e.exportDocument().nodes[1]!.motion!.rotation!.rpm).toBe(30);
 });

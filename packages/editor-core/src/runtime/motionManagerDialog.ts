@@ -1,7 +1,15 @@
 import { canEnableMotion, listMotionRules, type MotionRow } from "./motionManager";
 import { zh } from "./motionInspector";
 import type { MotionBatchAction } from "../commands/motionCommands";
-import { planMotionCopy, type CopyOptions, type DeviceLookup } from "../commands/motionCopy";
+import {
+  motionReferences,
+  saveMotionEntry,
+  planMotionEntry,
+  detachMotionTemplate,
+  planMotionCopy,
+  type CopyOptions,
+  type DeviceLookup,
+} from "../commands/motionCopy";
 import type { DocumentCommand, DocumentCommandExecutionResult } from "../commands/types";
 type Args = Parameters<typeof listMotionRules>;
 type Host = {
@@ -13,6 +21,18 @@ type Host = {
   locate: (id: string) => void;
 };
 const chinese = {
+  savePreset: "另存预设",
+  saveTemplate: "创建共享模板",
+  entryName: "名称",
+  preset: "独立预设",
+  template: "共享模板",
+  publish: "预览更新全部引用",
+  applyEntry: "套用并覆盖全部动效",
+  detach: "转独立",
+  linked: "引用",
+  broken: "模板缺失，待修复",
+  collision: "版本冲突，请套用本图模板或转独立",
+  all: "对象全部动效",
   copy: "复制该对象全部动效",
   adapt: "按目标设备适配",
   visual: "仅视觉（数据待配置）",
@@ -73,6 +93,18 @@ const chinese = {
   delete: "删除",
 };
 const english = {
+  savePreset: "Save preset",
+  saveTemplate: "Create shared template",
+  entryName: "Name",
+  preset: "Independent preset",
+  template: "Shared template",
+  publish: "Preview update to all references",
+  applyEntry: "Apply and overwrite all motion",
+  detach: "Make independent",
+  linked: "Linked",
+  broken: "Missing template, needs repair",
+  collision: "Version conflict, apply local template or detach",
+  all: "All object motion",
   copy: "Copy all object motion",
   adapt: "Adapt to target device",
   visual: "Visual only (inputs pending)",
@@ -241,11 +273,71 @@ export function showMotionManager(
     }
     render();
   }
-  function copyPanel(row: MotionRow) {
+
+  function commit(command: DocumentCommand) {
+    if (!dialog.isConnected || !host.editable() || host.read().revision !== revision)
+      return reload();
+    const result = host.copy(command);
+    reload();
+    if (result !== "changed") summary.textContent = t("failed");
+  }
+  function savePanel(row: MotionRow, kind: "template" | "preset") {
+    actions.replaceChildren();
+    const title = kind === "template" ? t("saveTemplate") : t("savePreset");
+    element(actions, "strong", title + " · " + t("all") + " · " + row.object);
+    const input = element(actions, "input", "", control);
+    input.name = "entryName";
+    input.value = row.object;
+    input.setAttribute("aria-label", t("entryName"));
+    button(actions, "cancelEntry", messages.cancel, reload);
+    button(actions, "confirmEntry", messages.confirm, () => {
+      if (input.value.trim()) commit(saveMotionEntry(row.nodeId, input.value, kind));
+      else input.focus();
+    });
+    input.select();
+  }
+  function library() {
+    const { doc } = host.read();
+    const refs = motionReferences(doc);
+    for (const entry of doc.canvas.motion?.library ?? []) {
+      const line = element(list, "div", "", bar + " ek-manager-row");
+      element(line, "strong", t(entry.kind) + " · " + entry.name + " · " + entry.id);
+      if (host.editable())
+        button(line, "applyEntry", t("applyEntry"), () =>
+          copyPanel({ object: entry.name, nodeId: "" }, entry.id),
+        );
+    }
+    for (const ref of refs) {
+      const line = element(list, "div", "", bar + " ek-manager-row");
+      const linked = ref.status === "linked";
+      element(
+        line,
+        "span",
+        [
+          ref.object,
+          ref.nodeId,
+          ref.name,
+          ref.id,
+          t(linked ? "linked" : ref.status === "missing" ? "broken" : "collision"),
+        ].join(" · "),
+        linked ? "ek-manager-body" : "ek-manager-alert",
+      );
+      if (!host.editable()) continue;
+      if (linked && rows.some((r) => r.nodeId === ref.nodeId))
+        button(line, "publishTemplate", t("publish"), () => copyPanel(ref, ref.id, ref.nodeId));
+      button(line, "detachTemplate", t("detach"), () => commit(detachMotionTemplate(ref.nodeId)));
+    }
+  }
+  function copyPanel(
+    row: Pick<MotionRow, "object" | "nodeId">,
+    entryId?: string,
+    publishFrom?: string,
+  ) {
     if (!host.editable() || host.read().revision !== revision) return reload();
     actions.replaceChildren();
     list.replaceChildren();
-    summary.textContent = t("copy") + " · " + row.object;
+    summary.textContent =
+      t(publishFrom ? "publish" : entryId ? "applyEntry" : "copy") + " · " + row.object;
     const options: CopyOptions = {};
     const completed = new Set<string>();
     const mapping = new Map<string, string>();
@@ -263,11 +355,13 @@ export function showMotionManager(
         preview();
       };
     }
-    choice("mode", "copyMode", ["adapt", "visual", "full"]);
-    choice("merge", "copyMerge", ["append", "replace", "overwrite"]);
+    if (!entryId) choice("mode", "copyMode", ["adapt", "visual", "full"]);
+    if (!entryId) choice("merge", "copyMerge", ["append", "replace", "overwrite"]);
     button(actions, "cancelCopy", messages.cancel, reload);
     function plan() {
       const state = host.read();
+      if (entryId)
+        return planMotionEntry(state.doc, entryId, state.materials ?? [], host.lookup, publishFrom);
       return planMotionCopy(state.doc, row.nodeId, state.materials ?? [], host.lookup, {
         ...options,
         mapping,
@@ -281,7 +375,7 @@ export function showMotionManager(
       if (completed.size) element(list, "p", t("applied") + " " + completed.size);
       if (result.external.length)
         element(list, "p", t("external") + " · " + result.external.join(", "), "ek-manager-alert");
-      if (result.local.length) {
+      if (!entryId && result.local.length) {
         const fields = element(list, "div", "", bar);
         for (const key of result.local) {
           const label = element(fields, "label", key + " → ", "ek-manager-body");
@@ -313,12 +407,14 @@ export function showMotionManager(
           t("skipped") +
           " " +
           (remaining.length - selected().length);
-        apply.disabled = dirty || !selected().length;
+        apply.disabled =
+          dirty || !selected().length || (!!publishFrom && checks.length !== remaining.length);
       }
-      button(controls, "selectCompatible", t("selectAll"), () => {
-        for (const c of checks) c.checked = true;
-        update();
-      });
+      if (!publishFrom)
+        button(controls, "selectCompatible", t("selectAll"), () => {
+          for (const c of checks) c.checked = true;
+          update();
+        });
       const apply = button(controls, "confirmCopy", messages.confirm, () => {
         if (!dialog.isConnected || !host.editable() || host.read().revision !== revision)
           return reload();
@@ -361,7 +457,13 @@ export function showMotionManager(
         check.value = item.id;
         check.disabled = !!item.issues.length;
         check.onchange = update;
-        if (!check.disabled) checks.push(check);
+        if (!check.disabled) {
+          checks.push(check);
+          if (publishFrom) {
+            check.checked = true;
+            check.disabled = true;
+          }
+        }
         element(
           line,
           "span",
@@ -376,7 +478,7 @@ export function showMotionManager(
               [t(code === "type" ? "mismatch" : code), detail].filter(Boolean).join(" "),
             )
             .join(", ") || t("compatible"),
-          check.disabled ? "ek-manager-alert" : "ek-manager-muted",
+          item.issues.length ? "ek-manager-alert" : "ek-manager-muted",
         );
       }
       update();
@@ -437,6 +539,7 @@ export function showMotionManager(
           }).focus();
         }).disabled = !scope.length;
       }
+    library();
     const groups = new Map<string, MotionRow[]>();
     for (const row of visible) {
       const keys =
@@ -488,6 +591,11 @@ export function showMotionManager(
             .join(" · "),
           ["pending", "error"].includes(row.status) ? "ek-manager-alert" : "ek-manager-muted",
         );
+
+        if (host.editable()) {
+          button(line, "savePreset", t("savePreset"), () => savePanel(row, "preset"));
+          button(line, "saveTemplate", t("saveTemplate"), () => savePanel(row, "template"));
+        }
         if (host.editable()) button(line, "copyMotion", t("copy"), () => copyPanel(row));
         if (host.editable())
           button(line, "locateMotion", messages.locate, () => {

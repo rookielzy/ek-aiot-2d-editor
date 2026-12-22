@@ -46,6 +46,7 @@ type PasteDataConnectionCandidateIntentValue = {
 type PasteDataBindingIntentValue = JsonIntentProjection<NodeDeviceBinding>;
 
 export interface PasteNodesCommandInput {
+  readonly independentMotion?: boolean;
   readonly nodes: readonly DeepReadonly<NodeInstance>[];
   readonly topologicalConnections?: readonly DeepReadonly<TopologicalConnection>[];
   readonly dataSources?: DeepReadonly<EditorDataSources>;
@@ -187,6 +188,7 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
 
   const clones = canonical.nodes.map((sourceNode) => {
     const clone = cloneNodeInstance(sourceNode);
+    if (input.independentMotion) delete clone.motionTemplate;
     clone.id = remapIdentity(sourceNode.id, "Pasted node ID");
     for (const rule of clone.motion?.styles ?? [])
       rule.id = allocateUniqueCommandIdentity("Pasted style rule ID", unavailableIds);

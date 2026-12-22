@@ -1,6 +1,13 @@
+import { createUuid } from "@ek-aiot/uuid";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
-import type { MotionDevice, NodeInstance } from "../types/schema";
+import type {
+  MotionEntry,
+  EditorDocument,
+  PathStyle,
+  MotionDevice,
+  NodeInstance,
+} from "../types/schema";
 import { leaves } from "../runtime/conditions";
 import type { listMotionRules } from "../runtime/motionManager";
 import { issueDocumentCommand } from "./commandIssuer";
@@ -103,7 +110,7 @@ const flowKeys = [
   "flowReverseValues",
   "signedFlow",
 ] as const;
-function hasFlow(n: NodeInstance) {
+function hasFlow(n: { geometryData?: PathStyle }) {
   const g = n.geometryData;
   return (
     !!g && (g.flowEnabled !== undefined || !!g.flowStyle || !!g.flowBinding || !!g.flowSpeedBinding)
@@ -119,8 +126,69 @@ export function planMotionCopy(
   const snapshot = cloneEditorDocument(document);
   const source = snapshot.nodes.find((n) => n.id === sourceId);
   if (!source || (!source.motion && !hasFlow(source))) throw new Error("Missing motion source");
+
+  return buildPlan(
+    snapshot,
+    source,
+    snapshot.dataSources.bindings[sourceId],
+    materials,
+    lookup,
+    options,
+  );
+}
+
+function preserveInputs(next: Motion, old: Motion, issues: CopyIssue[]) {
+  function keep(input: Input | undefined, prior: Input | undefined) {
+    if (!input || !prior) return;
+    if (prior.device) input.device = { ...prior.device };
+    else delete input.device;
+  }
+  const r = next.rotation,
+    prev = old.rotation;
+  if (r && prev) {
+    if (r.target?.kind === "impeller" && prev.target?.kind === "impeller") {
+      r.pivotX = prev.pivotX;
+      r.pivotY = prev.pivotY;
+    }
+    keep(r.feedback, prev.feedback);
+    keep(r.directionInput, prev.directionInput);
+    if (r.parameter?.source !== "constant" && prev.parameter?.source !== "constant")
+      keep(r.parameter, prev.parameter);
+    if (r.target?.kind === "valve" && prev.target?.kind === "valve") keep(r.target, prev.target);
+    if (r.conditions && prev.conditions) {
+      const prior = leaves(prev.conditions);
+      if (
+        leaves(r.conditions).some(
+          (x, i) =>
+            prior[i] &&
+            (x.device.connectionId !== prior[i]!.device.connectionId ||
+              x.device.deviceId !== prior[i]!.device.deviceId),
+        )
+      )
+        issues.push({ code: "conflict", detail: "conditions" });
+    }
+  }
+  keep(next.rangeFill, old.rangeFill);
+  keep(next.mechanical, old.mechanical);
+  for (const style of next.styles ?? [])
+    keep(
+      style,
+      old.styles?.find((x) => x.id === style.id),
+    );
+}
+function buildPlan(
+  snapshot: EditorDocument,
+  source: { motion?: Motion; geometryData?: PathStyle },
+  owner: MotionDevice | undefined,
+  materials: Materials,
+  lookup: DeviceLookup,
+  options: CopyOptions,
+  entry?: MotionEntry,
+  previousVersion?: string,
+) {
   const { bindings } = snapshot.dataSources;
-  const owner = bindings[sourceId];
+  const publishing = previousVersion !== undefined;
+
   const { mode = "adapt", merge = "append", mapping } = options;
   const fields = new Map<string, readonly Field[]>();
   function find(device: MotionDevice | undefined, key: string) {
@@ -139,11 +207,16 @@ export function planMotionCopy(
     external = new Set<string>();
   const changes = new Map<string, NodeInstance>();
   const rows = snapshot.nodes
-    .filter((n) => n !== source)
+    .filter((n) =>
+      publishing
+        ? n.motionTemplate?.id === entry?.id && n.motionTemplate?.version === previousVersion
+        : n !== source,
+    )
     .map((target) => {
       const issues: CopyIssue[] = [];
       const dest = bindings[target.id];
       const m: Motion = structuredClone(source.motion ?? {});
+      if (publishing && target.motion) preserveInputs(m, target.motion, issues);
       function checkExternal(from: MotionDevice | undefined, key: string) {
         external.add([from?.connectionId, from?.deviceId, key].join(" / "));
         if (!from || !find(from, key)) issues.push({ code: "missing", detail: key });
@@ -254,6 +327,10 @@ export function planMotionCopy(
           }
         }
       const candidate = structuredClone(target);
+
+      if (entry?.kind === "template")
+        candidate.motionTemplate = { id: entry.id, version: entry.version };
+      else if (entry || merge === "overwrite") delete candidate.motionTemplate;
       const motion = mergeMotion(target.motion, m, merge, issues);
       if (Object.keys(motion).length) candidate.motion = motion;
       else delete candidate.motion;
@@ -261,7 +338,12 @@ export function planMotionCopy(
       if (geometry && (merge === "overwrite" || hasFlow(source)))
         for (const key of flowKeys) delete geometry[key];
       if (hasFlow(source)) {
-        const g = source.geometryData!;
+        const g = structuredClone(source.geometryData!);
+        if (publishing)
+          for (const key of ["flowBinding", "flowSpeedBinding"] as const) {
+            const prior = geometry?.[key];
+            if (prior && g[key]) g[key] = { ...prior, propertyId: g[key].propertyId };
+          }
         if (!geometry) issues.push({ code: "invalid", detail: "flow" });
         else {
           if (merge === "append" && hasFlow(target))
@@ -295,15 +377,17 @@ export function planMotionCopy(
         issues,
       };
     });
+  const subscribers = publishing ? rows.map((r) => r.id) : [];
   return {
     rows,
     local: [...local],
     external: [...external],
-    command(ids: string[]): DocumentCommand {
+    command(ids: string[] = subscribers): DocumentCommand {
       return issueDocumentCommand({ type: "node.motion.copy" }, { ids }, (draft, intent) => {
         const selected = new Set(intent.ids);
         if (
           !selected.size ||
+          (publishing && selected.size !== subscribers.length) ||
           !areEditorDocumentsEqual(snapshot, draft) ||
           intent.ids.some((id) => !changes.has(id))
         )
@@ -314,9 +398,18 @@ export function planMotionCopy(
               details: {},
             },
           };
+
+        if (publishing && entry) {
+          const library = draft.canvas.motion!.library!;
+          draft.canvas.motion!.library = library.map((x) =>
+            x.id === entry.id ? structuredClone(entry) : x,
+          );
+        }
         for (const n of draft.nodes)
           if (selected.has(n.id)) {
             const candidate = structuredClone(changes.get(n.id)!);
+            if (candidate.motionTemplate) n.motionTemplate = candidate.motionTemplate;
+            else delete n.motionTemplate;
             if (candidate.motion) n.motion = candidate.motion;
             else delete n.motion;
             if (candidate.geometryData) n.geometryData = candidate.geometryData;
@@ -325,4 +418,108 @@ export function planMotionCopy(
       });
     },
   };
+}
+
+function capture(
+  doc: EditorDocument,
+  node: NodeInstance,
+  id: string,
+  version: string,
+  name: string,
+  kind: MotionEntry["kind"],
+) {
+  const entry: MotionEntry = { id, version, name, kind, type: node.type };
+  const owner = doc.dataSources.bindings[node.id];
+  if (owner) entry.device = { connectionId: owner.connectionId, deviceId: owner.deviceId };
+  if (node.motion) entry.motion = structuredClone(node.motion);
+  if (hasFlow(node)) {
+    entry.flow = {};
+    for (const key of flowKeys) {
+      const value = node.geometryData![key];
+      if (value !== undefined) Object.assign(entry.flow, { [key]: structuredClone(value) });
+    }
+  }
+  return entry;
+}
+export function saveMotionEntry(nodeId: string, name: string, kind: MotionEntry["kind"]) {
+  return issueDocumentCommand(
+    { type: "node.motion.save" },
+    { nodeId, name: name.trim(), kind, id: createUuid(), version: createUuid() },
+    (draft, x) => {
+      const node = draft.nodes.find((n) => n.id === x.nodeId);
+      if (!node || !x.name || (!node.motion && !hasFlow(node)))
+        return {
+          domainError: {
+            code: "motion-source-invalid",
+            message: "Missing motion or name",
+            details: {},
+          },
+        };
+      const motion = (draft.canvas.motion ??= { purpose: "monitoring" });
+      motion.library = [
+        ...(motion.library ?? []),
+        capture(draft, node, x.id, x.version, x.name, x.kind),
+      ];
+      if (x.kind === "template") node.motionTemplate = { id: x.id, version: x.version };
+      return {};
+    },
+  );
+}
+export function detachMotionTemplate(nodeId: string) {
+  return issueDocumentCommand({ type: "node.motion.detach" }, { nodeId }, (draft, x) => {
+    const node = draft.nodes.find((n) => n.id === x.nodeId);
+    if (node) delete node.motionTemplate;
+    return {};
+  });
+}
+export function planMotionEntry(
+  document: ReadonlyEditorDocument,
+  id: string,
+  materials: Materials,
+  lookup: DeviceLookup,
+  publishFrom?: string,
+) {
+  const doc = cloneEditorDocument(document);
+  const saved = doc.canvas.motion?.library?.find((x) => x.id === id);
+  if (!saved) throw new Error("Missing motion entry");
+  let entry = structuredClone(saved) as MotionEntry;
+  if (publishFrom !== undefined) {
+    const source = doc.nodes.find((n) => n.id === publishFrom);
+    if (
+      !source ||
+      saved.kind !== "template" ||
+      source.motionTemplate?.id !== id ||
+      source.motionTemplate.version !== saved.version ||
+      (!source.motion && !hasFlow(source))
+    )
+      throw new Error("Invalid motion template source");
+    entry = capture(doc, source, id, createUuid(), saved.name, saved.kind);
+  }
+  return buildPlan(
+    doc,
+    { motion: entry.motion, geometryData: entry.flow },
+    entry.device,
+    materials,
+    lookup,
+    { merge: "overwrite" },
+    entry,
+    publishFrom === undefined ? undefined : saved.version,
+  );
+}
+
+export function motionReferences(doc: ReadonlyEditorDocument) {
+  const library = new Map(doc.canvas.motion?.library?.map((x) => [x.id, x]));
+  return doc.nodes.flatMap((node) => {
+    const ref = node.motionTemplate;
+    if (!ref) return [];
+    const entry = library.get(ref.id);
+    const status = !entry
+      ? "missing"
+      : entry.kind === "template" && entry.version === ref.version
+        ? "linked"
+        : "conflict";
+    return [
+      { nodeId: node.id, object: node.name, id: ref.id, name: entry?.name ?? ref.id, status },
+    ];
+  });
 }

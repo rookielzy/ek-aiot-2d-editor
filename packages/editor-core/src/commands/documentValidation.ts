@@ -58,6 +58,7 @@ import type {
   CanvasUnderlay,
   ConnectionPort,
   DataBindingItem,
+  MotionEntry,
   EditorDocument,
   NodeInstance,
   PathStyle,
@@ -1991,6 +1992,147 @@ function parseRotation(value: JsonValue, path: string): NonNullable<NodeInstance
   };
 }
 
+function parseNodeMotion(motion: JsonValue | undefined, path: string, type: string) {
+  const result: Pick<NodeInstance, "type" | "motion"> = { type };
+  if (motion !== undefined) {
+    const field = pathKey(path, "motion");
+    const fields = motionObject(motion, field, motionKeys);
+    const transform = getField(fields, "transform");
+    const mechanical = getField(fields, "mechanical");
+    const fill = getField(fields, "rangeFill");
+    const emphasis = getField(fields, "emphasis");
+    const trace = getField(fields, "trace");
+    result.motion =
+      (getField(fields, "events") === undefined &&
+        mechanical === undefined &&
+        fill === undefined &&
+        emphasis === undefined &&
+        trace === undefined &&
+        transform === undefined &&
+        getField(fields, "styles") === undefined) ||
+      getField(fields, "rotation") !== undefined
+        ? parseRotation(motion, field)
+        : {};
+    const events = getField(fields, "events");
+    if (events !== undefined) {
+      if (!validMotionEvents(events)) invalidValue(pathKey(field, "events"), "valid event rules");
+      result.motion.events = events.map((rule) => ({ ...rule }));
+    }
+    if (mechanical !== undefined) {
+      const obj = requireObject(mechanical, field);
+      const local = { ...obj };
+      delete local.device;
+      if (!isMechanical(result.type, local))
+        invalidValue(pathKey(field, "mechanical"), "compatible mechanical motion");
+      result.motion.mechanical = { ...local, ...parseMotionDevice(obj, field) };
+    }
+    if (fill !== undefined) {
+      const obj = requireObject(fill, pathKey(field, "rangeFill"));
+      const rest = { ...obj };
+      delete rest.device;
+      delete rest.fallback;
+      if (!isRangeFill(result.type, rest))
+        invalidValue(pathKey(field, "rangeFill"), "valid range and compatible shape");
+      result.motion.rangeFill = {
+        ...rest,
+        ...parseMotionDevice(obj, pathKey(field, "rangeFill")),
+        ...(obj.fallback === undefined
+          ? {}
+          : {
+              fallback: parseInputFallback(obj.fallback, pathKey(field, "rangeFill.fallback"), 0),
+            }),
+      };
+    }
+    if (emphasis !== undefined) {
+      if (!supportsBodyTransform(result.type) || !isEmphasis(emphasis))
+        invalidValue(pathKey(field, "emphasis"), "valid local emphasis");
+      result.motion.emphasis = { ...emphasis };
+    }
+    if (trace !== undefined) {
+      if (!supportsTrace(result.type) || !isPathTrace(trace))
+        invalidValue(pathKey(field, "trace"), "valid path trace on a shape or path");
+      result.motion.trace = { ...trace };
+    }
+    const styles = getField(fields, "styles");
+    if (styles !== undefined) {
+      const base = pathKey(field, "styles");
+      if (!supportsStyleRules(result.type)) invalidValue(base, "colorable shape or text");
+      result.motion.styles = requireArray(styles, base).map((item, i) =>
+        parseStyle(item, pathIndex(base, i), result.type),
+      );
+      assertUniqueIds(result.motion.styles, base);
+    }
+    const spin = result.motion.rotation;
+    if (
+      spin &&
+      (spin.target
+        ? !supportsBodyTransform(result.type) ||
+          (spin.target.kind !== "valve" && spin.parameter?.target === "angle")
+        : result.type !== "rect")
+    )
+      invalidValue(field, "rectangle rotation or feedback-driven part speed");
+    if (transform !== undefined) {
+      if (!supportsBodyTransform(result.type)) invalidValue(field, "shape, text or image");
+      result.motion.transform = parseTransform(transform, pathKey(field, "transform"));
+    }
+  }
+
+  return result;
+}
+function parseReference(obj: JsonObject, p: string) {
+  return {
+    id: requireNonBlankVerbatimString(requireField(obj, "id", p), p + ".id"),
+    version: requireNonBlankVerbatimString(requireField(obj, "version", p), p + ".version"),
+  };
+}
+function parseLibrary(raw: JsonValue): MotionEntry[] {
+  const base = "canvas.motion.library";
+  const entries = requireArray(raw, base).map((item, i): MotionEntry => {
+    const p = pathIndex(base, i);
+    const obj = motionObject(item, p, [
+      "id",
+      "version",
+      "kind",
+      "type",
+      "name",
+      "device",
+      "motion",
+      "flow",
+    ]);
+    const kind = requireField(obj, "kind", p);
+    if (kind !== "template" && kind !== "preset") invalidValue(p + ".kind", "template|preset");
+    const type = requireNonBlankVerbatimString(requireField(obj, "type", p), p + ".type");
+    const entry: MotionEntry = {
+      ...parseReference(obj, p),
+      kind,
+      name: requireNonBlankString(requireField(obj, "name", p), p + ".name"),
+      ...parseMotionDevice(obj, p),
+      ...parseNodeMotion(getField(obj, "motion"), p, type),
+    };
+    const flow = getField(obj, "flow");
+    if (flow !== undefined) {
+      const f = motionObject(flow, p + ".flow", [
+        "flowPending",
+        "flowEnabled",
+        "flowStyle",
+        "flowBinding",
+        "flowSpeedBinding",
+        "flowSpeedMode",
+        "flowSpeed",
+        "flowActiveValues",
+        "flowReverseValues",
+        "signedFlow",
+      ]);
+      entry.flow = Object.fromEntries(
+        Object.entries(parsePathStyle(f, p + ".flow")).filter(([, v]) => v !== undefined),
+      );
+    }
+    if (!entry.motion && !entry.flow) invalidValue(p, "motion or flow");
+    return entry;
+  });
+  assertUniqueIds(entries, base);
+  return entries;
+}
 export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidationResult {
   try {
     const root = value as JsonValue;
@@ -2020,7 +2162,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     const canvasMotion =
       hasMotion && isJsonObject(canvasValue) ? getField(canvasValue, "motion") : undefined;
     if (canvasMotion !== undefined) {
-      const obj = motionObject(canvasMotion, "canvas.motion", ["purpose", "scenarios"]);
+      const obj = motionObject(canvasMotion, "canvas.motion", ["purpose", "scenarios", "library"]);
       const purpose = requireField(obj, "purpose", "canvas.motion");
       if (
         purpose !== "monitoring" &&
@@ -2030,6 +2172,8 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       )
         invalidValue("canvas.motion.purpose", "monitoring|process|training|mixed");
       canvas.motion = { purpose };
+      const library = getField(obj, "library");
+      if (library !== undefined) canvas.motion.library = parseLibrary(library);
       const scenarios = getField(obj, "scenarios");
       if (scenarios !== undefined) {
         if (!validScenarios(scenarios))
@@ -2043,93 +2187,15 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const path = pathIndex("nodes", index);
       const result = parseNodeInstance(node, path, hasTopology);
       const motion = hasMotion && isJsonObject(node) ? getField(node, "motion") : undefined;
-      if (motion !== undefined) {
-        const field = pathKey(path, "motion");
-        const fields = motionObject(motion, field, motionKeys);
-        const transform = getField(fields, "transform");
-        const mechanical = getField(fields, "mechanical");
-        const fill = getField(fields, "rangeFill");
-        const emphasis = getField(fields, "emphasis");
-        const trace = getField(fields, "trace");
-        result.motion =
-          (getField(fields, "events") === undefined &&
-            mechanical === undefined &&
-            fill === undefined &&
-            emphasis === undefined &&
-            trace === undefined &&
-            transform === undefined &&
-            getField(fields, "styles") === undefined) ||
-          getField(fields, "rotation") !== undefined
-            ? parseRotation(motion, field)
-            : {};
-        const events = getField(fields, "events");
-        if (events !== undefined) {
-          if (!validMotionEvents(events))
-            invalidValue(pathKey(field, "events"), "valid event rules");
-          result.motion.events = events.map((rule) => ({ ...rule }));
-        }
-        if (mechanical !== undefined) {
-          const obj = requireObject(mechanical, field);
-          const local = { ...obj };
-          delete local.device;
-          if (!isMechanical(result.type, local))
-            invalidValue(pathKey(field, "mechanical"), "compatible mechanical motion");
-          result.motion.mechanical = { ...local, ...parseMotionDevice(obj, field) };
-        }
-        if (fill !== undefined) {
-          const obj = requireObject(fill, pathKey(field, "rangeFill"));
-          const rest = { ...obj };
-          delete rest.device;
-          delete rest.fallback;
-          if (!isRangeFill(result.type, rest))
-            invalidValue(pathKey(field, "rangeFill"), "valid range and compatible shape");
-          result.motion.rangeFill = {
-            ...rest,
-            ...parseMotionDevice(obj, pathKey(field, "rangeFill")),
-            ...(obj.fallback === undefined
-              ? {}
-              : {
-                  fallback: parseInputFallback(
-                    obj.fallback,
-                    pathKey(field, "rangeFill.fallback"),
-                    0,
-                  ),
-                }),
-          };
-        }
-        if (emphasis !== undefined) {
-          if (!supportsBodyTransform(result.type) || !isEmphasis(emphasis))
-            invalidValue(pathKey(field, "emphasis"), "valid local emphasis");
-          result.motion.emphasis = { ...emphasis };
-        }
-        if (trace !== undefined) {
-          if (!supportsTrace(result.type) || !isPathTrace(trace))
-            invalidValue(pathKey(field, "trace"), "valid path trace on a shape or path");
-          result.motion.trace = { ...trace };
-        }
-        const styles = getField(fields, "styles");
-        if (styles !== undefined) {
-          const base = pathKey(field, "styles");
-          if (!supportsStyleRules(result.type)) invalidValue(base, "colorable shape or text");
-          result.motion.styles = requireArray(styles, base).map((item, i) =>
-            parseStyle(item, pathIndex(base, i), result.type),
-          );
-          assertUniqueIds(result.motion.styles, base);
-        }
-        const spin = result.motion.rotation;
-        if (
-          spin &&
-          (spin.target
-            ? !supportsBodyTransform(result.type) ||
-              (spin.target.kind !== "valve" && spin.parameter?.target === "angle")
-            : result.type !== "rect")
-        )
-          invalidValue(field, "rectangle rotation or feedback-driven part speed");
-        if (transform !== undefined) {
-          if (!supportsBodyTransform(result.type)) invalidValue(field, "shape, text or image");
-          result.motion.transform = parseTransform(transform, pathKey(field, "transform"));
-        }
+
+      if (hasMotion && isJsonObject(node) && getField(node, "motionTemplate") !== undefined) {
+        const p = pathKey(path, "motionTemplate");
+        result.motionTemplate = parseReference(
+          motionObject(requireField(node, "motionTemplate", path), p, ["id", "version"]),
+          p,
+        );
       }
+      Object.assign(result, parseNodeMotion(motion, path, result.type));
       return result;
     });
     assertUniqueIds(nodes, "nodes");

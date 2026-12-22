@@ -1364,6 +1364,22 @@ export async function verifyMotionManager(
   await click("confirmMotion");
   expect(doc().nodes[0]?.motion?.rotation?.enabled).toBe(false);
   expect(doc().nodes[0]?.motion?.events?.[0]?.enabled).toBeUndefined();
+
+  await click("saveTemplate");
+  get("entryName").value = "Pump A";
+  await click("confirmEntry");
+  expect(doc().nodes[0]?.motionTemplate?.id).toBe(doc().canvas.motion?.library?.[0]?.id);
+  expect(get("publishTemplate")).toBeTruthy();
+  const before = JSON.stringify(doc());
+  await click("publishTemplate");
+  expect(container.querySelectorAll('[name="copyTarget"]')).toHaveLength(1);
+  await click("cancelCopy");
+  expect(JSON.stringify(doc())).toBe(before);
+  await click("detachTemplate");
+  expect(doc().nodes[0]?.motionTemplate).toBeUndefined();
+  await click("savePreset");
+  await click("confirmEntry");
+  expect(doc().canvas.motion?.library?.[1]?.kind).toBe("preset");
   await click("copyMotion");
   expect(get("copyMode").value).toBe("adapt");
   expect(get("copyMerge").value).toBe("append");
@@ -1383,6 +1399,7 @@ export async function verifyMotionManager(
   await step(preview);
   await click("manageMotion");
   expect(get("enableMotion")).toBeNull();
+  expect(get("applyEntry")).toBeNull();
   expect(document.activeElement).toBe(get("motionSearch"));
   await step(() => {
     get("motionSearch").dispatchEvent(

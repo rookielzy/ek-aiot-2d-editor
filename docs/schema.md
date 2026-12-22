@@ -718,3 +718,9 @@ v6 的 `motion.mechanical.device` 和阀门限位的 `motion.rotation.target.dev
 工艺演示中预览或展示时，节点旁的菱形或发光边框播放指定次数后消失，主体和测点保持原位。观看倍率只能减慢强调。监控、暂停、减少运动、静态观看、多处可见强调或同时启用透明度、呼吸或交替变色时显示固定标记或边框。该策略只约束本组效果，无法评估外部内容的闪烁风险。
 
 宿主通过两端的 `hostAlarms` 属性或 Stage 的 `setMotionViewer(preferences, hostAlarms)` 传入按节点 ID 索引的告警快照。展示模式和只读实时预览中，`{ pump: { active: true, acknowledged: true } }` 显示「告警 · 已确认仍激活」。Stage 在当前模式中省略第二个参数会保留上次快照，传入空对象可清空。只有宿主更新状态才能确认或解除告警。该数据不进入文档或撤销历史。
+
+### 动效预设和共享模板（v6）
+
+可选的 `canvas.motion.library` 数组保存预设（`preset`）和模板（`template`）。条目包含唯一 `id`、版本标识 `version`、名称 `name`、类别 `kind`、来源对象类型 `type`，以及规则 `motion` 或路径动效 `flow`。可选 `device` 保存来源连接和设备标识供字段预检使用。库条目不订阅数据，不包含现场读数。
+
+节点的可选 `motionTemplate` 以 `{ id, version }` 关联模板，节点自身保留实际执行的规则。仅两项均匹配的引用参与更新。未匹配的引用保留原规则，使用 `motionReferences` 查询状态。使用 `saveMotionEntry` 保存，`planMotionEntry` 预检并生成套用命令；传入来源节点 ID 可预检发布，整批提交时更新版本和所有匹配的引用。`detachMotionTemplate` 移除引用。粘贴命令可指定 `independentMotion: true`。

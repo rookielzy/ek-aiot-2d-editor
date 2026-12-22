@@ -529,6 +529,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
     },
   };
 
+  if (node.motionTemplate) next.motionTemplate = { ...node.motionTemplate };
   if (node.motion)
     next.motion = {
       ...(node.motion.mechanical ? { mechanical: { ...node.motion.mechanical } } : {}),

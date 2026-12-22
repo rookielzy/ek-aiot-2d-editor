@@ -580,8 +580,19 @@ export function matchesImpeller(
 
 export const ROTATION_LIMITS = { rpm: Number.MAX_SAFE_INTEGER, pivotX: 100, pivotY: 100 } as const;
 
+export type MotionEntry = {
+  id: string;
+  version: string;
+  name: string;
+  kind: "preset" | "template";
+  type: string;
+  device?: MotionDevice;
+  motion?: NodeInstance["motion"];
+  flow?: Omit<PathStyle, "arrowStart" | "arrowEnd">;
+};
 export interface CanvasConfig {
   motion?: {
+    library?: readonly DeepReadonly<MotionEntry>[];
     purpose: CanvasPurpose;
     scenarios?: readonly import("./scenario").SimulationScenario[];
   };
@@ -645,6 +656,7 @@ export interface DataBindingItem {
 }
 
 export interface NodeInstance {
+  motionTemplate?: Pick<MotionEntry, "id" | "version">;
   motion?: {
     mechanical?: Mechanical;
     rangeFill?: RangeFill;
