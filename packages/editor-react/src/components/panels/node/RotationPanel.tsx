@@ -1,3 +1,4 @@
+import { resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
 import { StylePanel } from "./StylePanel";
 import {
   copyRotation,
@@ -25,7 +26,10 @@ import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
 export function RotationPanel({ node, editable, messages }: NodeIdentityPanelProps) {
   const { actions } = useEditorController();
   const { document, materials } = useEditorSnapshot();
-  const part = materials.find((m) => m.type === node.type)?.impeller;
+  const part = partMaterial(
+    node,
+    materials.find((m) => m.type === node.type),
+  )?.impeller;
   const purpose = document.canvas.motion?.purpose ?? "monitoring";
   const msg = messages.sidebar;
   const saved = node.motion?.rotation;

@@ -1,3 +1,4 @@
+import { resolveImpeller } from "../materials/svgImport";
 import { styleProperties } from "./styleRules";
 import { resolveTransformEffects, transformEffects } from "./bodyTransform";
 import type { StyleRule, InputFallback } from "../types/schema";
@@ -184,7 +185,10 @@ export function checkMotionPublish(
     if (row.kind === "rotation" && m?.rotation?.target && m.rotation.target.kind !== "marker") {
       const part = m.rotation.target;
       const material = options.materials?.find((x) => x.type === nodes.get(row.nodeId)?.type);
-      const actual = part.kind === "valve" ? material?.valveHandle : material?.impeller;
+      const actual =
+        part.kind === "valve"
+          ? material?.valveHandle
+          : resolveImpeller(nodes.get(row.nodeId), material);
       if (!options.materials) add("unverified", part.partId, "warning");
       else if (actual?.partId !== part.partId || actual.version !== part.version)
         add("target", part.partId + " @ " + part.version);

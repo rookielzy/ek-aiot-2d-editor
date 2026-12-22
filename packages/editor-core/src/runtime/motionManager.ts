@@ -1,3 +1,4 @@
+import { resolveImpeller } from "../materials/svgImport";
 import {
   motionInputs,
   type MotionDevice,
@@ -32,7 +33,8 @@ export function canEnableMotion(row: MotionRow) {
 type Input = { device?: MotionDevice; propertyId?: string };
 export function listMotionRules(
   doc: ReadonlyEditorDocument,
-  materials?: readonly Pick<MaterialItem, "type" | "impeller" | "valveHandle">[],
+  materials?: readonly (Pick<MaterialItem, "type" | "impeller" | "valveHandle" | "svgStaticOnly"> &
+    Partial<Pick<MaterialItem, "defaultVisual">>)[],
   inspect?: (id: string) => MotionReport | undefined,
 ) {
   const rows: MotionRow[] = [];
@@ -96,7 +98,7 @@ export function listMotionRules(
     if (rot) {
       const t = rot.target,
         material = materials?.find((x) => x.type === n.type);
-      const part = t?.kind === "valve" ? material?.valveHandle : material?.impeller;
+      const part = t?.kind === "valve" ? material?.valveHandle : resolveImpeller(n, material);
       const invalid =
         !!materials &&
         !!t &&

@@ -622,11 +622,19 @@ export interface CanvasConfig {
 }
 
 export interface MaterialItem {
+  svgStaticOnly?: boolean;
   /** Local center in percent, radius in percent of the shorter side. */
   valveHandle?: { partId: string; version: string; pivotX: number; pivotY: number; radius: number };
   impeller?: {
     /** Confirmed SVG part and its original stacking order, in the whole image viewport. */
-    svg?: { name: string; before: string; rotor: string; after: string };
+    svg?: {
+      name: string;
+      before: string;
+      rotor: string;
+      after: string;
+      between?: readonly string[];
+      definition?: DeepReadonly<import("../materials/svgPart").SvgPart>;
+    };
     partId: string;
     version: string;
     pivotX: number;
@@ -675,6 +683,7 @@ export interface DataBindingItem {
 }
 
 export interface NodeInstance {
+  svgPart?: import("../materials/svgPart").SvgPart | null;
   motionTemplate?: Pick<MotionEntry, "id" | "version">;
   motion?: {
     custom?: import("../runtime/customEffect").CustomEffect;

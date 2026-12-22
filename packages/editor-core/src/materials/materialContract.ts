@@ -26,6 +26,7 @@ export function cloneMaterialItem(
   }
 
   const next: MaterialItem = {
+    ...(material.svgStaticOnly ? { svgStaticOnly: true } : {}),
     type: material.type,
     name: material.name,
     category: material.category,
@@ -41,8 +42,12 @@ export function cloneMaterialItem(
       !["image", "svg"].includes(defaultVisual.renderType) ||
       !p.partId.trim() ||
       !p.version.trim() ||
-      !percent(p.pivotX) ||
-      !percent(p.pivotY) ||
+      (p.svg
+        ? !(
+            Math.abs(p.pivotX) <= Number.MAX_SAFE_INTEGER &&
+            Math.abs(p.pivotY) <= Number.MAX_SAFE_INTEGER
+          )
+        : !percent(p.pivotX) || !percent(p.pivotY)) ||
       !percent(p.radius) ||
       !p.radius ||
       !Number.isFinite(p.tilt ?? 0) ||
@@ -54,7 +59,17 @@ export function cloneMaterialItem(
       throw new TypeError(path + "." + key);
     next[key] = {
       ...p,
-      ...(p.svg ? { svg: { ...p.svg } } : {}),
+      ...(p.svg
+        ? {
+            svg: {
+              ...p.svg,
+              ...(p.svg.between ? { between: [...p.svg.between] } : {}),
+              ...(p.svg.definition
+                ? { definition: { ...p.svg.definition, layers: [...p.svg.definition.layers] } }
+                : {}),
+            },
+          }
+        : {}),
       ...(p.feedback ? { feedback: { ...p.feedback } } : {}),
     };
   }

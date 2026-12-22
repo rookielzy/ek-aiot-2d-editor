@@ -20,7 +20,7 @@ function mountSvgLayers(
   svg: NonNullable<NonNullable<MaterialItem["impeller"]>["svg"]>,
   cache: ImageCacheHandle,
 ) {
-  const layers = [svg.before, svg.rotor, svg.after];
+  const layers = [svg.before, svg.rotor, ...(svg.between ?? []), svg.after];
   face.hide();
   const rotor = new Konva.Image({
     name: "svg-rotor",
@@ -37,14 +37,22 @@ function mountSvgLayers(
     x: -face.x(),
     y: -face.y(),
   });
-  face.add(rotor, front);
+  const middle = (svg.between ?? []).map((_, i) => {
+    return i % 2 === 0 ? front.clone() : rotor.clone();
+  });
+  const overlays = [rotor, ...middle, front];
+  face.add(...overlays);
+  // The stage clock drives just one shape, even across interleaved artwork.
+  if (middle.length)
+    rotor.on("rotationChange", () => {
+      for (let i = 1; i < middle.length; i += 2) middle[i]!.rotation(rotor.rotation());
+    });
 
   // Swap all layers together. A late decode must never overwrite a newer preview.
-  function show([before, blade, cover]: HTMLImageElement[]) {
+  function show([before, ...images]: HTMLImageElement[]) {
     if (!face.getParent()) return;
     render.setStateImage?.(before);
-    rotor.image(blade);
-    front.image(cover);
+    overlays.forEach((layer, i) => layer.image(images[i]));
     face.show();
     face.getLayer()?.batchDraw();
   }
@@ -72,7 +80,7 @@ export function mountImpeller(
   if (
     svg &&
     (!cache ||
-      ![svg.before, svg.rotor, svg.after].every(
+      ![svg.before, svg.rotor, ...(svg.between ?? []), svg.after].every(
         (src) => typeof src === "string" && src.startsWith(SVG_DATA_PREFIX),
       ))
   )

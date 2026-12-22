@@ -1,3 +1,5 @@
+import { pendingRotation } from "../materials/svgPart";
+import { copyRotation } from "../runtime/conditions";
 import type { ConnectionPort, MaterialItem, NodeInstance } from "../types/schema";
 import { isTextNodeType, MULTI_LINE_TEXT_TYPE } from "../utils/nodeTypes";
 import { MIN_NODE_SIZE } from "../utils/render";
@@ -16,6 +18,7 @@ import type { DeepReadonly, DocumentCommand } from "./types";
 const DEFAULT_TEXT_MULTI_FALLBACK = "Multiline Text";
 
 type ProjectedMaterial = {
+  readonly rotation?: import("../types/schema").RotationRule;
   readonly type: string;
   readonly name: string;
   readonly width: number;
@@ -89,7 +92,10 @@ export function projectNodeMaterial(material: MaterialItem): ProjectedMaterial {
   );
   if (!connectionPorts.ok)
     throw commandInputTypeError(connectionPorts.error.path, connectionPorts.error.message);
+  const part = material.impeller?.svg?.definition;
+  const rotation = part && pendingRotation(part);
   return {
+    ...(rotation ? { rotation } : {}),
     type: requireStringField(materialValue.type, "material type"),
     name: requireStringField(materialValue.name, "material name"),
     width: projectMaterialDimension(defaultVisual.width, "material width"),
@@ -155,6 +161,7 @@ export function buildNodeFromProjectedMaterial(params: {
       dataBindings: [],
     },
   };
+  if (params.material.rotation) node.motion = { rotation: copyRotation(params.material.rotation) };
   const connectionPorts = cloneConnectionPorts(params.material.connectionPorts);
   if (connectionPorts.length > 0) node.connectionPorts = connectionPorts;
   return node;

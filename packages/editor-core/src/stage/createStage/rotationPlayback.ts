@@ -1,3 +1,4 @@
+import { resolveImpeller } from "../../materials/svgImport";
 import { parseMappingTable } from "../../runtime/parameterMapping";
 import { createTemporalTrigger } from "../../runtime/temporal";
 import { evaluateCondition } from "../../runtime/conditions";
@@ -718,7 +719,12 @@ export function createRotationPlayback(
             rule.target?.kind === "valve"
               ? mountValveHandle(render.imageShape, rule, material?.(node.type)?.valveHandle)
               : rule.target?.kind === "impeller"
-                ? mountImpeller(render, rule, material?.(node.type)?.impeller, imageCache)
+                ? mountImpeller(
+                    render,
+                    rule,
+                    resolveImpeller(node, material?.(node.type)),
+                    imageCache,
+                  )
                 : undefined,
           condition: input.value,
           value: input.value,

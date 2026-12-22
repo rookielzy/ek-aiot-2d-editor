@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
+
 import { allowsIllustration } from "@ek-aiot/2d-editor-core";
 
 import ConditionFields from "./ConditionFields.vue";
@@ -105,7 +107,12 @@ const options = computed(() => {
     numericFields: local.numericFields,
   };
 });
-const material = computed(() => store.materials.find((m) => m.type === target.value?.type));
+const material = computed(() =>
+  partMaterial(
+    target.value,
+    store.materials.find((m) => m.type === target.value?.type),
+  ),
+);
 const pivot = computed(
   () =>
     draft.value &&

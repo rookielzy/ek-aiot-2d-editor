@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
+
 import type { CanvasPurpose } from "@ek-aiot/2d-editor-core";
 import StylePanel from "./StylePanel.vue";
 import { rotorLabels, restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
@@ -24,7 +26,13 @@ const props = defineProps<{ node: NodeInstance; editable: boolean }>();
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
-const part = computed(() => store.materials.find((m) => m.type === props.node.type)?.impeller);
+const part = computed(
+  () =>
+    partMaterial(
+      props.node,
+      store.materials.find((m) => m.type === props.node.type),
+    )?.impeller,
+);
 const saved = computed(() => props.node.motion?.rotation);
 const bound = computed(
   () => !!getNodeDeviceBinding({ dataSources: store.dataSources }, props.node.id),

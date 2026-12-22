@@ -1,3 +1,4 @@
+import { resolveImpeller } from "../materials/svgImport";
 import { flowKeys } from "../types/schema";
 import { createUuid } from "@ek-aiot/uuid";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
@@ -235,7 +236,8 @@ function buildPlan(
         const t = r.target;
         if (t && t.kind !== "marker") {
           const material = materials.find((x) => x.type === target.type);
-          const part = t.kind === "valve" ? material?.valveHandle : material?.impeller;
+          const part =
+            t.kind === "valve" ? material?.valveHandle : resolveImpeller(target, material);
           if (!part || part.partId !== t.partId || part.version !== t.version)
             issues.push({ code: "part", detail: t.partId });
         }

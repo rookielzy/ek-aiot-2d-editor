@@ -311,12 +311,12 @@
 .ek-resource-panel .ek-resource-list {
   @apply flex-1 min-h-0 overflow-y-auto p-3 m-0;
 }
-.ek-svg-import,
-.ek-svg-import > div,
+.ek-svg-import:not(dialog),
+.ek-svg-import:not(dialog) > div,
 .ek-svg-import label:not([hidden]) {
   @apply grid min-w-0 gap-1.5 break-words text-xs;
 }
-.ek-svg-import {
+.ek-svg-import:not(dialog) {
   @apply mb-2;
 }
 .ek-svg-import :is(button, input:not([hidden]), select) {
@@ -344,6 +344,88 @@
 }
 .ek-svg-previews img {
   @apply min-w-0 flex-1 h-20 rounded object-contain bg-white;
+}
+
+.ek-svg-import:empty {
+  display: none;
+}
+.ek-part-dialog {
+  @apply text-xs m-auto rounded-lg p-4 shadow-xl;
+  width: min(52rem, 96vw);
+  max-height: 94vh;
+  overflow: auto;
+  color: var(--ek-text-primary);
+  background: var(--ek-panel-surface);
+}
+.ek-part-dialog::backdrop {
+  background: rgb(15 23 42 / 48%);
+}
+.ek-part-dialog strong {
+  @apply block break-all text-sm;
+}
+.ek-part-body {
+  @apply my-3 grid gap-4;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+}
+.ek-part-body > div {
+  @apply grid content-start gap-2 min-w-0;
+}
+.ek-part-body > div:last-child {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ek-part-body > div:last-child > :is(label:first-child, small, strong) {
+  grid-column: 1 / -1;
+}
+.ek-part-canvas {
+  @apply relative mx-auto w-full rounded bg-white;
+  background-image: radial-gradient(#cbd5e1 0.7px, transparent 0.7px);
+  background-size: 12px 12px;
+}
+.ek-part-canvas svg,
+.ek-part-canvas img {
+  @apply absolute inset-0 w-full h-full cursor-pointer;
+}
+.ek-part-axis {
+  @apply absolute z-10 flex size-6 items-center justify-center rounded-full text-xl text-white cursor-move touch-none select-none;
+  background: #0369a1;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px white;
+}
+.ek-part-selected {
+  outline: 1px dashed #0284c7;
+  filter: drop-shadow(0 0 2px #38bdf8);
+}
+.ek-part-tree {
+  @apply overflow-auto h-36;
+}
+.ek-svg-import .ek-part-tree label {
+  @apply flex items-center min-h-7 cursor-pointer;
+}
+.ek-svg-import .ek-part-tree input[type="checkbox"] {
+  @apply size-4 min-h-0 shrink-0;
+}
+.ek-part-dialog textarea {
+  @apply w-full min-h-20 break-all;
+}
+.ek-part-dialog .ek-svg-actions {
+  @apply mt-2 flex-wrap;
+}
+.ek-part-dialog .ek-svg-actions button {
+  @apply flex-1 basis-20;
+}
+.ek-part-dialog button[name="applySvgPart"] {
+  background: var(--ek-accent);
+  color: var(--ek-accent-text);
+}
+@keyframes ek-part-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (max-width: 38rem) {
+  .ek-part-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .ek-resource-panel .ek-resource-material {
   @apply min-h-11 rounded p-2;

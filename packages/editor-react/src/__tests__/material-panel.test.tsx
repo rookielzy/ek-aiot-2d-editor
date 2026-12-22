@@ -299,7 +299,10 @@ describe("MaterialPanel", () => {
   });
 });
 
-import { verifySvgImport } from "../../../editor-core/src/__tests__/svgImportFixture";
+import {
+  verifySvgImport,
+  verifySvgAuthoring,
+} from "../../../editor-core/src/__tests__/svgImportFixture";
 it("confirms SVG materials in edit mode only and undoes placement", async () => {
   const viewer = await renderPanel({ editable: false, materials: [] });
   expect(viewer.container.querySelector("[name=svgFile]")).toBeNull();
@@ -319,5 +322,17 @@ it("confirms SVG materials in edit mode only and undoes placement", async () => 
     controller.actions.undo();
   });
   expect(controller.getSnapshot().document.nodes).toHaveLength(0);
+  await act(async () => root.unmount());
+});
+
+it("authors a flat pump and repairs the referenced rotor on the selected instance", async () => {
+  const { container, controller, root } = await renderPanel({ editable: true, materials: [] });
+  await verifySvgAuthoring(
+    container,
+    async (action) => {
+      await act(action);
+    },
+    () => controller.getSnapshot().document.nodes[0]!,
+  );
   await act(async () => root.unmount());
 });

@@ -28,6 +28,7 @@ export {
   createSetCanvasPurposeCommand,
   createManageMotionCommand,
   type MotionBatchAction,
+  createSetSvgPartCommand,
   createSetRotationRuleCommand,
 } from "./motionCommands";
 export { CommandManager } from "./commandManager";

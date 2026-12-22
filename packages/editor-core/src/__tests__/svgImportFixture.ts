@@ -35,3 +35,62 @@ export async function verifySvgImport(
   expect(materials()[0]?.impeller?.svg?.name).toBe("Rotor");
   await run(() => container.querySelector<HTMLButtonElement>("[name=svgPlace]")!.click());
 }
+
+export async function verifySvgAuthoring(
+  container: HTMLElement,
+  run: (action: () => void) => Promise<void>,
+  getNode: () => import("../commands/types").DeepReadonly<import("../types/schema").NodeInstance>,
+) {
+  const control = (name: string) =>
+    container.querySelector<HTMLInputElement>('[name="' + name + '"]')!;
+  const file = new File(
+    [
+      '<svg viewBox="0 0 100 60"><rect width="100" height="60"/><path d="M50 30H70V40Z"/><path d="M50 30H30V20Z"/></svg>',
+    ],
+    "pump.svg",
+  );
+  const input = control("svgFile");
+  Object.defineProperty(input, "files", { configurable: true, value: [file] });
+  input.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(control("svgConfirm")).toBeTruthy());
+  await run(() => control("svgConfirm").click());
+  await run(() => control("svgPlace").click());
+  const id = getNode().id;
+  control("editSvgPart").click();
+  control("cancelSvgPart").click();
+  expect(getNode().svgPart).toBeUndefined();
+  control("editSvgPart").click();
+  container
+    .querySelector("dialog svg path")!
+    .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  control("layer-2").click();
+  expect(control("layer-1").checked).toBe(true);
+  function change(name: string, value: string) {
+    const input = control(name);
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  change("partName", "Wheel");
+  change("partPivotX", "-5");
+  change("partInitial", "pending");
+  change("partInput", "run");
+  control("testSvgPart").click();
+  expect(container.querySelector("dialog img")).toBeTruthy();
+  expect(getNode().svgPart).toBeUndefined();
+  await run(() => control("applySvgPart").click());
+  expect(getNode()).toMatchObject({
+    id,
+    svgPart: { name: "Wheel", layers: [1, 2], pivotX: -5 },
+    motion: { rotation: { enabled: false, feedback: { propertyId: "run" } } },
+  });
+  const target = getNode().motion!.rotation!.target;
+  control("editSvgPart").click();
+  await run(() => control("deleteSvgPart").click());
+  expect(getNode().svgPart).toBeNull();
+  expect(getNode().motion!.rotation!.target).toEqual(target);
+  control("editSvgPart").click();
+  control("layer-1").click();
+  control("layer-2").click();
+  await run(() => control("applySvgPart").click());
+  expect(getNode().svgPart?.partId).toBe(target && "partId" in target ? target.partId : "");
+}

@@ -4273,3 +4273,56 @@ it("previews only the confirmed SVG layer and restores the static original on ex
     expect(live.position()).toEqual({ x: -20, y: 0 });
   }
 });
+
+it("turns interleaved SVG paths around one external pivot, leaving shell and port fixed", async () => {
+  const images: HTMLImageElement[] = [];
+  const NativeImage = globalThis.Image;
+  vi.stubGlobal("Image", function () {
+    const img = new NativeImage();
+    images.push(img);
+    return img;
+  });
+  const draft = inspectSvg(
+    '<svg><rect width="80" height="50"/><path d="M1 1H5V3Z"/><circle r="3"/><path d="M1 2H8V1Z"/></svg>',
+  );
+  const material = draft.confirm("Pump");
+  const svgPart = { ...draft.define([1, 3], "Rotor"), pivotX: -10 };
+  const { handle } = setup(true, () => material);
+  const { frame } = manualFrames();
+  handle.setNodes([
+    {
+      ...device(),
+      type: material.type,
+      svgPart,
+      connectionPorts: [
+        {
+          id: "out",
+          name: "out",
+          role: "outlet",
+          category: "process-piping",
+          position: { x: 0.25, y: 0 },
+          outward: { x: 0, y: -1 },
+        },
+      ],
+    },
+  ]);
+  handle.setSelection(["device"]);
+  handle.setConnectionPortEditTarget({ nodeId: "device", selectedPortId: "out" });
+  const port = () => handle.stage.findOne(".connection-port-direction-handle")!.getClientRect();
+  const before = port();
+  const session = createRotationEditor((p) => handle.setMotionPreview(p));
+  session.picker.start("svgRotation", "device", undefined, undefined, draft.impeller(svgPart));
+  session.play();
+  images.forEach((img) => img.dispatchEvent(new Event("load")));
+  await Promise.resolve();
+  await Promise.resolve();
+  frame(0);
+  frame(500);
+  const layers = handle.stage.findOne<Konva.Group>("#device")!.find<Konva.Image>("Image");
+  expect(layers.map((l) => l.rotation())).toEqual([0, 90, 0, 90, 0]);
+  expect(layers[1]!.offsetX()).toBe(-10);
+  expect(layers[3]!.offsetX()).toBe(-10);
+  expect(port()).toEqual(before);
+  session.exit();
+  expect(handle.stage.find(".svg-rotor")).toHaveLength(0);
+});

@@ -67,7 +67,12 @@ export function mountSvgImport(
       const note = document.createElement("span");
       note.textContent = draft.unsupported
         ? t("仅保留安全静态图，已略过 ", "Static fallback, skipped ") + draft.unsupported
-        : t("无分组或元素 ID，仅可静态导入", "No groups or element IDs. Static only.");
+        : draft.layers.length
+          ? t(
+              "添加到画布后，选中实例并点击「编辑 SVG 部件」组合路径。",
+              "Place on canvas, then select Edit SVG part to group paths.",
+            )
+          : t("无可选路径", "No selectable paths");
       panel.append(note);
     }
     const confirm = button("svgConfirm", t("确认导入", "Confirm import"), () => {

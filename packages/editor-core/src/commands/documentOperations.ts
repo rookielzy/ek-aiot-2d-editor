@@ -530,6 +530,8 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
     },
   };
 
+  if (node.svgPart !== undefined)
+    next.svgPart = node.svgPart ? { ...node.svgPart, layers: [...node.svgPart.layers] } : null;
   if (node.motionTemplate) next.motionTemplate = { ...node.motionTemplate };
   if (node.motion)
     next.motion = {

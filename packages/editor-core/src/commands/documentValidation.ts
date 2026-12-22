@@ -1,3 +1,4 @@
+import { validSvgPart } from "../materials/svgPart";
 import { copyCustom, validCustomEffect } from "../runtime/customEffect";
 import { flowKeys } from "../types/schema";
 import { validScenarios } from "../types/scenario";
@@ -2195,6 +2196,12 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const result = parseNodeInstance(node, path, hasTopology);
       const motion = hasMotion && isJsonObject(node) ? getField(node, "motion") : undefined;
 
+      const part = hasMotion && isJsonObject(node) ? getField(node, "svgPart") : undefined;
+      if (part !== undefined) {
+        if (part !== null && !validSvgPart(part))
+          invalidValue(pathKey(path, "svgPart"), "SVG part");
+        result.svgPart = part;
+      }
       if (hasMotion && isJsonObject(node) && getField(node, "motionTemplate") !== undefined) {
         const p = pathKey(path, "motionTemplate");
         result.motionTemplate = parseReference(

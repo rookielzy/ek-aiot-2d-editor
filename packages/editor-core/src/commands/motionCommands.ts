@@ -1,3 +1,4 @@
+import { pendingRotation, type SvgPart } from "../materials/svgPart";
 import { type CustomEffect, copyCustom } from "../runtime/customEffect";
 import { canEnableMotion, motionKey, listMotionRules } from "../runtime/motionManager";
 import { validScenarios } from "../types/scenario";
@@ -29,6 +30,20 @@ function removeEffect(node: NodeInstance, key: keyof NonNullable<NodeInstance["m
   if (!node.motion) return;
   delete node.motion[key];
   if (!Object.keys(node.motion).length) delete node.motion;
+}
+export function createSetSvgPartCommand(nodeId: string, part: SvgPart | null): DocumentCommand {
+  return issueDocumentCommand({ type: "node.set-svg-part" }, { nodeId, part }, (draft, intent) => {
+    const node = draft.nodes.find((n) => n.id === intent.nodeId);
+    if (!node) return {};
+    const next = intent.part ? { ...intent.part, layers: [...intent.part.layers] } : null;
+    node.svgPart = next;
+    // Removing a part keeps its rule available for explicit repair.
+    if (next && !node.motion?.rotation) {
+      const rotation = pendingRotation(next);
+      if (rotation) node.motion = { ...node.motion, rotation };
+    }
+    return {};
+  });
 }
 export function createSetRotationRuleCommand(
   nodeId: string,

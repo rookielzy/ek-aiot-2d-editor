@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mountSvgImport, motionAvailable } from "@ek-aiot/2d-editor-core";
+import { mountSvgPartEditor, mountSvgImport, motionAvailable } from "@ek-aiot/2d-editor-core";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { EyeOff, Shapes, Link2 } from "@lucide/vue";
 import { computed, watchEffect, nextTick, ref, useTemplateRef, watch } from "vue";
@@ -22,6 +22,24 @@ const uiRuntime = useEditorUiRuntime();
 const activeTab = ref<"materials" | "layers">("materials");
 const layerSearch = ref("");
 const materialSearch = ref("");
+const partRoot = useTemplateRef<HTMLElement>("partRoot");
+watchEffect((cleanup) => {
+  const root = partRoot.value;
+  const node =
+    store.selectedNodeIds.length === 1
+      ? store.nodes.find((n) => n.id === store.selectedNodeIds[0])
+      : undefined;
+  if (!root || !props.editable || !node) return;
+  cleanup(
+    mountSvgPartEditor(
+      root,
+      uiRuntime.locale === "en-US",
+      node,
+      store.materials.find((m) => m.type === node.type),
+      (part) => store.setSvgPart(node.id, part),
+    ),
+  );
+});
 const svgRoot = useTemplateRef<HTMLElement>("svgRoot");
 watchEffect((cleanup) => {
   const root = svgRoot.value;
@@ -150,6 +168,7 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
             </label>
           </div>
           <div class="ek-resource-list">
+            <div v-if="editable" ref="partRoot" class="ek-svg-import" />
             <div v-if="editable" ref="svgRoot" class="ek-svg-import" />
             <div
               v-if="filteredMaterials.length === 0"

@@ -1,4 +1,9 @@
-import { type MaterialItem, mountSvgImport, motionAvailable } from "@ek-aiot/2d-editor-core";
+import {
+  type MaterialItem,
+  mountSvgPartEditor,
+  mountSvgImport,
+  motionAvailable,
+} from "@ek-aiot/2d-editor-core";
 import {
   useEffect,
   useLayoutEffect,
@@ -43,6 +48,15 @@ export function MaterialPanel({
   useLayoutEffect(() => {
     importListener.current = onMaterialImport;
   }, [onMaterialImport]);
+  const partRoot = useRef<HTMLDivElement>(null);
+  const selected = snapshot.singleSelectedNode;
+  const material = snapshot.materials.find((m) => m.type === selected?.type);
+  useLayoutEffect(() => {
+    if (!editable || !selected || !partRoot.current) return;
+    return mountSvgPartEditor(partRoot.current, english, selected, material, (part) =>
+      controller.actions.setSvgPart(selected.id, part),
+    );
+  }, [controller, editable, english, selected, material]);
   const svgRoot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!editable || !svgRoot.current) return;
@@ -174,6 +188,7 @@ export function MaterialPanel({
               />
             </div>
             <div className="ek-editor-react__material-list ek-resource-list">
+              {editable && <div ref={partRoot} className="ek-svg-import" />}
               {editable && <div ref={svgRoot} className="ek-svg-import" />}
               {filteredMaterials.length === 0 ? (
                 <div role="status" className="ek-editor-react__layer-empty">

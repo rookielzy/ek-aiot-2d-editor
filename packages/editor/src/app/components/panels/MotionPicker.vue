@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
+
 import { computed, ref, inject, nextTick, watch } from "vue";
 import {
   motionChoices,
@@ -24,7 +26,12 @@ const bound = computed(() =>
 const open = ref(false),
   query = ref("");
 const root = ref<HTMLElement>();
-const material = computed(() => store.materials.find((m) => m.type === props.node.type));
+const material = computed(() =>
+  partMaterial(
+    props.node,
+    store.materials.find((m) => m.type === props.node.type),
+  ),
+);
 const groups = computed(() =>
   motionChoices(
     props.node.type,

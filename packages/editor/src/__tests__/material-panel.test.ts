@@ -269,7 +269,10 @@ describe("material panel", () => {
   });
 });
 
-import { verifySvgImport } from "../../../editor-core/src/__tests__/svgImportFixture";
+import {
+  verifySvgImport,
+  verifySvgAuthoring,
+} from "../../../editor-core/src/__tests__/svgImportFixture";
 it("confirms SVG materials in edit mode only and undoes placement", async () => {
   expect(
     mountPanel({ nodes: [], editable: false }).container.querySelector("[name=svgFile]"),
@@ -287,4 +290,17 @@ it("confirms SVG materials in edit mode only and undoes placement", async () => 
   expect(store.nodes[0]?.type).toBe(store.materials[0]?.type);
   store.undo();
   expect(store.nodes).toHaveLength(0);
+});
+
+it("authors a flat pump and repairs the referenced rotor on the selected instance", async () => {
+  const { container, store } = mountPanel({ nodes: [] });
+  await nextTick();
+  await verifySvgAuthoring(
+    container,
+    async (action) => {
+      action();
+      await nextTick();
+    },
+    () => store.nodes[0]!,
+  );
 });

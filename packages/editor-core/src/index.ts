@@ -1,3 +1,4 @@
+export { mountSvgPartEditor } from "./runtime/svgPartEditor";
 export { triggerForm } from "./runtime/triggerForm";
 export { createTemporalTrigger, type TemporalTrigger } from "./runtime/temporal";
 export { copyRotation } from "./runtime/conditions";
@@ -514,5 +515,12 @@ export {
 } from "./runtime/customEffect";
 export { mountCustomEffectForm } from "./runtime/customEffectForm";
 
-export { createMaterialImports, inspectSvg } from "./materials/svgImport";
+export type { SvgPart } from "./materials/svgPart";
+export {
+  resolvePartMaterial,
+  resolveImpeller,
+  editableSvg,
+  createMaterialImports,
+  inspectSvg,
+} from "./materials/svgImport";
 export { mountSvgImport } from "./runtime/svgImportForm";

@@ -1,3 +1,4 @@
+import { resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
 import { allowsIllustration } from "@ek-aiot/2d-editor-core";
 import { ConditionFields } from "./ConditionFields";
 import { triggerForm, conditionForm } from "@ek-aiot/2d-editor-core";
@@ -166,7 +167,10 @@ export function RotationDrawer({
       </SourcePicker>
     );
   }
-  const material = materials.find((m) => m.type === target?.type);
+  const material = partMaterial(
+    target,
+    materials.find((m) => m.type === target?.type),
+  );
   const pivot =
     target &&
     pivotControls(

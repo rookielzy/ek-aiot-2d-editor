@@ -1,3 +1,4 @@
+import { resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
 import { useState, useLayoutEffect, useRef, useContext } from "react";
 import { motionChoices, getNodeDeviceBinding, type MotionChoice } from "@ek-aiot/2d-editor-core";
 import { useEditorSnapshot } from "../../hooks/useEditorController";
@@ -19,7 +20,10 @@ export function MotionPicker({
   const [open, setOpen] = useState(!!request);
   const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
-  const material = useEditorSnapshot().materials.find((m) => m.type === node.type);
+  const material = partMaterial(
+    node,
+    useEditorSnapshot().materials.find((m) => m.type === node.type),
+  );
   const groups = motionChoices(node.type, query, labels, material?.impeller, material?.valveHandle);
   useLayoutEffect(() => {
     if (request) {
