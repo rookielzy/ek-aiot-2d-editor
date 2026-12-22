@@ -20,13 +20,20 @@ export function createMotionQuality(
     received: number | null = null;
   const listeners = new Set<(metrics: MotionMetrics) => void>();
   let lastReport = -Infinity;
+  let trailing: ReturnType<typeof setTimeout> | undefined;
+  function cancelReport() {
+    clearTimeout(trailing);
+    trailing = undefined;
+  }
   let offscreen = false;
   let running = false;
   let reportNextDraw = false;
   const suspended = () => offscreen || document.hidden;
   let zoomedOut = world.scaleX() < 0.35;
   const lowZoom = () => zoomedOut && requested === "auto";
-  const level = () => (lowZoom() && index < 2 ? "performance" : levels[index]!);
+  const minimum = () => (lowZoom() ? levels.indexOf("performance") : 0);
+  const effective = () => Math.max(index, minimum());
+  const level = () => levels[effective()]!;
   const observer =
     typeof IntersectionObserver === "undefined"
       ? undefined
@@ -56,7 +63,7 @@ export function createMotionQuality(
         ? "hidden"
         : offscreen
           ? "offscreen"
-          : lowZoom() && index < 2
+          : index < minimum()
             ? "zoom"
             : requested !== "auto"
               ? "manual"
@@ -70,7 +77,14 @@ export function createMotionQuality(
     };
   }
   function publish(force = false) {
-    if (!listeners.size || (!force && performance.now() - lastReport < 500)) return;
+    if (!listeners.size) return;
+    const remaining = 500 - (performance.now() - lastReport);
+    if (!force && remaining > 0) {
+      // With no next frame, deliver the latest draw once without polling.
+      if (!running && trailing === undefined) trailing = setTimeout(() => publish(true), remaining);
+      return;
+    }
+    cancelReport();
     lastReport = performance.now();
     const metrics = read();
     for (const listener of listeners) listener(metrics);
@@ -84,7 +98,7 @@ export function createMotionQuality(
     reportNextDraw = false;
   });
   function change(next: number) {
-    if (next > index) degradations++;
+    if (next > effective()) degradations++;
     index = next;
     slow = fast = 0;
     retryAt = performance.now() + 5000;
@@ -98,6 +112,7 @@ export function createMotionQuality(
       listener(read());
       return () => {
         listeners.delete(listener);
+        if (!listeners.size) cancelReport();
       };
     },
     select(value: MotionQuality = "auto") {
@@ -123,17 +138,19 @@ export function createMotionQuality(
       if (requested !== "auto") return;
       slow = ms > 33.4 ? slow + 1 : 0;
       fast = ms < 25 ? fast + 1 : 0;
-      if (slow >= 12 && index < 4) change(index + 1);
-      else if (fast >= 120 && index > 0) change(index - 1);
+      if (slow >= 12 && effective() < levels.length - 1) change(effective() + 1);
+      else if (fast >= 120 && index > minimum()) change(index - 1);
     },
     receive() {
       if (suspended()) return;
       received ??= performance.now();
       // A stopped clock can probe recovery on fresh data without an idle timer.
-      if (requested === "auto" && index >= 3 && !count() && performance.now() >= retryAt) change(2);
+      if (requested === "auto" && index > minimum() && !running && performance.now() >= retryAt)
+        change(index - 1);
     },
     publish,
     destroy() {
+      cancelReport();
       observer?.disconnect();
       document.removeEventListener("visibilitychange", visibility);
       world.off(".motionQuality");

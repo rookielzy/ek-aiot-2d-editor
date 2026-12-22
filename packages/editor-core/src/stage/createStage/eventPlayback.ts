@@ -138,8 +138,9 @@ export function createEventPlayback(
   function held(rule: MotionEventRule) {
     return rule.event === "enter" || rule.event === "focus";
   }
+  const isAdvancing = ({ track }: Run) => !held(track.rule) && rate(track.targetId) > 0;
   function active() {
-    return [...runs].some(({ track }) => !held(track.rule) && rate(track.targetId) > 0);
+    return [...runs].some(isAdvancing);
   }
   function advance(seconds: number) {
     if (!runs.size) return;
@@ -266,8 +267,7 @@ export function createEventPlayback(
       [...runs]
         .filter((run) => run.track.targetId === id)
         .map((run) => "events:" + run.track.rule.id),
-    count: () =>
-      [...runs].filter(({ track }) => !held(track.rule) && rate(track.targetId) > 0).length,
+    count: () => [...runs].filter(isAdvancing).length,
     active,
     advance,
     sync,

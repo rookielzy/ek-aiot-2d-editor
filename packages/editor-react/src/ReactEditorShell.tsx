@@ -320,10 +320,11 @@ function ReactEditorShellContent({
     setTarget("");
   }, [shellMode]);
   const stageRef = useRef<StageHandle | null>(null);
+  const [metricsStage, setMetricsStage] = useState<StageHandle | null>(null);
   const [metrics, setMetrics] = useState<MotionMetrics>();
   useEffect(() => {
-    if (shellMode !== EditorMode.EDIT) return stageRef.current?.observeMotionMetrics?.(setMetrics);
-  }, [shellMode]);
+    if (shellMode !== EditorMode.EDIT) return metricsStage?.observeMotionMetrics?.(setMetrics);
+  }, [metricsStage, shellMode]);
   const [rotationEditor] = useState(() =>
     createRotationEditor((preview, action) => {
       if (preview) setRows(null);
@@ -558,6 +559,7 @@ function ReactEditorShellContent({
   const setStageHandle = useCallback(
     (handle: StageHandle | null) => {
       stageRef.current = handle;
+      setMetricsStage(handle);
       handle?.setConnectionPortEditTarget(connectionPortEditTarget);
       const pendingHighlights = pendingAgentHighlightsRef.current;
       if (handle && pendingHighlights) {

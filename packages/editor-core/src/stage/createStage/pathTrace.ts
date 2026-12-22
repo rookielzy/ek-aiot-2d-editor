@@ -40,6 +40,7 @@ export function createTracePlayback(
   rate: (id: string) => number,
   staticOutline: (id: string) => boolean,
 ) {
+  const isAdvancing = (t: Track) => t.rate && t.rule.progress;
   const tracks = new Map<string, Track>();
   function clear() {
     for (const track of tracks.values()) track.line.destroy();
@@ -92,8 +93,8 @@ export function createTracePlayback(
     sync,
     hasIllustration: () => tracks.size > 0,
     playing: (id: string) => !!tracks.get(id)?.rate && !!tracks.get(id)?.rule.progress,
-    count: () => Array.from(tracks.values()).filter((t) => t.rate && t.rule.progress).length,
-    active: () => Array.from(tracks.values()).some((t) => t.rate && t.rule.progress),
+    count: () => Array.from(tracks.values()).filter(isAdvancing).length,
+    active: () => Array.from(tracks.values()).some(isAdvancing),
     advance(seconds: number) {
       for (const track of tracks.values()) {
         const { body, line } = track;

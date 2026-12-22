@@ -237,6 +237,8 @@ export function createRotationPlayback(
   const legend: Konva.Text[] = [];
   let canvas: CanvasConfig;
   let messages: StageUiMessages;
+  const isAdvancing = ([node, body]: [NodeInstance, Body]) =>
+    rate(node.id) && needsRotationFrame(body);
   let moving = false;
   let hasTransform = false;
 
@@ -773,7 +775,7 @@ export function createRotationPlayback(
       advanceStop(node, body, 0);
       body.render.primaryShape.rotation(body.state.degrees);
     }
-    moving = Array.from(bodies).some(([node, body]) => rate(node.id) && needsRotationFrame(body));
+    moving = Array.from(bodies).some(isAdvancing);
   }
 
   function advanceStop(node: NodeInstance, body: Body, ms: number) {
@@ -887,8 +889,7 @@ export function createRotationPlayback(
     sync,
     updateReadings,
     advance,
-    count: () =>
-      Array.from(bodies).filter(([node, body]) => rate(node.id) && needsRotationFrame(body)).length,
+    count: () => Array.from(bodies).filter(isAdvancing).length,
     isMoving: () => moving,
     clear,
   };

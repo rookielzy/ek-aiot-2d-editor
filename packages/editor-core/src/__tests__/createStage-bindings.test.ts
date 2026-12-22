@@ -4011,3 +4011,60 @@ it("delivers the last draw when motion stops inside the observer throttle window
   handle.setMotionViewer({ quality: "high" });
   expect(listener).not.toHaveBeenCalled();
 });
+
+it("probes recovery when decorative tracks alone went idle", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([
+    {
+      ...device(),
+      motion: {
+        trace: { start: 25, progress: 50, length: 0, reverse: true, width: 4, color: "#00aabb" },
+      },
+    },
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+  for (let n = 0; n <= 12; n++) frame(n * 50);
+  expect(handle.getMotionMetrics?.()?.level).toBe("balanced");
+  expect(pending.size).toBe(0);
+  now.mockReturnValue(6000);
+  handle.setBindingValues({});
+  expect(handle.getMotionMetrics?.()).toMatchObject({ level: "high", activeCount: 1 });
+});
+
+it("counts only effective reductions at low zoom", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  handle.setNodes([measuredPipe]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.zoomBy(0.1);
+  handle.setBindingValues({ "pump:state": 1, "pump:speed": 40 });
+  for (let i = 0; i <= 12; i++) frame(i * 50);
+  expect(handle.getMotionMetrics?.()).toMatchObject({ level: "transitions", degradations: 1 });
+  expect(pending.size).toBe(0);
+});
+
+it("publishes the last static draw even when packets arrive within 500ms", () => {
+  const { handle } = setup();
+  handle.setNodes([measuredPipe]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionViewer({ quality: "static" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const listener = vi.fn();
+    handle.observeMotionMetrics!(listener);
+    const layer = overlay(handle.stage, "measured").getLayer()!;
+    handle.setBindingValues({ "pump:state": 1, "pump:speed": 20 });
+    vi.advanceTimersByTime(10);
+    layer.draw();
+    handle.setBindingValues({ "pump:state": 2, "pump:speed": 30 });
+    vi.advanceTimersByTime(23);
+    layer.draw();
+    vi.advanceTimersByTime(500);
+    expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ updateLatencyMs: 23 }));
+  } finally {
+    vi.useRealTimers();
+  }
+});

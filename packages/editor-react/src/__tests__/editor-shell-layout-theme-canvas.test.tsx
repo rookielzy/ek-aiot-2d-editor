@@ -280,6 +280,44 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     }
   });
 
+  it("tracks metrics after the stage is replaced in the same mode", async () => {
+    const controller = createEditorController({ initialDocument: createDoc() });
+    const first = createMockStageHandle(),
+      second = createMockStageHandle();
+    const stop = vi.fn();
+    first.observeMotionMetrics = () => stop;
+    second.observeMotionMetrics = (listener) => {
+      listener({
+        level: "high",
+        reason: null,
+        activeCount: 3,
+        frameIntervalMs: 18,
+        updateLatencyMs: null,
+        degradations: 0,
+      });
+      return () => {};
+    };
+    vi.mocked(createStage).mockReturnValueOnce(first).mockReturnValue(second);
+    const { root, container } = await render(
+      <ReactEditorShell controller={controller} mode="display" />,
+    );
+    try {
+      await act(async () =>
+        root.render(
+          <ReactEditorShell
+            controller={controller}
+            mode="display"
+            resolveUnderlaySrc={async (src) => src}
+          />,
+        ),
+      );
+      expect(stop).toHaveBeenCalled();
+      expect(container.querySelector("[data-motion-metrics]")?.textContent).toContain("18.0 ms");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it("lets the host pause and resume the same display without editing its document", async () => {
     stubCanvas();
     const core =
