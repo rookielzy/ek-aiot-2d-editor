@@ -98,7 +98,8 @@ export function listMotionRules(
     if (rot) {
       const t = rot.target,
         material = materials?.find((x) => x.type === n.type);
-      const invalid = !!materials && !!t && t.kind !== "marker" && !hasMotionPart(n, material, t);
+      const invalid =
+        !!materials && !!t && t.kind !== "marker" && !hasMotionPart(n, material, t, materials);
       add(
         "rotation",
         rot.enabled,

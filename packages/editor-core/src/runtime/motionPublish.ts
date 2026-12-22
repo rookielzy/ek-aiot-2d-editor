@@ -186,7 +186,7 @@ export function checkMotionPublish(
       const part = m.rotation.target;
       const material = options.materials?.find((x) => x.type === nodes.get(row.nodeId)?.type);
       if (!options.materials) add("unverified", part.partId, "warning");
-      else if (!hasMotionPart(nodes.get(row.nodeId), material, part))
+      else if (!hasMotionPart(nodes.get(row.nodeId), material, part, options.materials))
         add("target", part.partId + " @ " + part.version);
     }
     function condition(c: DeepReadonly<MotionCondition>) {

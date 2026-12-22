@@ -204,6 +204,7 @@ export function createNodeRenderUpdate(params: {
   }
 
   function shouldRecreateNodeRender(prev: NodeInstance, next: NodeInstance): boolean {
+    if (JSON.stringify(prev.bitmapLayers) !== JSON.stringify(next.bitmapLayers)) return true;
     if (prev.type !== next.type) return true;
 
     if (prev.type === "connection_route") {

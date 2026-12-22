@@ -293,9 +293,21 @@ export function editableSvg(material?: SvgMaterial | null) {
   }
 }
 export function resolveImpeller(
-  node?: { svgPart?: import("../commands/types").DeepReadonly<SvgPart> | null } | null,
+  node?: {
+    bitmapLayers?: readonly import("../types/schema").BitmapLayer[];
+    svgPart?: import("../commands/types").DeepReadonly<SvgPart> | null;
+  } | null,
   material?: SvgMaterial | null,
 ): MaterialItem["impeller"] {
+  if (node?.bitmapLayers && material?.defaultVisual?.renderType === "image")
+    return {
+      bitmap: true,
+      partId: "bitmap-blade",
+      version: "1",
+      pivotX: 50,
+      pivotY: 50,
+      radius: 50,
+    };
   const part = node?.svgPart;
   if (part === undefined)
     return material?.impeller?.svg?.definition?.effect === "static"
@@ -327,7 +339,20 @@ export function hasMotionPart(
   node: Parameters<typeof resolveImpeller>[0],
   material: (SvgMaterial & Pick<MaterialItem, "valveHandle">) | undefined,
   target: Exclude<RotationRule["target"], { kind: "marker" } | undefined>,
+  catalog: readonly { type: string; defaultVisual?: MaterialItem["defaultVisual"] }[],
 ) {
+  if (
+    target.kind === "impeller" &&
+    node?.bitmapLayers &&
+    node.bitmapLayers.some(
+      (layer) =>
+        !catalog.some(
+          (m) =>
+            m.type === layer.type && m.defaultVisual?.renderType === "image" && m.defaultVisual.src,
+        ),
+    )
+  )
+    return false;
   const part = target.kind === "valve" ? material?.valveHandle : resolveImpeller(node, material);
   return part?.partId === target.partId && part.version === target.version;
 }

@@ -1,4 +1,8 @@
-import { mountSvgPartEditor, resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
+import {
+  mountBitmapEditor,
+  mountSvgPartEditor,
+  resolvePartMaterial as partMaterial,
+} from "@ek-aiot/2d-editor-core";
 import { useState, useLayoutEffect, useRef, useContext } from "react";
 import { motionChoices, getNodeDeviceBinding, type MotionChoice } from "@ek-aiot/2d-editor-core";
 import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
@@ -20,7 +24,8 @@ export function MotionPicker({
   const [open, setOpen] = useState(!!request);
   const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
-  const source = useEditorSnapshot().materials.find((m) => m.type === node.type);
+  const materials = useEditorSnapshot().materials;
+  const source = materials.find((m) => m.type === node.type);
   const material = partMaterial(node, source);
   const partRoot = useRef<HTMLDivElement>(null);
   const { actions } = useEditorController();
@@ -31,6 +36,13 @@ export function MotionPicker({
       actions.setSvgPart(node.id, part),
     );
   }, [open, english, node, source, actions, material?.impeller?.partId]);
+  const bitmapRoot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open && bitmapRoot.current)
+      return mountBitmapEditor(bitmapRoot.current, english, node, materials, (layers) =>
+        actions.setBitmapLayers(node.id, layers),
+      );
+  }, [open, english, node, materials, actions]);
   const groups = motionChoices(node.type, query, labels, material?.impeller, material?.valveHandle);
   useLayoutEffect(() => {
     if (request) {
@@ -112,6 +124,7 @@ export function MotionPicker({
               ))}
             </div>
           ))}
+          <div className="ek-svg-import" ref={bitmapRoot} />
           {!material?.impeller &&
             !material?.valveHandle &&
             node.type !== "rect" &&

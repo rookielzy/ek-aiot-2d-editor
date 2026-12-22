@@ -79,6 +79,17 @@ export function mountImpeller(
   const image = render.imageShape;
   const parent = image?.getParent();
   if (!parent || !image || !matchesImpeller(part, rule.target)) return;
+  if (part.bitmap) {
+    if (!render.bitmap) return;
+    const { face, rotor } = render.bitmap;
+    const pivot = {
+      x: (image.width() * rule.pivotX) / 100,
+      y: (image.height() * rule.pivotY) / 100,
+    };
+    rotor.position(pivot);
+    rotor.offset(pivot);
+    return { face, rotor, pivot, restore: () => rotor.rotation(0) };
+  }
   const layers = part.svg && svgLayers(part.svg);
   if (
     layers &&

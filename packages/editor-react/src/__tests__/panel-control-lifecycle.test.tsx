@@ -668,3 +668,26 @@ it.each([true, false])("edits local emphasis (editable %s)", async (editable) =>
     editable ? "blink" : undefined,
   );
 });
+
+import { fanImages, verifyBitmap } from "../../../editor-core/src/__tests__/bitmapFixture";
+it("authors a bitmap fan", async () => {
+  const controller = createEditorController({
+    initialDocument: createDocument([{ ...createRectNode("node-a"), type: "fan" }]),
+    initialSession: { selectedNodeIds: ["node-a"], materials: fanImages },
+  });
+  const { container } = await render(
+    <EditorControllerProvider controller={controller}>
+      <RotationEditorContext.Provider value={createRotationEditor(() => {})}>
+        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
+      </RotationEditorContext.Provider>
+    </EditorControllerProvider>,
+  );
+  await verifyBitmap(container, async (el) => {
+    await act(async () => el.click());
+  });
+  expect(controller.exportDocument().nodes[0]?.bitmapLayers?.map((l) => l.type)).toEqual([
+    "back",
+    "front",
+    "wheel",
+  ]);
+});

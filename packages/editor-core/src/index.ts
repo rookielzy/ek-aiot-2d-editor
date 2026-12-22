@@ -1,3 +1,4 @@
+export type { BitmapLayer } from "./types/schema";
 export { mountSvgPartEditor } from "./runtime/svgPartEditor";
 export { triggerForm } from "./runtime/triggerForm";
 export { createTemporalTrigger, type TemporalTrigger } from "./runtime/temporal";
@@ -524,3 +525,5 @@ export {
   inspectSvg,
 } from "./materials/svgImport";
 export { mountSvgImport } from "./runtime/svgImportForm";
+
+export { mountBitmapEditor } from "./runtime/bitmapEditor";

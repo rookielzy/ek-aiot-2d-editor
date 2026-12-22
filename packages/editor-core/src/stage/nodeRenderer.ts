@@ -1,3 +1,4 @@
+import { RotorFace } from "./createStage/pumpImpeller";
 import Konva from "konva";
 
 import type {
@@ -285,6 +286,8 @@ export function createNodeRenderer(params: {
       group.add(placeholder);
       group.add(selectionOutline);
 
+      let bitmap: NodeRenderRef["bitmap"];
+      let ready = false;
       const empty = image.image();
       let original: HTMLImageElement | undefined;
       let state: HTMLImageElement | null | undefined;
@@ -292,8 +295,64 @@ export function createNodeRenderer(params: {
         state = next;
         const current = state === undefined ? original : state;
         image.image(current ?? empty);
-        image.visible(state !== null);
-        placeholder.fill(current ? "rgba(0,0,0,0)" : uiTheme.placeholderFill);
+        const layered = ready && state === undefined;
+        bitmap?.face.visible(layered);
+        image.visible(!layered && state !== null);
+        placeholder.fill(layered || current ? "rgba(0,0,0,0)" : uiTheme.placeholderFill);
+      }
+      if (renderType === "image" && node.bitmapLayers) {
+        const sources = node.bitmapLayers.map((l) =>
+          params.resolveRenderTypeForNodeType(l.type) === "image"
+            ? params.resolveSrcForNodeType(l.type)
+            : null,
+        );
+        function warn() {
+          if (params.isStageDestroyed() || !image.getParent()) return;
+          const messages = params.getUiMessages();
+          group.add(
+            new Konva.Text({
+              name: "bitmap-warning",
+              text: messages.rotationFeedback?.bitmapFailed ?? messages.materialWarning.title,
+              width: image.width(),
+              fontSize: 12,
+              fill: uiTheme.warning,
+              listening: false,
+            }),
+          );
+          params.requestWorldDraw();
+        }
+        if (!sources.every((s) => s !== null)) warn();
+        else {
+          const face = new RotorFace({ listening: false, visible: false });
+          group.add(face);
+          face.zIndex(image.zIndex() + 1);
+          const shapes = node.bitmapLayers.map(
+            ({ role, opacity, visible }) =>
+              new Konva.Image({
+                name: "bitmap-" + role,
+                width,
+                height,
+                image: undefined,
+                opacity,
+                visible,
+              }),
+          );
+          face.add(...shapes);
+          bitmap = { face, rotor: shapes[node.bitmapLayers.findIndex((l) => l.role === "blade")]! };
+          image.on("widthChange heightChange", () => {
+            for (const shape of shapes) shape.size(image.size());
+          });
+          function show(images: HTMLImageElement[]) {
+            if (params.isStageDestroyed() || !face.getParent()) return;
+            shapes.forEach((shape, i) => shape.image(images[i]));
+            ready = true;
+            setStateImage(state);
+            params.requestWorldDraw();
+          }
+          const cached = sources.map((s) => params.getCachedImage(s));
+          if (cached.every((img) => img !== undefined)) show(cached);
+          else void Promise.all(sources.map(params.loadHtmlImage)).then(show, warn);
+        }
       }
       const src = params.resolveSrcForNodeType(node.type);
       if (src) {
@@ -324,6 +383,7 @@ export function createNodeRenderer(params: {
         primaryShape: placeholder,
         selectionOutline,
         bindingTextRefs,
+        bitmap,
         imageShape: image,
         setStateImage,
         placeholderShape: placeholder,

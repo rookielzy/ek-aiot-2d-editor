@@ -65,6 +65,7 @@ export interface NodeRenderRef {
   primaryShape: Konva.Shape;
   selectionOutline: Konva.Rect;
   bindingTextRefs: BindingTextRenderRef[];
+  bitmap?: { face: Konva.Group; rotor: Konva.Image };
   imageShape?: Konva.Image;
   /** null shows the placeholder, undefined restores the latest original. */
   setStateImage?: (image?: HTMLImageElement | null) => void;

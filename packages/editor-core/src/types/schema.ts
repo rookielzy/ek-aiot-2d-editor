@@ -621,11 +621,18 @@ export interface CanvasConfig {
   underlay?: CanvasUnderlay;
 }
 
+export type BitmapLayer = {
+  role: "base" | "blade" | "cover";
+  type: string;
+  opacity: number;
+  visible: boolean;
+};
 export interface MaterialItem {
   svgStaticOnly?: boolean;
   /** Local center in percent, radius in percent of the shorter side. */
   valveHandle?: { partId: string; version: string; pivotX: number; pivotY: number; radius: number };
   impeller?: {
+    bitmap?: true;
     /** Confirmed SVG part and its original stacking order, in the whole image viewport. */
     svg?: {
       name: string;
@@ -683,6 +690,7 @@ export interface DataBindingItem {
 }
 
 export interface NodeInstance {
+  bitmapLayers?: BitmapLayer[];
   svgPart?: import("../materials/svgPart").SvgPart | null;
   motionTemplate?: Pick<MotionEntry, "id" | "version">;
   motion?: {

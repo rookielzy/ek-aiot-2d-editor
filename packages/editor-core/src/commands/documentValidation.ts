@@ -2196,6 +2196,29 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const result = parseNodeInstance(node, path, hasTopology);
       const motion = hasMotion && isJsonObject(node) ? getField(node, "motion") : undefined;
 
+      const layers = hasMotion && isJsonObject(node) ? getField(node, "bitmapLayers") : undefined;
+      if (layers !== undefined) {
+        if (
+          !Array.isArray(layers) ||
+          layers.length !== 3 ||
+          new Set(layers.map((layer) => (isJsonObject(layer) ? layer.role : null))).size !== 3 ||
+          !layers.every(
+            (layer): layer is import("../types/schema").BitmapLayer =>
+              isJsonObject(layer) &&
+              Object.keys(layer).length === 4 &&
+              (layer.role === "base" || layer.role === "blade" || layer.role === "cover") &&
+              typeof layer.type === "string" &&
+              !!layer.type.trim() &&
+              layer.type.length <= 256 &&
+              typeof layer.visible === "boolean" &&
+              typeof layer.opacity === "number" &&
+              layer.opacity >= 0 &&
+              layer.opacity <= 1,
+          )
+        )
+          invalidValue(pathKey(path, "bitmapLayers"), "bitmap layers");
+        result.bitmapLayers = layers;
+      }
       const part = hasMotion && isJsonObject(node) ? getField(node, "svgPart") : undefined;
       if (part !== undefined) {
         if (part !== null && !validSvgPart(part))

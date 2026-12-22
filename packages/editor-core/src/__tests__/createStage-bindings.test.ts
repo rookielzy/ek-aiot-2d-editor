@@ -4326,3 +4326,73 @@ it("turns interleaved SVG paths around one external pivot, leaving shell and por
   session.exit();
   expect(handle.stage.find(".svg-rotor")).toHaveLength(0);
 });
+
+it("composes bitmap layers locally and restores static blades after preview and failed replacement", async () => {
+  const NativeImage = globalThis.Image,
+    images: HTMLImageElement[] = [];
+  vi.stubGlobal("Image", function () {
+    const img = new NativeImage();
+    images.push(img);
+    return img;
+  });
+  const { handle } = setup(true, (type) =>
+    type === "missing"
+      ? null
+      : {
+          type,
+          name: type,
+          category: MaterialCategory.HVAC,
+          thumbnail: "",
+          defaultVisual: { renderType: "image", width: 100, height: 60, src: type + ".png" },
+        },
+  );
+  const { frame } = manualFrames();
+  const node = device();
+  node.type = "fan";
+  node.bitmapLayers = [
+    { role: "base", type: "back", visible: true, opacity: 1 },
+    { role: "blade", type: "wheel", visible: true, opacity: 0.4 },
+    { role: "cover", type: "front", visible: true, opacity: 1 },
+  ];
+  handle.setNodes([node]);
+  const session = createRotationEditor((p) => handle.setMotionPreview(p));
+  session.picker.start("bitmapRotation", "device", undefined, undefined, {
+    partId: "bitmap-blade",
+    version: "1",
+    pivotX: 50,
+    pivotY: 50,
+    radius: 50,
+  });
+  session.play();
+  async function decode() {
+    for (const img of images.splice(0))
+      img.dispatchEvent(new Event(img.src.endsWith("bad.png") ? "error" : "load"));
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+  await decode();
+  frame(0);
+  frame(500);
+  const blade = () => handle.stage.findOne<Konva.Image>(".bitmap-blade")!;
+  expect(blade().rotation()).toBe(90);
+  expect(blade().opacity()).toBe(0.4);
+  expect(blade().isListening()).toBe(false);
+  const cover = handle.stage.findOne(".bitmap-cover")!;
+  expect(cover.zIndex()).toBeGreaterThan(blade().zIndex());
+  expect(cover.rotation()).toBe(0);
+  session.exit();
+  expect(blade().rotation()).toBe(0);
+  for (const type of ["bad", "missing"]) {
+    handle.setNodes([
+      {
+        ...node,
+        bitmapLayers: node.bitmapLayers.map((l) => (l.role === "blade" ? { ...l, type } : l)),
+      },
+    ]);
+    await decode();
+    expect(blade()?.isVisible()).toBeFalsy();
+    expect(handle.stage.findOne(".bitmap-warning")?.isVisible()).toBe(true);
+    expect(handle.stage.findOne<Konva.Group>("#device")!.findOne("Image")!.isVisible()).toBe(true);
+  }
+  handle.destroy();
+});

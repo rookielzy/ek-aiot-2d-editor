@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { mountSvgPartEditor, resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
+import {
+  mountBitmapEditor,
+  mountSvgPartEditor,
+  resolvePartMaterial as partMaterial,
+} from "@ek-aiot/2d-editor-core";
 
 import { computed, ref, inject, nextTick, watchEffect, watch } from "vue";
 import {
@@ -35,6 +39,20 @@ watchEffect((cleanup) => {
     cleanup(
       mountSvgPartEditor(partRoot.value, runtime.locale === "en-US", node, source.value, (part) =>
         store.setSvgPart(node.id, part),
+      ),
+    );
+});
+const bitmapRoot = ref<HTMLElement>();
+watchEffect((cleanup) => {
+  const node = props.node;
+  if (bitmapRoot.value)
+    cleanup(
+      mountBitmapEditor(
+        bitmapRoot.value,
+        runtime.locale === "en-US",
+        node,
+        store.materials,
+        (layers) => store.setBitmapLayers(node.id, layers),
       ),
     );
 });
@@ -115,6 +133,7 @@ function choose(choice: MotionChoice) {
         "
         >{{ labels.missingPart }}</small
       >
+      <div ref="bitmapRoot" class="ek-svg-import" />
       <div v-if="!material?.impeller" ref="partRoot" class="ek-svg-import" />
       <button
         v-if="!bound && !node.geometryData"

@@ -31,6 +31,23 @@ function removeEffect(node: NodeInstance, key: keyof NonNullable<NodeInstance["m
   delete node.motion[key];
   if (!Object.keys(node.motion).length) delete node.motion;
 }
+export function createSetBitmapLayersCommand(
+  nodeId: string,
+  layers: readonly import("../types/schema").BitmapLayer[] | null,
+): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.set-bitmap-layers" },
+    { nodeId, layers: layers ? [...layers] : null },
+    (draft, intent) => {
+      const node = draft.nodes.find((n) => n.id === intent.nodeId);
+      if (node) {
+        if (intent.layers) node.bitmapLayers = intent.layers.map((layer) => ({ ...layer }));
+        else delete node.bitmapLayers;
+      }
+      return {};
+    },
+  );
+}
 export function createSetSvgPartCommand(nodeId: string, part: SvgPartChange): DocumentCommand {
   return issueDocumentCommand({ type: "node.set-svg-part" }, { nodeId, part }, (draft, intent) => {
     const node = draft.nodes.find((n) => n.id === intent.nodeId);

@@ -23,6 +23,7 @@ export function rotorLabels(
       preset: target.mode === "limits" ? "valveLimits" : "valvePercent",
       restore: "restoreValve",
     } as const;
+  if (part?.bitmap) return { preset: "bitmapRotation", restore: "restoreSvg" } as const;
   if (part?.svg) return { preset: "svgRotation", restore: "restoreSvg" } as const;
   return type === "cooling_tower"
     ? ({ preset: "tower", restore: "restoreTower" } as const)
@@ -35,6 +36,7 @@ export type MotionChoice =
   | TransformEffect["kind"]
   | "valvePercent"
   | "valveLimits"
+  | "bitmapRotation"
   | "svgRotation"
   | "tower"
   | "pump"
@@ -179,6 +181,7 @@ export function createMotionPicker(
         return;
       }
       if (
+        choice === "bitmapRotation" ||
         choice === "svgRotation" ||
         choice === "pump" ||
         choice === "tower" ||

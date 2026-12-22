@@ -45,6 +45,8 @@ import {
   type MotionEventRule,
   createManageMotionCommand,
   type MotionBatchAction,
+  createSetBitmapLayersCommand,
+  type BitmapLayer,
   createSetSvgPartCommand,
   type SvgPartChange,
   createSetRotationRuleCommand,
@@ -190,6 +192,8 @@ export function createEditorActions(context: EditorActionContext) {
     copyMotion: (command: DocumentCommand) => execute(context, () => command),
     manageMotion: (keys: string[], action: MotionBatchAction) =>
       execute(context, () => createManageMotionCommand(keys, action)),
+    setBitmapLayers: (id: string, layers: BitmapLayer[] | null) =>
+      execute(context, () => createSetBitmapLayersCommand(id, layers)),
     setSvgPart: (id: string, part: SvgPartChange) =>
       execute(context, () => createSetSvgPartCommand(id, part)),
     setRotationRule: (id: string, rule: RotationRule | null) =>

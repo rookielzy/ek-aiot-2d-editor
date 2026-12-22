@@ -252,7 +252,8 @@ export function createRotationPlayback(
     for (const target of targets.values()) {
       clearTimeout(target.timer);
       target.part?.restore?.();
-      target.part?.face.destroy();
+      if (target.part && target.part.face !== target.render.bitmap?.face)
+        target.part.face.destroy();
       target.marker.getParent()?.destroy();
     }
     targets.clear();

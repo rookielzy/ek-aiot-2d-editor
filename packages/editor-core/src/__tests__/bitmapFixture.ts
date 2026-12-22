@@ -1,0 +1,37 @@
+import { expect } from "vitest";
+import { MaterialCategory } from "../types/schema";
+export const fanImages = ["fan", "back", "wheel", "front"].map((type) => ({
+  type,
+  name: type,
+  category: MaterialCategory.HVAC,
+  thumbnail: type + ".png",
+  defaultVisual: { renderType: "image" as const, width: 100, height: 60, src: type + ".png" },
+}));
+export async function verifyBitmap(
+  container: HTMLElement,
+  click: (el: HTMLElement) => Promise<void>,
+) {
+  const control = (name: string) =>
+    container.querySelector<HTMLButtonElement>("[name=" + name + "]")!;
+  await click(
+    [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
+      (el) => el.textContent?.trim() === "动效",
+    )!,
+  );
+  await click(control("addMotion"));
+  expect(control("motion-marker")).toBeTruthy();
+  expect(control("motion-bitmapRotation")).toBeNull();
+  await click(control("bitmapOpen"));
+  expect(control("bitmapApply").disabled).toBe(true);
+  await click(control("bitmapCancel"));
+  expect(control("bitmapApply")).toBeNull();
+  await click(control("bitmapOpen"));
+  for (const [role, type] of Object.entries({ base: "back", blade: "wheel", cover: "front" })) {
+    const select = control("bitmap-" + role);
+    select.value = type;
+    select.dispatchEvent(new Event("change"));
+  }
+  await click(control("bitmapUp-cover"));
+  await click(control("bitmapApply"));
+  expect(control("motion-bitmapRotation")).toBeTruthy();
+}

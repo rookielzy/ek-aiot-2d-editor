@@ -236,7 +236,8 @@ function buildPlan(
         const t = r.target;
         if (t && t.kind !== "marker") {
           const material = materials.find((x) => x.type === target.type);
-          if (!hasMotionPart(target, material, t)) issues.push({ code: "part", detail: t.partId });
+          if (!hasMotionPart(target, material, t, materials))
+            issues.push({ code: "part", detail: t.partId });
         }
         if (
           mode === "visual" &&

@@ -56,6 +56,24 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 
 核心可用 `inspectSvg(source).layers` 列出可选图层，`define([1, 3], "叶轮")` 建立定义，`importPart(json)` 载入已有定义。`createSetSvgPartCommand(nodeId, part)` 写入 v6 的 `node.svgPart`。传入 `"inherit"` 可移除覆盖。字段缺省时沿用目录，`null` 表示实例已删除部件。普通文档不嵌入 SVG，重开时要提供原物料目录。`resolveImpeller(node, material)` 按实例解析，资源不匹配时保留修复入口。
 
+### 风机图片分层
+
+在 Vue 或 React 中选中普通图片物料，打开「动效 → 添加动效」。只有合成图时可使用整图变换或运行标记。裁剪无法补回叶片后方的像素。
+
+要让风机叶片独转，宿主需在物料目录中提供原图和对齐的底图、透明叶片、透明前盖。每张图使用独立的物料 `type`，设置 `defaultVisual.renderType` 为 `"image"`，在 `defaultVisual.src` 提供可加载的地址。选「风机图片分层」，按从后到前的顺序指定图片，调整显隐和不透明度，点击「应用分层」。再选「风机叶片旋转」设置轴心、试播并绑定运行反馈。换图时重新进入分层面板，应用一次即可撤销。取消草稿不会发起加载。
+
+v6 的 `node.bitmapLayers` 按绘制顺序存储三个目录引用。示例使用核心命令：
+
+```ts
+createSetBitmapLayersCommand(nodeId, [
+  { role: "base", type: "fan-back", visible: true, opacity: 1 },
+  { role: "blade", type: "fan-wheel", visible: true, opacity: 1 },
+  { role: "cover", type: "fan-front", visible: true, opacity: 0.8 },
+]);
+```
+
+三层共享原图尺寸和端口，不增加画布节点。旋转目标为 `impeller`，部件 ID 为 `bitmap-blade`，版本为 `"1"`。缺图或加载失败时回退到原图并提示。传入 `null` 可恢复单图。恢复单图及替换图层均保留已有规则，重开时需提供对应目录。
+
 ### 水泵运行与运行标记
 
 **输入失效策略**　在旋转抽屉展开「失效策略」，分别为运行反馈和动态数值参数配置，点击应用后可以一次撤销。v6 的 `rotation.fallback.feedback` 和 `rotation.fallback.parameter` 以 `missingDevice`、`missingField`、`empty`、`wrongType`、`expired` 为键。运行反馈还支持 `unmatched`（同类型但未映射）。状态样式、液位、压力和仪表面板也可按输入设置，分别保存到 `styles[].fallback` 和 `rangeFill.fallback`。样式条件不成立属于正常结果。开关阀成对到位信号继续按阀位冲突规则处理。

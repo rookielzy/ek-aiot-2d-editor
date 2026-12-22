@@ -317,3 +317,17 @@ it.each([true, false])("edits local emphasis (editable %s)", async (editable) =>
     editable ? "blink" : undefined,
   );
 });
+
+import { fanImages, verifyBitmap } from "../../../editor-core/src/__tests__/bitmapFixture";
+it("authors a bitmap fan", async () => {
+  const { container, store } = mountEditor({
+    document: buildDocument([{ ...buildNode("node-a", "Fan"), type: "fan" }]),
+  });
+  store.setMaterials(fanImages);
+  await nextTick();
+  await verifyBitmap(container, async (el) => {
+    el.click();
+    await nextTick();
+  });
+  expect(store.nodes[0]?.bitmapLayers?.map((l) => l.type)).toEqual(["back", "front", "wheel"]);
+});

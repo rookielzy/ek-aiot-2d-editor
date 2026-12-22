@@ -15,7 +15,7 @@ interface Track {
 }
 
 // Wrap only painted shapes. The design group, selection and status markers stay fixed.
-function wrap(shape: Konva.Shape) {
+function wrap(shape: Konva.Shape | Konva.Group) {
   const index = shape.zIndex();
   const layer = new MotionLayer();
   shape.getParent()!.add(layer);
@@ -80,7 +80,8 @@ export function createBodyPlayback(rate: (id: string) => number) {
         render.flowOverlay
       )
         continue;
-      const shapes = [render.primaryShape];
+      const shapes: (Konva.Shape | Konva.Group)[] = [render.primaryShape];
+      if (render.bitmap) shapes.push(render.bitmap.face);
       if (render.imageShape) shapes.push(render.imageShape);
       const measurements = rules.some((rule) => rule.target === "whole")
         ? render.bindingTextRefs.map((ref) => wrap(ref.textShape))
