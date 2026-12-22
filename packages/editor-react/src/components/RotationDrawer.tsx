@@ -26,6 +26,7 @@ import { Button } from "./ui/button";
 import { FieldLabel, HelperText } from "./panels/panelShared";
 
 export const MotionNavigation = createContext<{
+  english?: boolean;
   request?: import("@ek-aiot/2d-editor-core").MotionRequest;
   inspect?: (id: string) => void;
   open: (id: string, propertyId?: string) => void;

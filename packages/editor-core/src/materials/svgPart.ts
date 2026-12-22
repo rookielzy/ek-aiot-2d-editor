@@ -1,3 +1,9 @@
+import { hasControlChars } from "../data-sources/json";
+import type { DeepReadonly } from "../commands/types";
+export type SvgPartChange = SvgPart | null | "inherit";
+export function cloneSvgPart(part: DeepReadonly<SvgPart>): SvgPart {
+  return { ...part, layers: [...part.layers] };
+}
 export type SvgPart = {
   sourceKey: string;
   partId: string;
@@ -37,7 +43,7 @@ export function validSvgPart(value: unknown): value is SvgPart {
     typeof part.propertyId === "string" &&
     part.propertyId.length <= 256 &&
     part.propertyId === part.propertyId.trim() &&
-    !Array.from(part.propertyId).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) &&
+    !hasControlChars(part.propertyId) &&
     (part.effect === "rotation" || part.effect === "static") &&
     (part.initial === "stopped" || part.initial === "pending")
   );
@@ -55,7 +61,7 @@ export function artworkKey(preview: string) {
 }
 
 export function pendingRotation(
-  part: import("../commands/types").DeepReadonly<SvgPart>,
+  part: DeepReadonly<SvgPart>,
 ): import("../types/schema").RotationRule | undefined {
   if (part.initial !== "pending" || part.effect !== "rotation") return;
   const { partId, version, rpm, direction, pivotX, pivotY, propertyId } = part;

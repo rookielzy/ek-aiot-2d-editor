@@ -1,4 +1,4 @@
-import { resolveImpeller } from "../materials/svgImport";
+import { hasMotionPart } from "../materials/svgImport";
 import {
   motionInputs,
   type MotionDevice,
@@ -98,12 +98,7 @@ export function listMotionRules(
     if (rot) {
       const t = rot.target,
         material = materials?.find((x) => x.type === n.type);
-      const part = t?.kind === "valve" ? material?.valveHandle : resolveImpeller(n, material);
-      const invalid =
-        !!materials &&
-        !!t &&
-        t.kind !== "marker" &&
-        (part?.partId !== t.partId || part.version !== t.version);
+      const invalid = !!materials && !!t && t.kind !== "marker" && !hasMotionPart(n, material, t);
       add(
         "rotation",
         rot.enabled,

@@ -1,3 +1,4 @@
+import { cloneSvgPart } from "./svgPart";
 import type { DeepReadonly } from "../commands/types";
 import { decodeConnectionPortsValue } from "../commands/documentValidation";
 import type { MaterialItem } from "../types/schema";
@@ -64,9 +65,7 @@ export function cloneMaterialItem(
             svg: {
               ...p.svg,
               ...(p.svg.between ? { between: [...p.svg.between] } : {}),
-              ...(p.svg.definition
-                ? { definition: { ...p.svg.definition, layers: [...p.svg.definition.layers] } }
-                : {}),
+              ...(p.svg.definition ? { definition: cloneSvgPart(p.svg.definition) } : {}),
             },
           }
         : {}),

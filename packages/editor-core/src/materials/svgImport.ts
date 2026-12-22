@@ -1,6 +1,6 @@
-import { artworkKey, validSvgPart, type SvgPart } from "./svgPart";
+import { cloneSvgPart, artworkKey, validSvgPart, type SvgPart } from "./svgPart";
 import { createUuid } from "@ek-aiot/uuid";
-import type { MaterialItem } from "../types/schema";
+import type { MaterialItem, RotationRule } from "../types/schema";
 import { SaxesParser } from "saxes";
 
 export const SVG_DATA_PREFIX = "data:image/svg+xml;charset=utf-8,";
@@ -303,7 +303,7 @@ export function resolveImpeller(
       : material?.impeller;
   if (!part || part.effect === "static") return;
   try {
-    return editableSvg(material)?.impeller({ ...part, layers: [...part.layers] });
+    return editableSvg(material)?.impeller(cloneSvgPart(part));
   } catch {
     return;
   }
@@ -315,4 +315,19 @@ export function resolvePartMaterial<T extends SvgMaterial>(
 ) {
   if (!material) return;
   return { ...material, impeller: resolveImpeller(node, material) };
+}
+
+export function svgLayers(svg: NonNullable<NonNullable<MaterialItem["impeller"]>["svg"]>) {
+  return [svg.before, svg.rotor, ...(svg.between ?? []), svg.after].map((src, index) => ({
+    src,
+    rotating: index % 2 === 1,
+  }));
+}
+export function hasMotionPart(
+  node: Parameters<typeof resolveImpeller>[0],
+  material: (SvgMaterial & Pick<MaterialItem, "valveHandle">) | undefined,
+  target: Exclude<RotationRule["target"], { kind: "marker" } | undefined>,
+) {
+  const part = target.kind === "valve" ? material?.valveHandle : resolveImpeller(node, material);
+  return part?.partId === target.partId && part.version === target.version;
 }

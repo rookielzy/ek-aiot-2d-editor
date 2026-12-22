@@ -1,7 +1,7 @@
 import type { DeepReadonly } from "../commands/types";
 import type { NodeInstance, MaterialItem } from "../types/schema";
-import type { SvgPart } from "../materials/svgPart";
-import { editableSvg, resolveImpeller } from "../materials/svgImport";
+import { cloneSvgPart, type SvgPartChange, type SvgPart } from "../materials/svgPart";
+import { svgLayers, editableSvg, resolveImpeller } from "../materials/svgImport";
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = "") {
   const el = document.createElement(tag);
@@ -14,7 +14,7 @@ export function mountSvgPartEditor(
   english: boolean,
   node: DeepReadonly<NodeInstance>,
   material: DeepReadonly<MaterialItem> | undefined,
-  save: (part: SvgPart | null) => void,
+  save: (part: SvgPartChange) => void,
 ) {
   const draft = editableSvg(material);
   if (!draft) return () => {};
@@ -170,7 +170,7 @@ export function mountSvgPartEditor(
       fields.append(
         element(
           "strong",
-          t("重新组合以修复原引用", "Regroup to repair the original reference") +
+          t("修复时沿用原部件 ID 和版本", "Repair keeps the original ID and version") +
             " · " +
             target.partId,
         ),
@@ -179,7 +179,10 @@ export function mountSvgPartEditor(
     let identity = draft.define([0], t("叶轮", "Impeller"));
     let dirty = false;
     function load(part: DeepReadonly<SvgPart>) {
-      identity = { ...part, layers: [...part.layers] };
+      identity = {
+        ...cloneSvgPart(part),
+        ...(missing ? { partId: target.partId, version: target.version } : {}),
+      };
       checks.forEach((c, i) => (c.checked = part.layers.includes(i)));
       name.value = part.name;
       x.value = String(part.pivotX);
@@ -225,11 +228,11 @@ export function mountSvgPartEditor(
       const { part, svg } = data;
 
       art.setAttribute("style", "display:none");
-      [svg.before, svg.rotor, ...(svg.between ?? []), svg.after].forEach((src, i) => {
+      svgLayers(svg).forEach(({ src, rotating }) => {
         const layer = element("img");
         layer.src = src;
         layer.alt = "";
-        if (i % 2 && part.rpm > 0) {
+        if (rotating && part.rpm > 0) {
           layer.style.transformOrigin = part.pivotX + "% " + part.pivotY + "%";
           layer.style.animation =
             "ek-part-spin " +
@@ -247,12 +250,33 @@ export function mountSvgPartEditor(
       close();
       save(data.part);
     });
-    actions.append(test, button("cancelSvgPart", t("取消", "Cancel"), close), apply);
+    function cancel() {
+      if (!dirty) return close();
+      refresh();
+      const resume = button("continueSvgPart", t("继续编辑", "Keep editing"), () => {
+        refresh();
+        name.focus();
+      });
+      status.replaceChildren(
+        t("修改尚未应用。", "Unsaved changes."),
+        resume,
+        button("discardSvgPart", t("放弃修改", "Discard"), close),
+      );
+      resume.focus();
+    }
+    actions.append(test, button("cancelSvgPart", t("取消", "Cancel"), cancel), apply);
     if (current || actual)
       actions.prepend(
         button("deleteSvgPart", t("删除部件", "Delete part"), () => {
           close();
           save(null);
+        }),
+      );
+    if (node.svgPart !== undefined)
+      actions.prepend(
+        button("resetSvgPart", t("恢复目录定义", "Restore catalog part"), () => {
+          close();
+          save("inherit");
         }),
       );
     function refresh() {
@@ -324,13 +348,11 @@ export function mountSvgPartEditor(
     dialog.onkeydown = (e) => e.stopPropagation();
     dialog.oncancel = (e) => {
       e.preventDefault();
-      if (!dirty || window.confirm(t("放弃未应用的部件修改？", "Discard changes to this part?")))
-        close();
+      cancel();
     };
     load({
       ...identity,
       layers: [],
-      ...(missing ? { partId: target.partId, version: target.version } : {}),
     });
     if (current) {
       try {
@@ -346,7 +368,23 @@ export function mountSvgPartEditor(
   };
   root.append(open);
   return () => {
-    active?.remove();
+    if (active) {
+      const shell = active.closest(".ek-shell");
+      active.remove();
+      if (shell?.isConnected) {
+        const notice = element(
+          "div",
+          t(
+            "编辑目标或模式已更改，部件草稿已失效。",
+            "Target or mode changed. Part draft expired.",
+          ),
+        );
+        notice.className = "ek-part-expired";
+        notice.role = "alert";
+        shell.append(notice);
+        setTimeout(() => notice.remove(), 4000);
+      }
+    }
     active = undefined;
     root.replaceChildren();
   };

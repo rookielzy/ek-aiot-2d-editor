@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
+import { mountSvgPartEditor, resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
 
-import { computed, ref, inject, nextTick, watch } from "vue";
+import { computed, ref, inject, nextTick, watchEffect, watch } from "vue";
 import {
   motionChoices,
   getNodeDeviceBinding,
@@ -26,12 +26,18 @@ const bound = computed(() =>
 const open = ref(false),
   query = ref("");
 const root = ref<HTMLElement>();
-const material = computed(() =>
-  partMaterial(
-    props.node,
-    store.materials.find((m) => m.type === props.node.type),
-  ),
-);
+const source = computed(() => store.materials.find((m) => m.type === props.node.type));
+const material = computed(() => partMaterial(props.node, source.value));
+const partRoot = ref<HTMLElement>();
+watchEffect((cleanup) => {
+  const node = props.node;
+  if (partRoot.value)
+    cleanup(
+      mountSvgPartEditor(partRoot.value, runtime.locale === "en-US", node, source.value, (part) =>
+        store.setSvgPart(node.id, part),
+      ),
+    );
+});
 const groups = computed(() =>
   motionChoices(
     props.node.type,
@@ -109,6 +115,7 @@ function choose(choice: MotionChoice) {
         "
         >{{ labels.missingPart }}</small
       >
+      <div v-if="!material?.impeller" ref="partRoot" class="ek-svg-import" />
       <button
         v-if="!bound && !node.geometryData"
         type="button"

@@ -46,7 +46,7 @@ import {
   createManageMotionCommand,
   type MotionBatchAction,
   createSetSvgPartCommand,
-  type SvgPart,
+  type SvgPartChange,
   createSetRotationRuleCommand,
   type CanvasPurpose,
   type RotationRule,
@@ -258,7 +258,7 @@ export type EditorControllerActions = {
   ) => CommandResult;
   setBodyTransform: (id: string, rule: BodyTransform | null) => CommandResult;
   manageMotion: (keys: string[], action: MotionBatchAction) => CommandResult;
-  setSvgPart: (id: string, part: SvgPart | null) => CommandResult;
+  setSvgPart: (id: string, part: SvgPartChange) => CommandResult;
   setRotationRule: (id: string, rule: RotationRule | null) => CommandResult;
   setCanvasUnderlay: (
     input: SetCanvasUnderlayInput,

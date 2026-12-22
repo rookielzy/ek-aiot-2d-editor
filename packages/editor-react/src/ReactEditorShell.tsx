@@ -1805,7 +1805,7 @@ function ReactEditorShellContent({
                 ) : null}
               </main>
               <MotionNavigation.Provider
-                value={{ open: openMotion, request: motionRequest, inspect: setInspectId }}
+                value={{ english, open: openMotion, request: motionRequest, inspect: setInspectId }}
               >
                 <RotationEditorContext.Provider value={rotationEditor}>
                   {fullLayout ? (

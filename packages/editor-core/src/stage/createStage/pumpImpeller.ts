@@ -1,4 +1,4 @@
-import { SVG_DATA_PREFIX } from "../../materials/svgImport";
+import { svgLayers, SVG_DATA_PREFIX } from "../../materials/svgImport";
 import type { NodeRenderRef } from "../types";
 import type { ImageCacheHandle } from "../imageCache";
 import Konva from "konva";
@@ -17,10 +17,10 @@ function mountSvgLayers(
   image: Konva.Image,
   face: RotorFace,
   pivot: { x: number; y: number },
-  svg: NonNullable<NonNullable<MaterialItem["impeller"]>["svg"]>,
+  layers: ReturnType<typeof svgLayers>,
   cache: ImageCacheHandle,
 ) {
-  const layers = [svg.before, svg.rotor, ...(svg.between ?? []), svg.after];
+  const sources = layers.map((layer) => layer.src);
   face.hide();
   const rotor = new Konva.Image({
     name: "svg-rotor",
@@ -37,15 +37,18 @@ function mountSvgLayers(
     x: -face.x(),
     y: -face.y(),
   });
-  const middle = (svg.between ?? []).map((_, i) => {
-    return i % 2 === 0 ? front.clone() : rotor.clone();
+  const blades: Konva.Image[] = [];
+  const middle = layers.slice(2, -1).map(({ rotating }) => {
+    if (!rotating) return front.clone();
+    const blade = rotor.clone();
+    blades.push(blade);
+    return blade;
   });
   const overlays = [rotor, ...middle, front];
   face.add(...overlays);
-  // The stage clock drives just one shape, even across interleaved artwork.
-  if (middle.length)
+  if (blades.length)
     rotor.on("rotationChange", () => {
-      for (let i = 1; i < middle.length; i += 2) middle[i]!.rotation(rotor.rotation());
+      for (const blade of blades) blade.rotation(rotor.rotation());
     });
 
   // Swap all layers together. A late decode must never overwrite a newer preview.
@@ -56,10 +59,10 @@ function mountSvgLayers(
     face.show();
     face.getLayer()?.batchDraw();
   }
-  const cached = layers.map(cache.getCachedImage);
+  const cached = sources.map(cache.getCachedImage);
   if (cached.every((img) => img !== undefined)) show(cached);
   else
-    void Promise.all(layers.map(cache.loadHtmlImage)).then(show, () => {
+    void Promise.all(sources.map(cache.loadHtmlImage)).then(show, () => {
       /* Keep the static image. */
     });
 
@@ -76,13 +79,11 @@ export function mountImpeller(
   const image = render.imageShape;
   const parent = image?.getParent();
   if (!parent || !image || !matchesImpeller(part, rule.target)) return;
-  const { svg } = part;
+  const layers = part.svg && svgLayers(part.svg);
   if (
-    svg &&
+    layers &&
     (!cache ||
-      ![svg.before, svg.rotor, ...(svg.between ?? []), svg.after].every(
-        (src) => typeof src === "string" && src.startsWith(SVG_DATA_PREFIX),
-      ))
+      !layers.every(({ src }) => typeof src === "string" && src.startsWith(SVG_DATA_PREFIX)))
   )
     return;
   const pivot = { x: (image.width() * rule.pivotX) / 100, y: (image.height() * rule.pivotY) / 100 };
@@ -93,7 +94,7 @@ export function mountImpeller(
   });
   parent.add(face);
   face.zIndex(image.zIndex() + 1);
-  if (svg && cache) return mountSvgLayers(render, image, face, pivot, svg, cache);
+  if (layers && cache) return mountSvgLayers(render, image, face, pivot, layers, cache);
   // Project the circular cutaway into the plane of the pump's front flange.
   const scale = (Math.min(image.width(), image.height()) * part.radius) / 1000;
   face.rotation(part.tilt ?? 0);

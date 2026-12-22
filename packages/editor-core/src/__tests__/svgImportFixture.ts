@@ -42,7 +42,9 @@ export async function verifySvgAuthoring(
   getNode: () => import("../commands/types").DeepReadonly<import("../types/schema").NodeInstance>,
 ) {
   const control = (name: string) =>
-    container.querySelector<HTMLInputElement>('[name="' + name + '"]')!;
+    container.querySelector<
+      HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement
+    >('[name="' + name + '"]')!;
   const file = new File(
     [
       '<svg viewBox="0 0 100 60"><rect width="100" height="60"/><path d="M50 30H70V40Z"/><path d="M50 30H30V20Z"/></svg>',
@@ -64,12 +66,16 @@ export async function verifySvgAuthoring(
     .querySelector("dialog svg path")!
     .dispatchEvent(new MouseEvent("click", { bubbles: true }));
   control("layer-2").click();
-  expect(control("layer-1").checked).toBe(true);
+  expect(container.querySelector<HTMLInputElement>("[name=layer-1]")!.checked).toBe(true);
   function change(name: string, value: string) {
     const input = control(name);
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
+  change("partName", "Draft");
+  control("cancelSvgPart").click();
+  control("continueSvgPart").click();
+  expect(control("partName").value).toBe("Draft");
   change("partName", "Wheel");
   change("partPivotX", "-5");
   change("partInitial", "pending");
@@ -84,13 +90,19 @@ export async function verifySvgAuthoring(
     motion: { rotation: { enabled: false, feedback: { propertyId: "run" } } },
   });
   const target = getNode().motion!.rotation!.target;
+  const otherVersion = JSON.stringify({ ...getNode().svgPart, version: "2", partId: "other" });
   control("editSvgPart").click();
   await run(() => control("deleteSvgPart").click());
   expect(getNode().svgPart).toBeNull();
   expect(getNode().motion!.rotation!.target).toEqual(target);
   control("editSvgPart").click();
-  control("layer-1").click();
-  control("layer-2").click();
+  change("partJson", otherVersion);
+  control("importPart").click();
   await run(() => control("applySvgPart").click());
   expect(getNode().svgPart?.partId).toBe(target && "partId" in target ? target.partId : "");
+  expect(getNode().svgPart?.version).toBe("1");
+  control("editSvgPart").click();
+  await run(() => control("resetSvgPart").click());
+  expect(getNode().svgPart).toBeUndefined();
+  expect(getNode().motion?.rotation?.target).toEqual(target);
 }

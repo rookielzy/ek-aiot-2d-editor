@@ -515,7 +515,7 @@ export {
 } from "./runtime/customEffect";
 export { mountCustomEffectForm } from "./runtime/customEffectForm";
 
-export type { SvgPart } from "./materials/svgPart";
+export type { SvgPart, SvgPartChange } from "./materials/svgPart";
 export {
   resolvePartMaterial,
   resolveImpeller,

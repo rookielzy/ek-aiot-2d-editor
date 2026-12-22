@@ -349,6 +349,11 @@
 .ek-svg-import:empty {
   display: none;
 }
+.ek-part-expired {
+  @apply absolute bottom-4 left-4 z-50 rounded p-3 text-sm shadow;
+  color: var(--ek-text-primary);
+  background: var(--ek-panel-surface);
+}
 .ek-part-dialog {
   @apply text-xs m-auto rounded-lg p-4 shadow-xl;
   width: min(52rem, 96vw);

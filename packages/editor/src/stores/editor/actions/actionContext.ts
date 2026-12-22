@@ -46,7 +46,7 @@ import {
   createManageMotionCommand,
   type MotionBatchAction,
   createSetSvgPartCommand,
-  type SvgPart,
+  type SvgPartChange,
   createSetRotationRuleCommand,
   type CanvasPurpose,
   type RotationRule,
@@ -190,7 +190,7 @@ export function createEditorActions(context: EditorActionContext) {
     copyMotion: (command: DocumentCommand) => execute(context, () => command),
     manageMotion: (keys: string[], action: MotionBatchAction) =>
       execute(context, () => createManageMotionCommand(keys, action)),
-    setSvgPart: (id: string, part: SvgPart | null) =>
+    setSvgPart: (id: string, part: SvgPartChange) =>
       execute(context, () => createSetSvgPartCommand(id, part)),
     setRotationRule: (id: string, rule: RotationRule | null) =>
       execute(context, () => createSetRotationRuleCommand(id, rule)),

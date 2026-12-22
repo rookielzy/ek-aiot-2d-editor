@@ -1,8 +1,8 @@
-import { resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
+import { mountSvgPartEditor, resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
 import { useState, useLayoutEffect, useRef, useContext } from "react";
 import { motionChoices, getNodeDeviceBinding, type MotionChoice } from "@ek-aiot/2d-editor-core";
-import { useEditorSnapshot } from "../../hooks/useEditorController";
-import { RotationEditorContext } from "../RotationDrawer";
+import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
+import { MotionNavigation, RotationEditorContext } from "../RotationDrawer";
 import type { NodeIdentityPanelProps } from "./node/NodeIdentityPanel";
 
 export function MotionPicker({
@@ -20,10 +20,17 @@ export function MotionPicker({
   const [open, setOpen] = useState(!!request);
   const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
-  const material = partMaterial(
-    node,
-    useEditorSnapshot().materials.find((m) => m.type === node.type),
-  );
+  const source = useEditorSnapshot().materials.find((m) => m.type === node.type);
+  const material = partMaterial(node, source);
+  const partRoot = useRef<HTMLDivElement>(null);
+  const { actions } = useEditorController();
+  const english = !!useContext(MotionNavigation)?.english;
+  useLayoutEffect(() => {
+    if (!open || !partRoot.current) return;
+    return mountSvgPartEditor(partRoot.current, english, node, source, (part) =>
+      actions.setSvgPart(node.id, part),
+    );
+  }, [open, english, node, source, actions, material?.impeller?.partId]);
   const groups = motionChoices(node.type, query, labels, material?.impeller, material?.valveHandle);
   useLayoutEffect(() => {
     if (request) {
@@ -109,6 +116,7 @@ export function MotionPicker({
             !material?.valveHandle &&
             node.type !== "rect" &&
             !node.geometryData && <small>{labels.missingPart}</small>}
+          {!material?.impeller && <div className="ek-svg-import" ref={partRoot} />}
           {!bound && !node.geometryData && (
             <button type="button" name="motionBind" onClick={onBind}>
               {labels.bindMotion}
