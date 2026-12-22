@@ -212,6 +212,15 @@ const selectedMaterialWarning = computed(() => {
           :hidden="activeTab !== 'motion'"
           class="ek-property-stack"
         >
+          <button
+            v-if="selectedNode.motion?.rotation || selectedNode.motion?.styles?.length"
+            type="button"
+            class="text-blue-700"
+            name="inspectRule"
+            @click="nav?.inspect?.(selectedNode.id)"
+          >
+            {{ sidebarMessages.motionTab === "动效" ? "规则诊断" : "Inspect rules" }}
+          </button>
           <MotionPicker
             v-if="editable && activeTab === 'motion'"
             :key="'picker-' + selectedNode.id"

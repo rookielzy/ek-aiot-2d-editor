@@ -856,6 +856,11 @@ export function createRotationPlayback(
     }
   }
   return {
+    inspect(node: NodeInstance) {
+      const target = targets.get(node);
+      const body = bodies.get(node);
+      return { target, body };
+    },
     setReplayTime,
     advanceReplay,
     control,

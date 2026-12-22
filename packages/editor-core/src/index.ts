@@ -483,6 +483,8 @@ export {
 export * from "./runtime/pathEffects";
 export * from "./runtime/rangeFill";
 export * from "./runtime/mechanical";
+export type { MotionSources, MotionReport } from "./runtime/motionDiagnostics";
+export { observeMotion, type InspectorView } from "./runtime/motionInspector";
 export * from "./runtime/motionEvents";
 export * from "./runtime/emphasis";
 export * from "./runtime/simulation";

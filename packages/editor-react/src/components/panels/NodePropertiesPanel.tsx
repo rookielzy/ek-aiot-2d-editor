@@ -123,6 +123,16 @@ function NodeTabs({
       </TabsList>
       {showMotionTab && (
         <TabsContent value="motion" className="ek-property-stack">
+          {node.motion?.rotation || node.motion?.styles?.length ? (
+            <button
+              type="button"
+              className="text-blue-700"
+              name="inspectRule"
+              onClick={() => nav?.inspect?.(node.id)}
+            >
+              {messages.sidebar.motionTab === "动效" ? "规则诊断" : "Inspect rules"}
+            </button>
+          ) : null}
           {editable && (
             <MotionPicker
               {...common}

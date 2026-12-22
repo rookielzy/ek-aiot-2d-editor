@@ -275,6 +275,16 @@ const frame = evaluateRotation(canvas, rect, 1); // 相对设计角 −90°，�
 
 Vue 和 React 宿主可将 `allowSimulation` 设为 `false` 隐藏面板并退出当前模拟。展示模式始终禁用该面板。直接使用 Stage 时，将 `simulationFrame(document, rows)` 交给 `setMotionSimulation`，传入 `null` 退出。真实读数仍通过 `setBindingValues` 更新。
 
+## 动效诊断
+
+画布右上角的「动效诊断」可切换对象。动效页的「规则诊断」直接打开当前对象。两处都能检查旋转与状态样式。编辑态可定位设置，预览或展示态只读。设计态不会主动读取生产数据，可按需要打开「模拟输入」。按 Esc 收起。面板每 250 ms 取一次快照，仅在打开期间保留最近 12 次状态变化，短于采样间隔的变化可能略过。
+
+先看来源、采样与接收时间（由宿主提供）及质量，再看运行反馈、条件树（根节点在前，随后按配置顺序深度优先）和各参数。例如运行值 42 命中但转速为空时，运行标记仍有效，应检查转速字段和失效策略。属性单独裁决，故障红 100 覆盖高温橙 80 时，填充行给出最终颜色、覆盖原因和获胜规则 ID。独立描边仍可生效。
+
+React 通过 `onStageHandleChange` 取得舞台，Vue 可直接调用组件实例的 `inspectMotion(nodeId)`。独立舞台通过 `stage.setMotionSources?.({ bindings, readings, canRead })` 传入当前设备绑定、对应投影的 `readingDiagnostics` 及授权函数，每次替换整组来源。调用 `stage.inspectMotion?.(nodeId)` 获取同一份快照。对象不存在或舞台已销毁时返回 `undefined`。查询不会推进时钟、修改选择或产生撤销记录。
+
+两壳通过 `canReadMotionValue(nodeId, propertyId, device)` 按字段授权，默认隐藏原值和参数数值。授权暂停时仍隐藏。此授权只控制诊断快照，宿主还应在推送到编辑器之前过滤无权参与渲染的数据。近期记录不保存原值，不随文档导出。
+
 ## 临时观看控制
 
 在预览或展示画布右上角展开「观看控制」。用 Tab 切换控件，用方向键选择范围、运动偏好和视觉倍率，用空格暂停或继续。选择单个对象不会改变编辑选择。切换模式清除临时选择。整图暂停和静态优先于对象偏好。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { observeMotion, type InspectorView, type MotionSources } from "@ek-aiot/2d-editor-core";
 import {
   restoreScenarioRows,
   createScenarioPlayer,
@@ -146,6 +147,7 @@ const props = withDefaults(
     hostAlarms?: HostAlarms;
     allowSimulation?: boolean;
     motionViewer?: MotionViewer;
+    canReadMotionValue?: MotionSources["canRead"];
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
     bindingValues?: BindingValues;
@@ -174,6 +176,7 @@ const props = withDefaults(
     mode: EditorMode.EDIT,
     hostAlarms: undefined,
     motionViewer: undefined,
+    canReadMotionValue: undefined,
     layout: null,
     hotkeys: true,
     bindingValues: () => ({}),
@@ -790,7 +793,54 @@ function openMotion(nodeId: string, propertyId?: string) {
   requestPanels({ properties: true, ...(narrowShell ? { resources: false } : {}) });
   motionRequest.value = { nodeId, propertyId };
 }
-provide(motionNavigationKey, { open: openMotion, request: motionRequest });
+const inspectId = ref("");
+const view = shallowRef<InspectorView>();
+const english = computed(() => props.locale !== "zh-CN");
+const diagnosticNodes = computed(() =>
+  store.nodes.filter((n) => n.motion?.rotation || n.motion?.styles?.length),
+);
+function inspectRule(id: string) {
+  inspectId.value = id;
+}
+provide(motionNavigationKey, { open: openMotion, request: motionRequest, inspect: inspectRule });
+watch(
+  [
+    stageHandle,
+    dataSourcesRuntime.readingDiagnostics,
+    () => store.dataSources.bindings,
+    () => props.canReadMotionValue,
+  ],
+  ([stage, readings, bindings, canRead]) =>
+    stage?.setMotionSources?.({ bindings, readings, canRead }),
+  { immediate: true },
+);
+watch(
+  () => props.mode,
+  () => inspectRule(""),
+);
+watch(
+  [inspectId, stageHandle, english, diagnosticNodes, () => props.canReadMotionValue],
+  ([id, stage, en, nodes], _, cleanup) => {
+    view.value = undefined;
+    if (!nodes.some((n) => n.id === id)) {
+      inspectRule("");
+      return;
+    }
+    if (stage) cleanup(observeMotion(stage, id, en, (v) => (view.value = v)));
+  },
+);
+function locateRule(index?: number) {
+  const id = inspectId.value;
+  inspectRule("");
+  openMotion(id);
+  void nextTick(() =>
+    shellRoot.value
+      ?.querySelector<HTMLElement>(
+        index === undefined ? "[name=editRotation]" : "[name=style-name-" + index + "]",
+      )
+      ?.focus(),
+  );
+}
 watch([canOpenMotion, () => store.selectedNodeIds], () => {
   if (
     !canOpenMotion.value ||
@@ -922,6 +972,7 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
+  inspectMotion: (id: string) => stageHandle.value?.inspectMotion?.(id),
   dataService: dataSourcesRuntime.shellDataService,
 });
 </script>
@@ -1055,6 +1106,75 @@ defineExpose({
             >
               {{ resolvedMessages.sidebar.rotationFeedback.addMotion }}…
             </button>
+            <section
+              v-if="diagnosticNodes.length"
+              class="absolute right-3 top-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
+              @keydown.stop
+              @keydown.esc="inspectRule('')"
+            >
+              <button
+                type="button"
+                class="font-medium text-blue-700"
+                name="inspectMotion"
+                :aria-expanded="!!inspectId"
+                @click="
+                  inspectRule(
+                    inspectId
+                      ? ''
+                      : (
+                          diagnosticNodes.find((n) => n.id === store.selectedNodeIds[0]) ??
+                          diagnosticNodes[0]!
+                        ).id,
+                  )
+                "
+              >
+                {{ english ? "Motion diagnostics" : "动效诊断" }}
+              </button>
+              <div v-if="inspectId" class="w-72 max-w-full space-y-2 p-1">
+                <select
+                  v-model="inspectId"
+                  class="max-w-full"
+                  :aria-label="english ? 'Object' : '对象'"
+                >
+                  <option v-for="n in diagnosticNodes" :key="n.id" :value="n.id">{{ n.id }}</option>
+                </select>
+                <template v-if="view">
+                  <pre data-motion-report="" class="whitespace-pre-wrap break-all leading-5">{{
+                    view.text
+                  }}</pre>
+                  <div v-if="canOpenMotion" class="flex flex-wrap gap-2 text-blue-700">
+                    <button
+                      v-if="view.report.rotation"
+                      type="button"
+                      name="locateRotation"
+                      @click="locateRule()"
+                    >
+                      {{ english ? "Rotation settings" : "定位旋转设置" }}
+                    </button>
+                    <button
+                      v-for="(s, i) in view.report.styles"
+                      :key="s.id"
+                      type="button"
+                      @click="locateRule(i)"
+                    >
+                      {{ english ? "Settings" : "定位" }} · {{ s.name }}
+                    </button>
+                  </div>
+                  <button
+                    v-if="canSimulate && !rows"
+                    type="button"
+                    class="text-blue-700"
+                    @click="toggleSimulation"
+                  >
+                    {{ english ? "Simulate inputs" : "模拟输入" }}
+                  </button>
+                  <details>
+                    <summary>{{ english ? "Recent changes" : "近期变化" }}</summary>
+                    <p v-for="(line, i) in view.recent" :key="i">{{ line }}</p>
+                  </details>
+                </template>
+              </div>
+            </section>
             <CanvasHost
               class="h-full w-full"
               :mode="props.mode"

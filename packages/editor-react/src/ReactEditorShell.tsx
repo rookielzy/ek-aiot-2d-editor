@@ -1,3 +1,4 @@
+import { observeMotion, type InspectorView, type MotionSources } from "@ek-aiot/2d-editor-core";
 import {
   usesLiveInput,
   restoreScenarioRows,
@@ -175,6 +176,7 @@ export type ReactEditorShellProps = {
   hostAlarms?: HostAlarms;
   allowSimulation?: boolean;
   motionViewer?: MotionViewer;
+  canReadMotionValue?: MotionSources["canRead"];
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
   scopedBindingValues?: readonly ScopedBindingValue[];
@@ -224,6 +226,7 @@ type ReactEditorShellContentProps = Pick<
   | "uiTheme"
   | "uiMessages"
   | "scopedBindingValues"
+  | "canReadMotionValue"
   | "onReadingDiagnostics"
   | "onBindingAmbiguities"
   | "onStageHandleChange"
@@ -283,6 +286,7 @@ function ReactEditorShellContent({
   shellRef,
   baseBindingValues,
   scopedBindingValues,
+  canReadMotionValue,
   onReadingDiagnostics,
   onBindingAmbiguities,
   dataService,
@@ -889,6 +893,11 @@ function ReactEditorShellContent({
         }
       : null;
     const readings = projected?.readingDiagnostics ?? [];
+    stageRef.current?.setMotionSources?.({
+      readings,
+      bindings: snapshot.document.dataSources.bindings,
+      canRead: canReadMotionValue,
+    });
     const key = JSON.stringify(readings);
     if (key !== previousReadings.current) {
       previousReadings.current = key;
@@ -904,6 +913,7 @@ function ReactEditorShellContent({
   }, [
     project,
     tick,
+    canReadMotionValue,
     onReadingDiagnostics,
     controller,
     baseBindingValues,
@@ -968,6 +978,33 @@ function ReactEditorShellContent({
   const [motionRequest, setMotionRequest] =
     useState<import("@ek-aiot/2d-editor-core").MotionRequest>();
   const canOpenMotion = editable && fullLayout && panels?.properties !== false;
+  const [inspectId, setInspectId] = useState("");
+  const [view, setView] = useState<InspectorView>();
+  const english = (locale ?? "zh-CN") !== "zh-CN";
+  const diagnosticNodes = useMemo(
+    () => snapshot.document.nodes.filter((n) => n.motion?.rotation || n.motion?.styles?.length),
+    [snapshot.document.nodes],
+  );
+  useLayoutEffect(() => setInspectId(""), [shellMode]);
+  useLayoutEffect(() => {
+    setView(undefined);
+    if (!diagnosticNodes.some((n) => n.id === inspectId)) {
+      setInspectId("");
+      return;
+    }
+    if (stageRef.current) return observeMotion(stageRef.current, inspectId, english, setView);
+  }, [inspectId, english, diagnosticNodes, canReadMotionValue]);
+  function locateRule(index?: number) {
+    setInspectId("");
+    openMotion(inspectId);
+    queueMicrotask(() =>
+      shellRoot.current
+        ?.querySelector<HTMLElement>(
+          index === undefined ? "[name=editRotation]" : "[name=style-name-" + index + "]",
+        )
+        ?.focus(),
+    );
+  }
   const motionMenu = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!motionMenu.current) return;
@@ -1176,6 +1213,94 @@ function ReactEditorShellContent({
                   >
                     {messages.sidebar.rotationFeedback.addMotion}…
                   </button>
+                )}
+                {!!diagnosticNodes.length && (
+                  <section
+                    className="absolute right-3 top-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === "Escape") setInspectId("");
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="font-medium text-blue-700"
+                      name="inspectMotion"
+                      aria-expanded={!!inspectId}
+                      onClick={() =>
+                        setInspectId(
+                          inspectId
+                            ? ""
+                            : (
+                                diagnosticNodes.find(
+                                  (n) => n.id === snapshot.singleSelectedNode?.id,
+                                ) ?? diagnosticNodes[0]!
+                              ).id,
+                        )
+                      }
+                    >
+                      {english ? "Motion diagnostics" : "动效诊断"}
+                    </button>
+                    {inspectId && (
+                      <div className="w-72 max-w-full space-y-2 p-1">
+                        <select
+                          value={inspectId}
+                          onChange={(e) => setInspectId(e.target.value)}
+                          className="max-w-full"
+                          aria-label={english ? "Object" : "对象"}
+                        >
+                          {diagnosticNodes.map((n) => (
+                            <option key={n.id} value={n.id}>
+                              {n.id}
+                            </option>
+                          ))}
+                        </select>
+                        {view && (
+                          <>
+                            <pre
+                              data-motion-report=""
+                              className="whitespace-pre-wrap break-all leading-5"
+                            >
+                              {view.text}
+                            </pre>
+                            {canOpenMotion && (
+                              <div className="flex flex-wrap gap-2 text-blue-700">
+                                {view.report.rotation && (
+                                  <button
+                                    type="button"
+                                    name="locateRotation"
+                                    onClick={() => locateRule()}
+                                  >
+                                    {english ? "Rotation settings" : "定位旋转设置"}
+                                  </button>
+                                )}
+                                {view.report.styles.map((s, i) => (
+                                  <button key={s.id} type="button" onClick={() => locateRule(i)}>
+                                    {english ? "Settings" : "定位"} · {s.name}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {canSimulate && !rows && (
+                              <button
+                                type="button"
+                                className="text-blue-700"
+                                onClick={toggleSimulation}
+                              >
+                                {english ? "Simulate inputs" : "模拟输入"}
+                              </button>
+                            )}
+                            <details>
+                              <summary>{english ? "Recent changes" : "近期变化"}</summary>
+                              {view.recent.map((line, i) => (
+                                <p key={i}>{line}</p>
+                              ))}
+                            </details>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </section>
                 )}
                 <CanvasHost
                   className={canvasClassName}
@@ -1542,7 +1667,9 @@ function ReactEditorShellContent({
                   </button>
                 ) : null}
               </main>
-              <MotionNavigation.Provider value={{ open: openMotion, request: motionRequest }}>
+              <MotionNavigation.Provider
+                value={{ open: openMotion, request: motionRequest, inspect: setInspectId }}
+              >
                 <RotationEditorContext.Provider value={rotationEditor}>
                   {fullLayout ? (
                     <section
@@ -1779,6 +1906,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         layout={props.layout}
         baseBindingValues={baseBindingValues}
         scopedBindingValues={props.scopedBindingValues}
+        canReadMotionValue={props.canReadMotionValue}
         onReadingDiagnostics={props.onReadingDiagnostics}
         onBindingAmbiguities={props.onBindingAmbiguities}
         dataService={dataService}

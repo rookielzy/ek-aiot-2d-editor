@@ -190,6 +190,10 @@ export interface MotionViewer extends MotionPreference {
   objects?: Readonly<Record<string, MotionPreference>>;
 }
 export interface StageHandle {
+  inspectMotion?: (
+    nodeId: string,
+  ) => import("../../runtime/motionDiagnostics").MotionReport | undefined;
+  setMotionSources?: (sources: import("../../runtime/motionDiagnostics").MotionSources) => void;
   motionEvents: import("../../runtime/motionEvents").MotionEvents;
   /** Seek immutable, time-ordered simulation packets in milliseconds. Ignored in display. */
   seekSimulation: (

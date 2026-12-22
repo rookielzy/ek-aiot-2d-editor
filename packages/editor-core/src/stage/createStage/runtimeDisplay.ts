@@ -7,6 +7,7 @@ import { createTracePlayback } from "./pathTrace";
 import { createFlowPainter } from "./flowPaint";
 import type { ConnectionRouteCrossingRendererHandle } from "./connectionRouteCrossings";
 import Konva from "konva";
+import { inspectMotion, type MotionSources } from "../../runtime/motionDiagnostics";
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
 import { usesLiveInput, viewerPreference } from "../../runtime/motionViewer";
 
@@ -41,6 +42,8 @@ import type { NodeRenderRef } from "../types";
 
 import { createEventPlayback } from "./eventPlayback";
 export interface RuntimeDisplayHandle {
+  inspectMotion: StageHandle["inspectMotion"];
+  setMotionSources: StageHandle["setMotionSources"];
   motionEvents: StageHandle["motionEvents"];
   clearStyles: () => void;
   setMotionPreview: StageHandle["setMotionPreview"];
@@ -121,6 +124,7 @@ export function createRuntimeDisplay(params: {
 }): RuntimeDisplayHandle {
   let destroyed = false;
   let feedbackIssues: FeedbackIssues = {};
+  let diagnosticSources: MotionSources = {};
   let paused = false;
   let preview: MotionPreview | null = null;
   let bindingValues: BindingValues = {};
@@ -708,6 +712,7 @@ export function createRuntimeDisplay(params: {
   }
 
   function destroy(): void {
+    diagnosticSources = {};
     destroyed = true;
     events.destroy();
     media?.removeEventListener?.("change", onMotionPreferenceChange);
@@ -725,6 +730,44 @@ export function createRuntimeDisplay(params: {
   }
 
   return {
+    setMotionSources(next) {
+      if (!destroyed) diagnosticSources = next;
+    },
+    inspectMotion(id) {
+      const node = params.nodeIdToNode.get(id);
+      if (!node || destroyed) return;
+      const draft = preview?.nodeId === id ? preview : undefined;
+      const styleDraft = draft && "styles" in draft ? draft : undefined;
+      const projected = draft
+        ? {
+            ...node,
+            motion: {
+              rotation:
+                draft.rotation ?? (draft.scope === "rule" ? undefined : node.motion?.rotation),
+              styles: styleDraft ? [...styleDraft.styles] : undefined,
+            },
+          }
+        : node;
+      return inspectMotion(
+        projected,
+        rotation.inspect(node),
+        styles.inspect(id),
+        live() ? values()?.[id] : styleDraft?.styleValues,
+        live() ? issues() : {},
+        simulation || preview || !live()
+          ? { ...diagnosticSources, readings: undefined }
+          : diagnosticSources,
+        simulation || draft
+          ? "simulation"
+          : live()
+            ? "live"
+            : mode === EditorMode.PREVIEW || preview?.scope === "canvas"
+              ? "illustration"
+              : "design",
+        !!preview?.paused || !rate(id),
+        motionMode(id),
+      );
+    },
     motionEvents: events.api,
     clearStyles: styles.clear,
     setMotionPreview,

@@ -410,6 +410,10 @@ export async function verifyRotation(
   expect(document.activeElement === control("editRotation")).toBe(true);
   const saved = { direction: "counterclockwise", rpm: 15, pivotX: 25, pivotY: 75, enabled: true };
   expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
+  await click("inspectMotion");
+  expect(container.querySelector("[data-motion-report]")?.textContent).toContain("device");
+  await click("locateRotation");
+  expect(read().nodes[0]?.motion?.rotation).toEqual(saved);
   await click("editRotation");
   await set("rpm", "50");
   await run(() => history.undo());
@@ -461,6 +465,9 @@ export async function verifyRotation(
   frame(7500);
   expect(angle()).toBe(-45);
   await setMode("preview");
+  await click("inspectMotion");
+  expect(findControl("locateRotation")).toBeNull();
+  await click("inspectMotion");
   frame(8000);
   frame(8500);
   expect(angle()).toBe(0);

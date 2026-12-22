@@ -173,6 +173,15 @@ it("integrates signed speed changes without losing phase or the independent run 
   const readout = () => group.findOne<Konva.Text>(".rotation-feedback")?.text();
   const send = (speed: number | null) =>
     handle.setBindingValues({}, { device: { run: true, speed } });
+  send(null);
+  expect(handle.inspectMotion?.("device")?.rotation).toMatchObject({
+    status: "degraded",
+    feedback: "running",
+    inputs: [
+      expect.objectContaining({ propertyId: "run", quality: "ok" }),
+      expect.objectContaining({ propertyId: "speed", quality: "empty" }),
+    ],
+  });
   send(30);
   frame(0);
   frame(1000);
@@ -339,6 +348,10 @@ it("rotates only the process illustration body around its pivot on the pipe cloc
   expect(text.getAbsolutePosition()).toEqual(original);
   expect(marker()?.text()).toContain("示意");
   handle.setMotionPaused(true);
+  expect(handle.inspectMotion?.("device")?.rotation).toMatchObject({
+    status: "paused",
+    degrees: -90,
+  });
   expect(pending.size).toBe(0);
   handle.setBindingValues({});
   frame(5000);
@@ -353,6 +366,7 @@ it("rotates only the process illustration body around its pivot on the pipe cloc
   frame(6000);
   frame(6500);
   expect(body.rotation()).toBe(-45);
+  expect(handle.inspectMotion?.("device")?.rotation?.status).toBe("playing");
   // The unbound legacy pipe also plays in preview. Isolate the rotation clock.
   handle.setMotionViewer({ objects: { free: { paused: true } } });
   handle.setCanvasConfig(createDefaultCanvasConfig());
@@ -360,6 +374,7 @@ it("rotates only the process illustration body around its pivot on the pipe cloc
   expect(pending.size).toBe(0);
   handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
   handle.destroy();
+  expect(handle.inspectMotion?.("device")).toBeUndefined();
   expect(pending.size).toBe(0);
 });
 
@@ -1334,6 +1349,11 @@ it("resolves live styles from latest fields, keeping feedback outside hidden pai
   handle.setBindingValues({}, { device: { run: true, hot: true, fault: true } });
   expect(body().fill()).toBe("#ff0000");
   expect(body().visible()).toBe(false);
+  expect(handle.inspectMotion?.("device")?.styles.find((s) => s.id === "hot")).toMatchObject({
+    status: "overridden",
+    priority: 80,
+    decisions: [{ property: "fill", reason: "priority", winner: "fault", final: "#ff0000" }],
+  });
   expect(body().stroke()).toBe("#222222");
   handle.setBindingValues({}, { device: { hot: true, fault: true } });
   const marker = handle.stage.findOne<Konva.Text>(".style-feedback")!;
@@ -1361,6 +1381,10 @@ it("resolves live styles from latest fields, keeping feedback outside hidden pai
   frame(0);
   frame(500);
   expect(body().fill()).toBe("#112233");
+  expect(handle.inspectMotion?.("device")?.styles[0]).toMatchObject({
+    field: { quality: "ok" },
+    decisions: [{ final: "#112233" }],
+  });
   handle.setMotionPreview(null);
   expect(body().fill()).toBe("#ffffff");
 });
@@ -1828,6 +1852,7 @@ it("rotates only a matching host impeller and retains static feedback on a versi
   ]);
   send(42);
   expect(handle.stage.findOne(".pump-impeller")).toBeUndefined();
+  expect(handle.inspectMotion?.(pump.id)?.rotation?.status).toBe("missingPart");
   expect(read()).toMatch(/运行.*叶轮/);
   expect(pending.size).toBe(0);
 });
@@ -3429,6 +3454,35 @@ it.each([false, true])("reverses a mapped rotor without resetting phase (timed %
   frame(0);
   frame(1000);
   expect(angle()).toBe(timed ? 90 : 180);
+  if (!timed) {
+    const inspect = () => handle.inspectMotion?.("device")?.rotation;
+    expect(inspect()?.parameter).not.toHaveProperty("value");
+    handle.setMotionSources?.({
+      canRead: (_id, _property, device) => device?.connectionId === "a",
+      readings: [
+        {
+          ...speed,
+          propertyId: "v",
+          origin: "host",
+          sampledAt: 120,
+          receivedAt: 125,
+          status: "ok",
+          freshness: "fresh",
+        },
+      ],
+    });
+    expect(inspect()?.inputs[0]).toMatchObject({
+      value: 50,
+      sampledAt: 120,
+      receivedAt: 125,
+      origin: "host",
+    });
+    expect(inspect()?.parameter).toMatchObject({ value: 30 });
+    expect(inspect()?.direction).not.toHaveProperty("value");
+    handle.setMotionSources?.({ canRead: () => true });
+    expect(inspect()?.direction).toMatchObject({ value: 1, direction: "clockwise" });
+    expect(inspect()).toEqual(inspect());
+  }
   send(1);
   expect(angle()).toBe(timed ? 90 : 180);
   frame(1500);
@@ -3765,6 +3819,10 @@ it("seeks across delayed entry and hysteresis on the simulation clock", () => {
   handle.seekSimulation(frames, 2500);
   expect(angle()).toBeCloseTo(180);
   handle.seekSimulation(frames, 1200);
+  expect(handle.inspectMotion?.("device")?.rotation).toMatchObject({
+    status: "delayed",
+    conditions: [true],
+  });
   expect(angle()).toBe(0);
   handle.seekSimulation(frames, 2000);
   expect(angle()).toBeCloseTo(90);

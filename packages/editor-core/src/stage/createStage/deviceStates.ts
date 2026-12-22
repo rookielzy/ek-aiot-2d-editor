@@ -117,6 +117,7 @@ export function mountDeviceStates(
     } else fail();
   }
   return {
+    inspect: () => result,
     paint: () => false,
     clear() {
       if (source) setImage?.();

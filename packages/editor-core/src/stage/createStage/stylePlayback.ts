@@ -29,8 +29,9 @@ function makeTrack(
   };
   const labels = messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
   const marker = badge(render.group, { x: 0, y: -30 }, "", "style-feedback");
+  let result: ReturnType<typeof evaluateStyleRules>;
   function paint(ms: number) {
-    const result = evaluateStyleRules(rules, values, ms);
+    result = evaluateStyleRules(rules, values, ms);
     shape.setAttrs({ ...base, ...result.style });
     const text = [
       ...(simulated ? [labels.simulated] : []),
@@ -43,6 +44,7 @@ function makeTrack(
     return result.moving;
   }
   return {
+    inspect: () => result,
     paint,
     clear() {
       shape.setAttrs(base);
@@ -53,12 +55,12 @@ function makeTrack(
 
 export function createStylePlayback(rate: (id: string) => number, assets: StateAssets) {
   const resolve = createInputFallback();
-  const tracks: Array<ReturnType<typeof makeTrack>> = [];
+  const tracks = new Map<string, ReturnType<typeof makeTrack>>();
   const animated = new Map<string, ReturnType<typeof makeTrack>>();
   const elapsed = new Map<string, number>();
   function clear() {
-    for (const track of tracks) track.clear();
-    tracks.length = 0;
+    for (const track of tracks.values()) track.clear();
+    tracks.clear();
     animated.clear();
   }
   function sync(
@@ -118,7 +120,8 @@ export function createStylePlayback(rate: (id: string) => number, assets: StateA
       if (supportsDeviceStates(node.type)) {
         const issue =
           !preview && Object.prototype.hasOwnProperty.call(issues, id) ? issues[id] : undefined;
-        tracks.push(
+        tracks.set(
+          id,
           mountDeviceStates(
             render,
             node,
@@ -134,12 +137,13 @@ export function createStylePlayback(rate: (id: string) => number, assets: StateA
         continue;
       }
       const track = makeTrack(render, rules, values ?? {}, messages, !!preview, notes);
-      tracks.push(track);
+      tracks.set(id, track);
       if (track.paint(animate ? (elapsed.get(id) ?? 0) : 0) && animate && rate(id))
         animated.set(id, track);
     }
   }
   return {
+    inspect: (id: string) => tracks.get(id)?.inspect(),
     sync,
     clear,
     reset() {

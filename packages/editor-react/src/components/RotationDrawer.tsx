@@ -26,6 +26,7 @@ import { FieldLabel, HelperText } from "./panels/panelShared";
 
 export const MotionNavigation = createContext<{
   request?: import("@ek-aiot/2d-editor-core").MotionRequest;
+  inspect?: (id: string) => void;
   open: (id: string, propertyId?: string) => void;
 } | null>(null);
 export const RotationEditorContext = createContext<RotationEditor | null>(null);
