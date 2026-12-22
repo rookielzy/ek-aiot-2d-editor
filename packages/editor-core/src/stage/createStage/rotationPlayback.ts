@@ -184,7 +184,7 @@ function read(inputs: LiveInputs, id: string, key?: string) {
 }
 
 // A live readout must not change the equipment's selection or alignment bounds.
-class RotationReadout extends Konva.Label {
+class MotionReadout extends Konva.Label {
   override getClientRect(options: Parameters<Konva.Label["getClientRect"]>[0] = {}) {
     if (options.relativeTo === this.getParent()) return { x: 0, y: 0, width: 0, height: 0 };
     return super.getClientRect(options);
@@ -197,7 +197,8 @@ export function badge(
   text: string,
   name: string,
 ) {
-  const Label = name === "rotation-feedback" ? RotationReadout : Konva.Label;
+  const Label =
+    name === "rotation-feedback" || name === "custom-effect" ? MotionReadout : Konva.Label;
   const label = new Label({ ...position, listening: false });
   const marker = new Konva.Text({ name, text, padding: 6, fontSize: 13, fill: "#ffffff" });
   label.add(new Konva.Tag({ fill: "#78350f", cornerRadius: 4 }));

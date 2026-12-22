@@ -621,7 +621,7 @@ function projectSnapshot(
         }
         // A missing external parameter must not invalidate a separate run signal.
         if (presentValue) continue;
-        if (input.slot === "custom" || input.slot === "mechanical") continue;
+        if (input.slot === "mechanical") continue;
         const visual = input.slot === "style" || input.slot === "rangeFill";
         if (
           visual &&
@@ -646,7 +646,10 @@ function projectSnapshot(
         if (status !== "ok" && status !== "empty")
           defineSafeProperty(
             feedbackIssues,
-            visual || input.slot === "direction" || input.slot === "condition"
+            visual ||
+              input.slot === "custom" ||
+              input.slot === "direction" ||
+              input.slot === "condition"
               ? motionIssueKey(node.id, { device: input.device, propertyId: property })
               : input.slot === "parameter" && rotation?.feedback
                 ? rotationParameterIssueKey(node.id)

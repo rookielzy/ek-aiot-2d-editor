@@ -1,3 +1,4 @@
+import { motionIssueKey } from "../types/schema";
 import { registerMotionEffect } from "../runtime/customEffect";
 import { createScenarioPlayer } from "../runtime/scenarioPlayer";
 import {
@@ -4120,6 +4121,8 @@ it("hot swaps trusted effects, freezes playback and releases broken players", ()
     try {
       expect(release).toHaveBeenCalledOnce();
       expect(marker()).toContain("wave@2");
+      handle.setMotionViewer({ mode: "static" });
+      expect(marker()).toBe("still");
       expect(pending.size).toBe(0);
     } finally {
       remove();
@@ -4151,10 +4154,18 @@ it("keeps unbound effects static on monitoring canvases and replaces only the ex
   try {
     expect(marker()).toContain("test@1");
     const old = registerMotionEffect(def);
-    const stop = registerMotionEffect({ ...def, staticFrame: () => "second" });
+    const stop = registerMotionEffect({
+      ...def,
+      staticFrame: () => ({ text: "second", x: 150, y: 100, rotation: 30, opacity: 0.4 }),
+    });
     try {
       old();
       expect(marker()).toBe("second");
+      const label = handle.stage.findOne<Konva.Text>(".custom-effect")!.getParent()!;
+      expect(label.position()).toEqual({ x: 150, y: 100 });
+      expect(label.opacity()).toBe(0.4);
+      expect(label.rotation()).toBe(30);
+      expect(label.getClientRect({ relativeTo: label.getParent()! }).width).toBe(0);
       expect(create).not.toHaveBeenCalled();
     } finally {
       old();
@@ -4162,6 +4173,47 @@ it("keeps unbound effects static on monitoring canvases and replaces only the ex
     }
   } finally {
     other();
+    handle.destroy();
+  }
+});
+
+it("only repaints an extension for its own changed numeric inputs", () => {
+  const { handle } = setup();
+  const node = device();
+  node.motion = {
+    custom: { id: "meter", version: "1", params: { value: { propertyId: "level" } } },
+  };
+  const paint = vi.fn(() => "level");
+  const off = registerMotionEffect({
+    id: "meter",
+    version: "1",
+    label: "Meter",
+    targets: ["rect"],
+    fields: [{ key: "value", bindable: true, label: "Level", min: 0, max: 100, initial: 0 }],
+    create: () => ({ frame: paint, dispose() {} }),
+    staticFrame: paint,
+  });
+  try {
+    handle.setNodes([node]);
+    handle.setMode(EditorMode.DISPLAY);
+    handle.setBindingValues({}, { device: { level: 20 } });
+    expect(paint).toHaveBeenCalledOnce();
+    handle.setBindingValues({}, { device: { level: 20, temp: 4 } });
+    expect(paint).toHaveBeenCalledOnce();
+    handle.setBindingValues({}, { device: { level: 101 } });
+    expect(paint).toHaveBeenCalledOnce();
+    const status = () => handle.stage.findOne<Konva.Text>(".custom-effect")?.text();
+    expect(status()).toContain("meter@1");
+    handle.setBindingValues({}, {}, undefined, undefined, {
+      [motionIssueKey("device", { propertyId: "level" })]: "expired",
+    });
+    expect(status()).toContain("过期");
+    handle.setBindingValues({}, { device: { level: null } });
+    expect(status()).toContain("空值");
+    handle.setBindingValues({}, { device: { level: "20" } });
+    expect(status()).toContain("类型错误");
+  } finally {
+    off();
     handle.destroy();
   }
 });

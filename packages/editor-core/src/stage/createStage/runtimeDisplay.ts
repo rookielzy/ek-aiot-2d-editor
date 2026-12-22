@@ -265,7 +265,11 @@ export function createRuntimeDisplay(params: {
     rate,
     (id) => motionMode(id) !== "full" || quality.level === "transitions",
   );
-  const unsubscribeEffects = observeMotionEffects(() => syncStylesAndPipeFlow());
+  const unsubscribeEffects = observeMotionEffects(() => {
+    syncCustom(false);
+    syncClock();
+    params.worldLayer.batchDraw();
+  });
   const mechanical = createMechanicalPlayback(rate);
   const fills = createFillPlayback(
     (id) => (simplified() ? 0 : rate(id)),
@@ -497,6 +501,19 @@ export function createRuntimeDisplay(params: {
     syncStylesAndPipeFlow(true);
   }
 
+  function syncCustom(readingsOnly: boolean) {
+    if (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas") {
+      custom.sync(
+        params.nodeIdToNode,
+        params.nodeIdToRender,
+        uiMessages(),
+        live() ? values() : undefined,
+        allowsIllustration(params.getCanvas().motion?.purpose),
+        live() ? issues() : {},
+        readingsOnly,
+      );
+    } else custom.clear();
+  }
   function syncStylesAndPipeFlow(refreshIllustrations = false): void {
     if (destroyed) return;
     if (simulation || mode !== EditorMode.EDIT || (preview && "styles" in preview))
@@ -532,15 +549,7 @@ export function createRuntimeDisplay(params: {
         issues(),
       );
     else mechanical.clear();
-    if (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas")
-      custom.sync(
-        params.nodeIdToNode,
-        params.nodeIdToRender,
-        uiMessages(),
-        live() ? values() : undefined,
-        allowsIllustration(params.getCanvas().motion?.purpose),
-      );
-    else custom.clear();
+    syncCustom(!refreshIllustrations);
     movingFlowOverlays.clear();
 
     let budget = simplified() ? 0 : 512;

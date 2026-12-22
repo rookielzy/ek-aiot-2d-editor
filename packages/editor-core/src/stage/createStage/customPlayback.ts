@@ -1,7 +1,7 @@
 import type Konva from "konva";
 import { effectKey, resolveEffect, type MotionEffect } from "../../runtime/customEffect";
-import type { NodeInstance } from "../../types/schema";
-import type { NodeBindingValues } from "../../types/runtime";
+import { motionInputs, motionIssueKey, type NodeInstance } from "../../types/schema";
+import type { BindingRuntimeValue, FeedbackIssues, NodeBindingValues } from "../../types/runtime";
 import type { NodeRenderRef, StageUiMessages } from "../types";
 import { badge } from "./rotationPlayback";
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
@@ -16,6 +16,13 @@ type Instance = {
   player?: ReturnType<MotionEffect["create"]>;
   values: Record<string, number>;
   failed?: boolean;
+  isStatic?: boolean;
+  inputs: {
+    property: string;
+    issueKey: string;
+    value?: BindingRuntimeValue;
+    issue?: FeedbackIssues[string];
+  }[];
 };
 function release(item: Instance) {
   const player = item.player;
@@ -28,7 +35,8 @@ function release(item: Instance) {
   }
 }
 function show(item: Instance, text: string) {
-  item.marker.setAttrs({ text, x: 0, y: 0, rotation: 0, opacity: 1 });
+  item.marker.text(text);
+  item.marker.getParent()?.setAttrs({ x: 0, y: 0, rotation: 0, opacity: 1 });
 }
 export function createCustomPlayback(
   rate: (id: string) => number,
@@ -46,7 +54,8 @@ export function createCustomPlayback(
         const { text, x = 0, y = 0, rotation = 0, opacity = 1 } = result;
         if (typeof text !== "string" || ![x, y, rotation, opacity].every(Number.isFinite))
           throw Error();
-        item.marker.setAttrs({ text, x, y, rotation, opacity });
+        item.marker.text(text);
+        item.marker.getParent()?.setAttrs({ x, y, rotation, opacity });
       }
     } catch {
       release(item);
@@ -65,15 +74,21 @@ export function createCustomPlayback(
     messages: StageUiMessages,
     values: NodeBindingValues | undefined,
     illustrations: boolean,
+    issues: FeedbackIssues,
+    readingsOnly: boolean,
   ) {
     labels = messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
-    for (const [id, item] of items)
-      if (!nodes.get(id)?.motion?.custom || renders.get(id)?.group !== item.owner) remove(id, item);
-    for (const [id, node] of nodes) {
+    if (!readingsOnly)
+      for (const [id, item] of items)
+        if (!nodes.get(id)?.motion?.custom || renders.get(id)?.group !== item.owner)
+          remove(id, item);
+    for (const id of (readingsOnly ? items : nodes).keys()) {
+      const node = nodes.get(id);
+      if (!node) continue;
       const rule = node.motion?.custom,
         owner = renders.get(id)?.group;
       if (!rule || !owner) continue;
-      const illustrative = Object.values(rule.params).every((v) => typeof v === "number");
+
       const key = effectKey(rule);
       let item = items.get(id);
       if (!item) {
@@ -84,18 +99,45 @@ export function createCustomPlayback(
           seconds: 0,
           speed: 0,
           values: {},
+          inputs: [],
         };
         items.set(id, item);
       }
+      if (!readingsOnly)
+        item.inputs = motionInputs({ custom: rule }).map(({ propertyId }) => ({
+          property: propertyId!,
+          issueKey: motionIssueKey(id, { propertyId: propertyId! }),
+        }));
+      let changed = false;
+      let problem: FeedbackIssues[string] | "empty" | "wrongType" | undefined;
+      for (const input of item.inputs) {
+        const value = values?.[id]?.[input.property],
+          issue = issues[input.issueKey];
+        if (!Object.is(value, input.value) || input.issue !== issue) changed = true;
+        input.value = value;
+        input.issue = issue;
+        problem ??=
+          issue ??
+          (value === null
+            ? "empty"
+            : value !== undefined && !Number.isFinite(value)
+              ? "wrongType"
+              : undefined);
+      }
+      if (readingsOnly && !changed) continue;
       const result = resolveEffect(rule, node.type, (property) => {
         const v = values?.[id]?.[property];
         return typeof v === "number" ? v : undefined;
       });
       item.key = key;
-      if (typeof result === "string") {
+      if (typeof result === "string" || problem) {
         release(item);
         item.effect = undefined;
-        show(item, labels[result] + " " + key);
+        const reason =
+          typeof result === "string" && result !== "waitingEffect"
+            ? result
+            : (problem ?? "waitingEffect");
+        show(item, labels[reason] + " " + key);
         continue;
       }
       if (item.effect !== result.effect) {
@@ -104,9 +146,12 @@ export function createCustomPlayback(
         item.seconds = 0;
         item.failed = false;
       }
+      const isStatic = (!illustrations && !item.inputs.length) || staticMode(id);
+      if (item.isStatic !== isStatic) item.failed = false;
+      item.isStatic = isStatic;
       if (item.failed) continue;
       item.values = result.values;
-      if ((!illustrations && illustrative) || staticMode(id)) release(item);
+      if (isStatic) release(item);
       else {
         item.speed = rate(id);
         try {
