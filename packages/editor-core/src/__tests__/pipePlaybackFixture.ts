@@ -853,7 +853,9 @@ export async function verifyFeedback(
     propertyId: "active:low",
     running: false,
   });
-  await click("editRotation");
+  await click("inspectRule");
+  await click("locatePolicy-feedback");
+  await vi.waitFor(() => expect(document.activeElement).toBe(control("feedback-empty")));
   await set("feedbackField", "runningStatus");
   await set("runningValue", "42");
   await set("offlineValue", "17");
@@ -938,6 +940,7 @@ export async function verifyFeedback(
     offline: 17,
   });
   expect(read().nodes[0]?.businessData.dataBindings).toEqual([]);
+  await click("inspectRule");
   expect(executor.mock.calls.length).toBe(before);
   await display();
   await vi.waitFor(() => expect(marker()).toContain(tabName === "动效" ? "离线" : "Offline"));

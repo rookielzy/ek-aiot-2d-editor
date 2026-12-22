@@ -100,7 +100,7 @@ function NodeTabs({
   useEffect(() => {
     if (request) {
       setActiveTab("motion");
-      setShortcut(request);
+      setShortcut(request.locate ? undefined : request);
     }
   }, [request]);
   const supportsFlow = isRoute || renderType === "pipe_path";
@@ -130,7 +130,7 @@ function NodeTabs({
               name="inspectRule"
               onClick={() => nav?.inspect?.(node.id)}
             >
-              {messages.sidebar.motionTab === "动效" ? "规则诊断" : "Inspect rules"}
+              {messages.sidebar.rotationFeedback.inspectRules}
             </button>
           ) : null}
           {editable && (

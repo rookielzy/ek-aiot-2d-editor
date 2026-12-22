@@ -46,7 +46,7 @@ export type MotionChoice =
   | "emphasis"
   | "trace"
   | "flow";
-export type MotionRequest = { nodeId: string; propertyId?: string };
+export type MotionRequest = { locate?: boolean; nodeId: string; propertyId?: string };
 type MotionStart =
   | { mechanical: Mechanical["kind"]; field: string | undefined }
   | { deviceStates: true }

@@ -13,7 +13,7 @@ import type {
   ReadingDiagnostic,
 } from "../types/runtime";
 import type { createRotationPlayback } from "../stage/createStage/rotationPlayback";
-import { evaluateCondition, type ConditionResult } from "./conditions";
+import { evaluateCondition, type MotionCondition, type ConditionResult } from "./conditions";
 import {
   evaluateRotationFeedback,
   evaluateRotationParameter,
@@ -27,8 +27,25 @@ export interface MotionSources {
   canRead?: (nodeId: string, propertyId: string, device?: MotionDevice) => boolean;
 }
 type Playback = ReturnType<ReturnType<typeof createRotationPlayback>["inspect"]>;
-function results(tree: ConditionResult): (boolean | null)[] {
-  return [tree.result, ...(tree.children?.flatMap(results) ?? [])];
+interface ConditionStep {
+  path: string;
+  op: MotionCondition["op"];
+  field?: string;
+  result: boolean | null;
+}
+function results(node: MotionCondition, tree: ConditionResult, path = "1"): ConditionStep[] {
+  const field =
+    "device" in node
+      ? [node.device.connectionId, node.device.deviceId, node.propertyId].join(" / ")
+      : undefined;
+  const step = { path, op: node.op, field, result: tree.result };
+  if (!("children" in node)) return [step];
+  return [
+    step,
+    ...node.children.flatMap((child, i) =>
+      results(child, tree.children![i]!, path + "." + (i + 1)),
+    ),
+  ];
 }
 export type MotionReport = ReturnType<typeof inspectMotion>;
 export function inspectMotion(
@@ -40,12 +57,12 @@ export function inspectMotion(
   sources: MotionSources,
   source: "simulation" | "design" | "live" | "illustration",
   paused: boolean,
-  mode: string,
+  mode: "full" | "reduced" | "static",
 ) {
   const id = node.id;
   const rule = node.motion?.rotation;
   function input(
-    slot: string,
+    slot: "feedback" | "parameter" | "condition" | "direction" | "style",
     field: { propertyId: string; device?: MotionDevice },
     value?: BindingRuntimeValue,
     issue?: FeedbackIssues[string],
@@ -100,6 +117,7 @@ export function inspectMotion(
     const conditions =
       rule.conditions &&
       results(
+        rule.conditions,
         evaluateCondition(rule.conditions, (leaf) => {
           const value = read(motionFieldKey(leaf)),
             issue = issues[motionIssueKey(id, leaf)],
@@ -125,33 +143,39 @@ export function inspectMotion(
     const direction =
       rule.directionInput && mapDirection(rule.directionInput, target?.directionValue);
     const feedback = rule.feedback && evaluateRotationFeedback(rule.feedback, target?.value);
+    const run =
+      rule.feedback && resolveRotationInput(rule, "feedback", target?.value, target?.issue);
     const degraded =
       inputs.some((i) => i.quality !== "ok" && i.quality !== "waiting") ||
+      run?.reason ||
       numeric.reason ||
       (parameter && target?.numeric !== undefined && !mapped) ||
       (rule.directionInput && target?.directionValue !== undefined && !direction);
-    const status = !rule.enabled
-      ? "disabled"
-      : source === "design"
-        ? "design"
-        : rule.target && rule.target.kind !== "marker" && target && !target.part
-          ? "missingPart"
-          : Number.isFinite(target?.deadline) && !target?.value
-            ? "delayed"
-            : degraded
-              ? "degraded"
-              : (body?.ended ??
-                (!body
-                  ? inputs.some((i) => i.quality === "waiting")
-                    ? "waiting"
-                    : "stopped"
-                  : paused
-                    ? "paused"
-                    : "playing"));
+    function playbackState() {
+      if (!rule?.enabled) return "disabled";
+      if (source === "design") return "design";
+      if (rule.target && rule.target.kind !== "marker" && target && !target.part)
+        return "missingPart";
+      if (target?.delayed) return "delayed";
+      if (!body) return inputs.some((i) => i.quality === "waiting") ? "waiting" : "stopped";
+      if (body.ended) return body.ended;
+      if (paused) return "paused";
+      return body.moving ? "playing" : body.angle ? "positioned" : "stopped";
+    }
+    const playback = playbackState();
+    const status =
+      degraded && ["stopped", "playing", "waiting", "positioned"].includes(playback)
+        ? "degraded"
+        : playback;
     const allowed = inputs.every((i) => i.visible);
     return {
       status,
+      playback,
       feedback,
+      feedbackIssue: run?.reason,
+      feedbackFallback: typeof run?.action === "object" ? "substitute" : run?.action,
+      effectiveFeedback:
+        rule.feedback && run?.action && evaluateRotationFeedback(rule.feedback, run.effective),
       target: rule.target?.kind ?? "body",
       conditions,
       inputs,
@@ -172,10 +196,8 @@ export function inspectMotion(
           ? { value: direction.value, direction: direction.direction }
           : {}),
       },
-      elapsedMs: body?.rule.timing ? body.elapsedMs : undefined,
-      ...(allowed && body
-        ? { degrees: body.render.primaryShape.rotation(), current: body.state.current }
-        : {}),
+      elapsedMs: body?.elapsedMs,
+      ...(allowed && body ? { degrees: body.degrees, current: body.current } : {}),
     };
   }
   const styles = (node.motion?.styles ?? []).map((rule) => {

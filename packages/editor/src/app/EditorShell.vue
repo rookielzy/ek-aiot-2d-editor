@@ -785,13 +785,13 @@ watch(motionMenu, (button, _, cleanup) => {
       ),
     );
 });
-function openMotion(nodeId: string, propertyId?: string) {
+function openMotion(nodeId: string, propertyId?: string, locate = false) {
   if (!canOpenMotion.value || rotationEditor.getSnapshot()) return;
   store.setSelectedNodeIds([nodeId]);
   selectedBinding.value = null;
   showPropertiesWorkspace();
   requestPanels({ properties: true, ...(narrowShell ? { resources: false } : {}) });
-  motionRequest.value = { nodeId, propertyId };
+  motionRequest.value = { nodeId, propertyId, locate };
 }
 const inspectId = ref("");
 const view = shallowRef<InspectorView>();
@@ -829,10 +829,22 @@ watch(
     if (stage) cleanup(observeMotion(stage, id, en, (v) => (view.value = v)));
   },
 );
+function locateInput(field: string) {
+  if (!canOpenMotion.value || rotationEditor.getSnapshot()) return;
+  const id = inspectId.value;
+  const rule = store.nodes.find((n) => n.id === id)?.motion?.rotation;
+  if (!rule) return;
+  inspectRule("");
+  openMotion(id, undefined, true);
+  void nextTick(() => {
+    if (canOpenMotion.value && store.selectedNodeIds[0] === id)
+      rotationEditor.open(id, rule, undefined, undefined, field);
+  });
+}
 function locateRule(index?: number) {
   const id = inspectId.value;
   inspectRule("");
-  openMotion(id);
+  openMotion(id, undefined, true);
   void nextTick(() =>
     shellRoot.value
       ?.querySelector<HTMLElement>(
@@ -1151,6 +1163,11 @@ defineExpose({
                     >
                       {{ english ? "Rotation settings" : "定位旋转设置" }}
                     </button>
+                    <template v-for="link in view.links" :key="link.name">
+                      <button type="button" :name="link.name" @click="locateInput(link.field)">
+                        {{ link.label }}
+                      </button>
+                    </template>
                     <button
                       v-for="(s, i) in view.report.styles"
                       :key="s.id"

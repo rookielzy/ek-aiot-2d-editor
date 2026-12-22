@@ -859,7 +859,25 @@ export function createRotationPlayback(
     inspect(node: NodeInstance) {
       const target = targets.get(node);
       const body = bodies.get(node);
-      return { target, body };
+      return {
+        target: target && {
+          value: target.value,
+          issue: target.issue,
+          numeric: target.numeric,
+          numericIssue: target.numericIssue,
+          directionValue: target.directionValue,
+          part: !!target.part,
+          delayed: Number.isFinite(target.deadline) && !target.value,
+        },
+        body: body && {
+          degrees: body.render.primaryShape.rotation(),
+          current: body.state.current,
+          elapsedMs: body.rule.timing ? body.elapsedMs : undefined,
+          ended: body.ended,
+          moving: needsRotationFrame(body),
+          angle: body.state.angle,
+        },
+      };
     },
     setReplayTime,
     advanceReplay,

@@ -130,7 +130,7 @@ const shortcut = ref<import("@ek-aiot/2d-editor-core").MotionRequest>();
 watch(
   () => nav?.request.value,
   (request) => {
-    shortcut.value = request;
+    shortcut.value = request?.locate ? undefined : request;
     if (request && request.nodeId === selectedNode.value?.id) activeTab.value = "motion";
   },
   { immediate: true },
@@ -219,7 +219,7 @@ const selectedMaterialWarning = computed(() => {
             name="inspectRule"
             @click="nav?.inspect?.(selectedNode.id)"
           >
-            {{ sidebarMessages.motionTab === "动效" ? "规则诊断" : "Inspect rules" }}
+            {{ sidebarMessages.rotationFeedback.inspectRules }}
           </button>
           <MotionPicker
             v-if="editable && activeTab === 'motion'"

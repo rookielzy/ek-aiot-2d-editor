@@ -150,6 +150,14 @@ watch(
       return;
     }
     shell = form.value?.closest<HTMLElement>(".ek-shell") ?? null;
+    const field = editor.getSnapshot()?.focusField;
+    const control = field && form.value?.elements.namedItem(field);
+    if (!leaving && control instanceof HTMLElement) {
+      for (let parent = control.parentElement; parent; parent = parent.parentElement)
+        if (parent instanceof HTMLDetailsElement) parent.open = true;
+      control.focus();
+      return;
+    }
     form.value
       ?.querySelector<HTMLElement>(
         leaving

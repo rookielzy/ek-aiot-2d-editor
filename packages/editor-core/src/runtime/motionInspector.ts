@@ -1,3 +1,4 @@
+import { operators } from "./conditions";
 import type { MotionReport } from "./motionDiagnostics";
 import type { StageHandle } from "../stage/createStage/publicTypes";
 
@@ -7,6 +8,9 @@ const zh: Record<string, string> = {
   impeller: "叶轮",
   marker: "状态标记",
   valve: "阀柄",
+  all: "全部满足",
+  any: "任一满足",
+  not: "取反",
   design: "设计态",
   simulation: "模拟",
   live: "实时",
@@ -17,6 +21,7 @@ const zh: Record<string, string> = {
   waiting: "等待首包",
   paused: "暂停",
   playing: "播放中",
+  positioned: "已到位",
   stopped: "停止",
   completed: "已完成",
   running: "运行",
@@ -81,20 +86,37 @@ export function describeMotion(report: MotionReport, en: boolean) {
   ];
   const states: string[] = [];
   if (r) {
-    states.push(label(r.status), ...r.inputs.map((i) => i.propertyId + " " + label(i.quality)));
+    states.push(
+      label(r.playback),
+      label(r.status),
+      ...r.inputs.map((i) => i.propertyId + " " + label(i.quality)),
+    );
     lines.push(
       label(r.target) + " · " + (en ? "Rotation" : "旋转") + " · " + label(r.status),
       ...r.inputs.map(field),
     );
     if (r.feedback) lines.push(label("feedback") + " → " + label(r.feedback));
-    if (r.conditions)
+    if (r.feedbackFallback)
       lines.push(
-        label("condition") +
-          " → " +
-          r.conditions.map((v) => (v === null ? "?" : v ? "✓" : "✗")).join(" / "),
+        label("feedback") +
+          " · " +
+          label(r.feedbackFallback) +
+          (r.feedbackFallback === "substitute" && r.effectiveFeedback
+            ? " → " + label(r.effectiveFeedback)
+            : ""),
       );
+    if (r.playback !== r.status) lines.push(label(r.playback));
+    for (const { path, field, op, result } of r.conditions ?? []) {
+      const operator =
+        op === "all" || op === "any" || op === "not" ? label(op) : operators[op][en ? 1 : 0];
+      const line = [path, field, operator, result === null ? "?" : result ? "✓" : "✗"]
+        .filter(Boolean)
+        .join(" · ");
+      lines.push(line);
+      states.push(path + " " + (result === null ? "?" : result ? "✓" : "✗"));
+    }
     if (r.parameterIssue) lines.push(label("parameter") + " · " + label(r.parameterIssue));
-    if (r.fallback) lines.push(label(r.fallback));
+    if (r.fallback) lines.push(label("parameter") + " · " + label(r.fallback));
     if (r.parameter)
       lines.push(
         r.parameter.source +
@@ -139,9 +161,37 @@ export function describeMotion(report: MotionReport, en: boolean) {
       ),
     );
   }
-  return { text: lines.join("\n"), state: states.join(" · ") };
+  const links: { field: string; name: string; label: string }[] = [];
+  for (const slot of ["feedback", "parameter", "direction", "condition"] as const) {
+    const i = r?.inputs.find((item) => item.slot === slot);
+    if (!i) continue;
+    links.push({
+      field:
+        slot === "condition"
+          ? "rotationDriver"
+          : slot === "direction"
+            ? "directionSource"
+            : slot + "Field",
+      name: "locateInput-" + slot,
+      label: (en ? "Locate " : "定位 ") + label(slot) + " · " + i.propertyId,
+    });
+    if (slot === "feedback" || slot === "parameter") {
+      const reason = slot === "feedback" ? r?.feedbackIssue : r?.parameterIssue;
+      links.push({
+        field: slot + "-" + (reason ?? "empty"),
+        name: "locatePolicy-" + slot,
+        label: label(slot) + (en ? " fallback" : "失效策略"),
+      });
+    }
+  }
+  return { text: lines.join("\n"), state: states.join(" · "), links };
 }
-export type InspectorView = { report: MotionReport; text: string; recent: string[] };
+export type InspectorView = {
+  links: ReturnType<typeof describeMotion>["links"];
+  report: MotionReport;
+  text: string;
+  recent: string[];
+};
 export function observeMotion(
   stage: Pick<StageHandle, "inspectMotion">,
   id: string,
@@ -153,13 +203,13 @@ export function observeMotion(
   function sample() {
     const report = stage.inspectMotion?.(id);
     if (!report) return update(undefined);
-    const { text, state } = describeMotion(report, en);
+    const { text, state, links } = describeMotion(report, en);
     if (last !== state) {
       recent.unshift(new Date().toLocaleTimeString() + " · " + state);
       recent.length = Math.min(recent.length, 12);
       last = state;
     }
-    update({ report, text, recent: [...recent] });
+    update({ report, text, links, recent: [...recent] });
   }
   sample();
   const timer = setInterval(sample, 250);

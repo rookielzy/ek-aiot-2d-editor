@@ -1816,6 +1816,17 @@ it("rotates only a matching host impeller and retains static feedback on a versi
   const send = (run: number | null, speed = 30) =>
     handle.setBindingValues({}, { device: { run, speed } });
   const read = () => handle.stage.findOne<Konva.Text>(".rotation-feedback")?.text();
+  handle.setBindingValues({}, { device: { run: 42, speed: null } });
+  const report = handle.inspectMotion?.("device")?.rotation;
+  expect(report).toMatchObject({
+    target: "impeller",
+    feedback: "running",
+    status: "degraded",
+    playback: "stopped",
+    parameterIssue: "empty",
+  });
+  expect(report?.inputs[0]).not.toHaveProperty("value");
+  expect(pending.size).toBe(0);
   send(42);
   const rotor = handle.stage.findOne(".pump-impeller")!;
   expect(rotor.isListening()).toBe(false);
@@ -3197,11 +3208,21 @@ it("keeps fallback local to the failed input and never simulates a disconnect", 
   expect(pending.size).toBe(0);
   send();
   expect(label()).toMatch(/运行.*替代.*15/);
+  expect(handle.inspectMotion?.("device")?.rotation).toMatchObject({
+    status: "degraded",
+    playback: "playing",
+    fallback: "substitute",
+  });
   expect(label()).not.toContain("实测");
   send("bad");
   expect(label()).toContain("异常");
   expect(pending.size).toBe(0);
   send(30, 8);
+  expect(handle.inspectMotion?.("device")?.rotation).toMatchObject({
+    feedback: "unmatched",
+    feedbackFallback: "stop",
+    playback: "stopped",
+  });
   expect(label()).toContain("停播");
   handle.setBindingValues({}, {}, undefined, undefined, { device: "missingDevice" });
   expect(label()).toContain("缺少设备");
@@ -3821,7 +3842,7 @@ it("seeks across delayed entry and hysteresis on the simulation clock", () => {
   handle.seekSimulation(frames, 1200);
   expect(handle.inspectMotion?.("device")?.rotation).toMatchObject({
     status: "delayed",
-    conditions: [true],
+    conditions: [{ path: "1", op: "gt", field: "a / pump / v", result: true }],
   });
   expect(angle()).toBe(0);
   handle.seekSimulation(frames, 2000);

@@ -857,9 +857,15 @@ function ReactEditorShellContent({
     };
   }, [controller]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = runtimeProjection.current;
-    if (!live && baseBindingValues === undefined && !previous) return;
+    if (!live && baseBindingValues === undefined && !previous) {
+      stageRef.current?.setMotionSources?.({
+        bindings: snapshot.document.dataSources.bindings,
+        canRead: canReadMotionValue,
+      });
+      return;
+    }
 
     // The controller also stores the stage projection. Never reuse those output
     // values as host input after a rebind, a removed reading or a mode change.
@@ -994,9 +1000,17 @@ function ReactEditorShellContent({
     }
     if (stageRef.current) return observeMotion(stageRef.current, inspectId, english, setView);
   }, [inspectId, english, diagnosticNodes, canReadMotionValue]);
+  function locateInput(field: string) {
+    if (!canOpenMotion || rotationEditor.getSnapshot()) return;
+    const rule = diagnosticNodes.find((n) => n.id === inspectId)?.motion?.rotation;
+    if (!rule) return;
+    setInspectId("");
+    openMotion(inspectId, undefined, true);
+    rotationEditor.open(inspectId, rule, undefined, undefined, field);
+  }
   function locateRule(index?: number) {
     setInspectId("");
-    openMotion(inspectId);
+    openMotion(inspectId, undefined, true);
     queueMicrotask(() =>
       shellRoot.current
         ?.querySelector<HTMLElement>(
@@ -1019,13 +1033,13 @@ function ReactEditorShellContent({
       openMotion,
     );
   }, [canOpenMotion, snapshot.document.nodes, snapshot.materials, rotationEditor, openMotion]);
-  function openMotion(nodeId: string, propertyId?: string) {
+  function openMotion(nodeId: string, propertyId?: string, locate = false) {
     if (!canOpenMotion || rotationEditor.getSnapshot()) return;
     controller.actions.setSelectedNodeIds([nodeId]);
     setSelectedBinding(null);
     showRightWorkspace("properties");
     requestPanels({ properties: true, ...(narrowShell.current ? { resources: false } : {}) });
-    setMotionRequest({ nodeId, propertyId });
+    setMotionRequest({ nodeId, propertyId, locate });
   }
   useEffect(() => {
     if (!canOpenMotion || motionRequest?.nodeId !== snapshot.singleSelectedNode?.id)
@@ -1232,9 +1246,8 @@ function ReactEditorShellContent({
                           inspectId
                             ? ""
                             : (
-                                diagnosticNodes.find(
-                                  (n) => n.id === snapshot.singleSelectedNode?.id,
-                                ) ?? diagnosticNodes[0]!
+                                diagnosticNodes.find((n) => n.id === snapshot.selectedNodeIds[0]) ??
+                                diagnosticNodes[0]!
                               ).id,
                         )
                       }
@@ -1274,6 +1287,16 @@ function ReactEditorShellContent({
                                     {english ? "Rotation settings" : "定位旋转设置"}
                                   </button>
                                 )}
+                                {view.links.map((link) => (
+                                  <button
+                                    type="button"
+                                    key={link.name}
+                                    name={link.name}
+                                    onClick={() => locateInput(link.field)}
+                                  >
+                                    {link.label}
+                                  </button>
+                                ))}
                                 {view.report.styles.map((s, i) => (
                                   <button key={s.id} type="button" onClick={() => locateRule(i)}>
                                     {english ? "Settings" : "定位"} · {s.name}

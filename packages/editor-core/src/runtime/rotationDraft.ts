@@ -70,6 +70,7 @@ type Values = {
   Pick<RotationRule, "direction" | "enabled" | "feedback" | "target">;
 
 interface Draft {
+  focusField?: string;
   nodeId: string;
   saved?: RotationRule;
   values: Values;
@@ -687,6 +688,7 @@ export function createRotationEditor(
     original?: DeepReadonly<RotationRule>,
     feedback?: RotationFeedback,
     preset?: RotationRule,
+    focusField?: string,
   ) {
     const saved = original && copyRotation(original);
     if (quickPreview || transformPreview) project(null);
@@ -694,6 +696,7 @@ export function createRotationEditor(
     quickPreview = false;
     update({
       nodeId,
+      focusField,
       saved,
       values: {
         ...fields(preset ?? saved ?? DEFAULT_ROTATION),
