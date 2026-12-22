@@ -1127,7 +1127,7 @@ defineExpose({
                   @click="updateRow(i, 'sample')"
                 >
                   {{ sim.sample }}</button
-                ><span role="status" v-if="row.unavailable">{{ sim.unavailable }}</span>
+                ><span v-if="row.unavailable" role="status">{{ sim.unavailable }}</span>
               </fieldset>
             </section>
             <details
