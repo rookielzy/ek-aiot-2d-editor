@@ -1,5 +1,6 @@
 import {
   usesLiveInput,
+  restoreScenarioRows,
   createScenarioPlayer,
   emptyScenario,
   type ScenarioState,
@@ -793,8 +794,16 @@ function ReactEditorShellContent({
 
   const [rows, setRows] = useState<SimulationRow[] | null>(null);
   const [scenario, setScenario] = useState<ScenarioState>(emptyScenario);
-  const player = useMemo(() => createScenarioPlayer(() => stageRef.current, setScenario), []);
-  useLayoutEffect(() => () => player.stop(), [player]);
+  const player = useMemo(
+    () =>
+      createScenarioPlayer(
+        () => stageRef.current,
+        setScenario,
+        (inputs) => setRows((rows) => rows && restoreScenarioRows(rows, inputs)),
+      ),
+    [],
+  );
+  useLayoutEffect(() => () => player.stopClock(), [player]);
   const scenarios = snapshot.document.canvas.motion?.scenarios ?? [];
   const sim = simulationLabels[locale ?? "zh-CN"];
   const canSimulate = useMemo(
@@ -808,10 +817,10 @@ function ReactEditorShellContent({
     if (rows) applyRows(null);
   }, [allowSimulation, shellMode, snapshot.documentRevision, effectiveViewer.previewSource]);
   function applyRows(next: SimulationRow[] | null) {
-    if (next) player.stop();
+    if (next) player.stopClock();
     else player.close();
     setRows(next);
-    stageRef.current?.setMotionSimulation(next ? simulationFrame(snapshot.document, next) : null);
+    if (next) stageRef.current?.setMotionSimulation(simulationFrame(snapshot.document, next));
   }
   function readSimulationRows() {
     return simulationRows(
@@ -1288,7 +1297,7 @@ function ReactEditorShellContent({
                               value={scenario.rate}
                               onChange={(e) => player.configure({ rate: Number(e.target.value) })}
                             >
-                              {[0.5, 1, 2].map((rate) => (
+                              {MOTION_PREVIEW_RATES.map((rate) => (
                                 <option key={rate} value={rate}>
                                   {rate}×
                                 </option>

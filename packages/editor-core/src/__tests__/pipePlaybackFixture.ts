@@ -1293,7 +1293,7 @@ export async function verifyMultipleDevices(
 export async function verifyScenario(
   ...[container, , run, history, read]: Parameters<typeof verifyRotation>
 ) {
-  const { click, set } = rotationControls(container, run);
+  const { click, set, control } = rotationControls(container, run);
   const originalDocument = JSON.stringify(read());
   await click("simulateInputs");
   await set("simulationValue-0", "42");
@@ -1305,11 +1305,13 @@ export async function verifyScenario(
       .text();
   expect(point()).toMatch(/模拟|Simulated/);
   expect(point()).toContain("42.0");
+  await set("simulationValue-1", "30");
   await set("scenarioName", "Pump");
   await set("scenarioTime", "1000");
   await click("recordFrame");
   await set("simulationType-0", "offline");
   expect(point()).toContain("--");
+  await set("simulationValue-1", "");
   await set("scenarioTime", "2000");
   await click("recordFrame");
   await click("saveScenario");
@@ -1317,8 +1319,11 @@ export async function verifyScenario(
   await click("simulateInputs");
   await set("loadScenario", "Pump");
   await set("scenarioSeek", "1000");
+  expect(control("simulationValue-1").value).toBe("30");
+  expect(control("scenarioTime").value).toBe("1000");
   expect(point()).toContain("42.0");
   await set("scenarioSeek", "2000");
+  expect(control("simulationType-1").value).toBe("empty");
   expect(point()).toContain("--");
   await click("simulateInputs");
   await run(() => history.undo());

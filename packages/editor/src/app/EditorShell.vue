@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  restoreScenarioRows,
   createScenarioPlayer,
   emptyScenario,
   type ScenarioState,
@@ -489,8 +490,11 @@ const player = createScenarioPlayer(
   (s) => {
     scenario.value = s;
   },
+  (inputs) => {
+    if (rows.value) rows.value = restoreScenarioRows(rows.value, inputs);
+  },
 );
-onBeforeUnmount(player.stop);
+onBeforeUnmount(player.stopClock);
 const scenarios = computed(() => store.canvas.motion?.scenarios ?? []);
 function saveScenario() {
   edit((actions) =>
@@ -505,10 +509,10 @@ const canSimulate = computed(
     collectRequiredBindingSources(store.document).length > 0,
 );
 function applyRows(next: SimulationRow[] | null) {
-  if (next) player.stop();
+  if (next) player.stopClock();
   else player.close();
   rows.value = next;
-  stageHandle.value?.setMotionSimulation(next ? simulationFrame(store.document, next) : null);
+  if (next) stageHandle.value?.setMotionSimulation(simulationFrame(store.document, next));
 }
 function readSimulationRows() {
   return simulationRows(
@@ -527,13 +531,12 @@ function updateRow(i: number, kind: SimulationRow["kind"] | "sample", value?: st
   if (rows.value) applyRows(updateSimulationRow(rows.value, i, kind, value, readSimulationRows));
 }
 watch(
-  () =>
-    [
-      props.mode,
-      props.allowSimulation,
-      store.documentRevision,
-      effectiveViewer.value.previewSource,
-    ] as const,
+  [
+    () => props.mode,
+    () => props.allowSimulation,
+    () => store.documentRevision,
+    () => effectiveViewer.value.previewSource,
+  ],
   () => {
     if (rows.value) applyRows(null);
   },
@@ -1154,7 +1157,7 @@ defineExpose({
                       player.configure({ rate: Number(($event.target as HTMLSelectElement).value) })
                     "
                   >
-                    <option v-for="rate in [0.5, 1, 2]" :key="rate" :value="rate">
+                    <option v-for="rate in MOTION_PREVIEW_RATES" :key="rate" :value="rate">
                       {{ rate }}×
                     </option>
                   </select>

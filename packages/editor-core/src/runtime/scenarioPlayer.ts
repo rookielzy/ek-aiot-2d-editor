@@ -1,5 +1,5 @@
 import { createPlaybackClock } from "../stage/createStage/playbackClock";
-import type { SimulationScenario } from "../types/scenario";
+import type { ScenarioInput, SimulationScenario } from "../types/scenario";
 import type { StageHandle } from "../stage/createStage/publicTypes";
 import { captureScenarioFrame, projectScenarioInputs, type SimulationRow } from "./simulation";
 import { validScenarios } from "../types/scenario";
@@ -17,12 +17,25 @@ export type ScenarioState = SimulationScenario & Omit<typeof emptyScenario, "fra
 export function createScenarioPlayer(
   stage: () => Pick<StageHandle, "seekSimulation" | "setMotionSimulation"> | null | undefined,
   notify: (s: ScenarioState) => void,
+  restore?: (inputs: readonly ScenarioInput[]) => void,
 ) {
   let state: ScenarioState = emptyScenario;
   let projected: Parameters<StageHandle["seekSimulation"]>[0] = [];
+  let frameIndex = -1;
+  function show(position: number, force = false) {
+    stage()?.seekSimulation(projected, position);
+    const before = frameIndex;
+    if (force) frameIndex = -1;
+    while (frameIndex + 1 < state.frames.length && state.frames[frameIndex + 1]!.at <= position)
+      frameIndex++;
+    if (force || before !== frameIndex) {
+      restore?.(state.frames[frameIndex]?.inputs ?? []);
+      update({ time: Math.round(position) });
+    }
+  }
   const clock = createPlaybackClock((seconds) => {
     const position = Math.min(state.duration, state.position + seconds * 1000 * state.rate);
-    stage()?.seekSimulation(projected, position);
+    show(position);
     const playing = position < state.duration;
     if (!playing) clock.setRunning(false);
     update({ position, playing });
@@ -31,12 +44,12 @@ export function createScenarioPlayer(
     state = { ...state, ...patch };
     notify(state);
   }
-  function stop() {
+  function stopClock() {
     clock.setRunning(false);
     if (state.playing) update({ playing: false });
   }
   function pause() {
-    stop();
+    stopClock();
     stage()?.setMotionSimulation(null);
   }
   function close() {
@@ -44,7 +57,7 @@ export function createScenarioPlayer(
     projected = [];
     update(emptyScenario);
   }
-  function load(
+  function prepare(
     snapshot: Parameters<typeof projectScenarioInputs>[0],
     scenario?: SimulationScenario,
   ) {
@@ -62,13 +75,14 @@ export function createScenarioPlayer(
       (a, b) => a.at - b.at,
     );
     if (!validScenarios([{ name: "draft", frames }])) return;
-    load(snapshot, { name: state.name, frames });
+    prepare(snapshot, { name: state.name, frames });
     update({ time: frame.at + 1000 });
     stage()?.setMotionSimulation(projected[frames.indexOf(frame)]!.frame);
   }
   function seek(position: number) {
-    stop();
-    stage()?.seekSimulation(projected, position);
+    if (!Number.isFinite(position) || position < 0) return;
+    stopClock();
+    show(position, true);
     update({ position });
   }
   function play() {
@@ -78,10 +92,13 @@ export function createScenarioPlayer(
     clock.setRunning(true);
   }
   return {
-    load,
+    load(snapshot: Parameters<typeof projectScenarioInputs>[0], scenario?: SimulationScenario) {
+      prepare(snapshot, scenario);
+      if (scenario) seek(0);
+    },
     record,
     play,
-    stop,
+    stopClock,
     pause,
     close,
     seek,

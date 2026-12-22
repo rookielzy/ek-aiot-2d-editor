@@ -1,3 +1,4 @@
+import { simulationKinds, type ScenarioFrame, type ScenarioInput } from "../types/scenario";
 import type { BindingRuntimeValue, BindingSource } from "../types/runtime";
 import {
   discoverDeviceRealtimeProperties,
@@ -70,7 +71,6 @@ export const simulationLabels = {
     mixed: "Mixed",
   },
 };
-import { simulationKinds, type ScenarioFrame, type ScenarioInput } from "../types/scenario";
 export { simulationKinds };
 export function captureScenarioFrame(at: number, rows: SimulationRow[]): ScenarioFrame {
   return {
@@ -81,12 +81,30 @@ export function captureScenarioFrame(at: number, rows: SimulationRow[]): Scenari
         connectionId,
         deviceId,
         propertyId,
-        kind,
+        kind: kind === "number" && value === null ? "empty" : kind,
         value,
       })),
   };
 }
 
+export function restoreScenarioRows(
+  rows: SimulationRow[],
+  inputs: readonly ScenarioInput[],
+): SimulationRow[] {
+  const key = ({ connectionId, deviceId, propertyId }: BindingSource) =>
+    JSON.stringify([connectionId, deviceId, propertyId]);
+  const bySource = new Map(inputs.map((input) => [key(input), input]));
+  return rows.map((row) => {
+    const input = bySource.get(key(row.source));
+    return {
+      ...row,
+      kind: input?.kind ?? "missing",
+      value: input?.value ?? null,
+      sampled: false,
+      unavailable: false,
+    };
+  });
+}
 type Kind = (typeof simulationKinds)[number];
 export interface SimulationRow {
   source: BindingSource;
