@@ -23,6 +23,7 @@
   - React / core 接入：`./integration-react.md#画布底图接入pdf-平面图`
   - Schema v6 与 `CanvasUnderlay` 字段：`./schema.md#画布底图canvasunderlay`
   - 常见问题（worker、CORS、文档体积）：`./faq.md`
+- [嵌入宿主动效控制示例](./motion-host.md)
 - 交互与快捷键：`./interactions.md`
 - FAQ：`./faq.md`
 - 维护指南（可选）：`./contributing.md`

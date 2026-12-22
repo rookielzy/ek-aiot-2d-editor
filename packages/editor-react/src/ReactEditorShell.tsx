@@ -1,4 +1,9 @@
 import {
+  createSetMotionEventsCommand,
+  type MotionEventRule,
+  type DocumentCommandExecutionResult,
+} from "@ek-aiot/2d-editor-core";
+import {
   showMotionManager,
   selectionMotionNotice,
   observeMotion,
@@ -165,6 +170,11 @@ const EMPTY_PIPE_BINDING_VALUES: PipeBindingValues = Object.freeze({});
 export type ReactEditorAgentConfigInput = AgentClientConfigInput<EditorDocument>;
 
 export type ReactEditorShellHandle = {
+  readonly exportDocument: () => EditorDocument;
+  readonly setMotionEvents: (
+    id: string,
+    events: readonly MotionEventRule[],
+  ) => DocumentCommandExecutionResult | undefined;
   readonly dataService: ReactEditorDataServiceFacet;
 };
 
@@ -660,14 +670,6 @@ function ReactEditorShellContent({
     [controller, dataService],
   );
 
-  useEffect(() => {
-    const handle: ReactEditorShellHandle = Object.freeze({ dataService: dataServiceFacet });
-    assignRef(shellRef, handle);
-    return () => {
-      assignRef(shellRef, null);
-    };
-  }, [shellRef, dataServiceFacet]);
-
   const edit = useCallback<ReactEditorShellContext["edit"]>(
     (operation) => {
       if (
@@ -680,6 +682,19 @@ function ReactEditorShellContent({
     },
     [controller],
   );
+
+  useEffect(() => {
+    const handle: ReactEditorShellHandle = Object.freeze({
+      dataService: dataServiceFacet,
+      exportDocument: () => controller.exportDocument(),
+      setMotionEvents: (id: string, events: readonly MotionEventRule[]) =>
+        edit((actions) => actions.execute(createSetMotionEventsCommand(id, events))),
+    });
+    assignRef(shellRef, handle);
+    return () => {
+      assignRef(shellRef, null);
+    };
+  }, [shellRef, dataServiceFacet, controller, edit]);
 
   const underlayRendererRef = useRef(underlayRenderer);
   underlayRendererRef.current = underlayRenderer;

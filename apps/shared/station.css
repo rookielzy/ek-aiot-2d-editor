@@ -32,3 +32,20 @@
   color: inherit;
   text-decoration: underline;
 }
+.motion-host-controls button {
+  color: inherit;
+  background: #164865;
+  border: 1px solid #5e879c;
+  border-radius: 5px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.motion-host-controls button:hover {
+  background: #12625e;
+}
+
+.motion-host-controls {
+  max-height: 45dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}

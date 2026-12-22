@@ -41,6 +41,8 @@ import {
   createSetMechanicalCommand,
   createSetRangeFillCommand,
   type BodyTransform,
+  createSetMotionEventsCommand,
+  type MotionEventRule,
   createManageMotionCommand,
   type MotionBatchAction,
   createSetRotationRuleCommand,
@@ -181,6 +183,8 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetRangeFillCommand(id, rule)),
     setBodyTransform: (id: string, rule: BodyTransform | null) =>
       execute(context, () => createSetBodyTransformCommand(id, rule)),
+    setMotionEvents: (id: string, events: readonly MotionEventRule[]) =>
+      execute(context, () => createSetMotionEventsCommand(id, events)),
     copyMotion: (command: DocumentCommand) => execute(context, () => command),
     manageMotion: (keys: string[], action: MotionBatchAction) =>
       execute(context, () => createManageMotionCommand(keys, action)),

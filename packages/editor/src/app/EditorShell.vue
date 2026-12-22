@@ -115,7 +115,7 @@ import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
-import { createRotationEditor } from "@ek-aiot/2d-editor-core";
+import { type MotionEventRule, createRotationEditor } from "@ek-aiot/2d-editor-core";
 import RotationDrawer from "./components/RotationDrawer.vue";
 import { attachMotionMenu, motionAvailable } from "@ek-aiot/2d-editor-core";
 import { motionNavigationKey, rotationEditorKey } from "./rotationEditor";
@@ -1040,6 +1040,9 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
+  exportDocument: () => store.exportDocument(),
+  setMotionEvents: (id: string, events: readonly MotionEventRule[]) =>
+    edit((actions) => actions.setMotionEvents(id, events)),
   inspectMotion: (id: string) => stageHandle.value?.inspectMotion?.(id),
   dataService: dataSourcesRuntime.shellDataService,
 });

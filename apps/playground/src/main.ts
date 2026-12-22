@@ -9,7 +9,29 @@ import { createEditorStore, EditorShell } from "@ek-aiot/2d-editor";
 
 import { createStationDocument } from "../../shared/station";
 import { mountStationControls, type StationProps } from "../../shared/stationControls";
-if (new URLSearchParams(location.search).get("demo") === "station") {
+import { mountMotionHost, type HostProps } from "../../shared/motionHostControls";
+if (new URLSearchParams(location.search).get("demo") === "motion-host") {
+  const root = document.getElementById("app")!;
+  mountMotionHost(root, (doc, initial, ready) => {
+    const props = shallowRef<HostProps>(initial);
+    const shell = shallowRef<InstanceType<typeof EditorShell> | null>(null);
+    const app = createApp({
+      setup() {
+        const storeId = "motion-host";
+        createEditorStore(storeId)().resetDocument(doc, storeId, "replace");
+        return () => h(EditorShell, { ...props.value, storeId, ref: shell, onStageReady: ready });
+      },
+    }).use(createPinia());
+    app.mount(root);
+    return {
+      shell: () => shell.value,
+      update: (value) => {
+        props.value = value;
+      },
+      destroy: () => app.unmount(),
+    };
+  });
+} else if (new URLSearchParams(location.search).get("demo") === "station") {
   const props = shallowRef<StationProps>();
   const initialDocument = createStationDocument();
   mountStationControls(document.getElementById("app")!, initialDocument, (value) => {
