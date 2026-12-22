@@ -1,14 +1,43 @@
 import { canEnableMotion, listMotionRules, type MotionRow } from "./motionManager";
 import { zh } from "./motionInspector";
 import type { MotionBatchAction } from "../commands/motionCommands";
+import { planMotionCopy, type CopyOptions, type DeviceLookup } from "../commands/motionCopy";
+import type { DocumentCommand } from "../commands/types";
 type Args = Parameters<typeof listMotionRules>;
 type Host = {
+  lookup: DeviceLookup;
+  copy: (command: DocumentCommand) => string | undefined;
   read: () => { doc: Args[0]; materials: Args[1]; inspect: Args[2]; revision: number };
   editable: () => boolean;
   apply: (keys: string[], action: MotionBatchAction) => void;
   locate: (id: string) => void;
 };
 const chinese = {
+  copy: "复制该对象全部动效",
+  adapt: "按目标设备适配",
+  visual: "仅视觉（数据待配置）",
+  full: "连同数据引用完整复制",
+  append: "追加",
+  replace: "替换同名",
+  overwrite: "覆盖全部",
+  external: "保留原引用",
+  remap: "批量重新映射",
+  compatible: "兼容",
+  repair: "待修复",
+  selectAll: "全选兼容项",
+  missing: "缺少字段或来源",
+  unit: "单位不符",
+  enum: "枚举语义不符",
+  mismatch: "字段类型不符",
+  part: "部件不符",
+  conflict: "已有单例规则",
+  invalid: "目标不支持",
+  unsupported: "无法保留原引用",
+  failed: "未应用，请刷新后重试",
+  applied: "已应用",
+  skipped: "跳过",
+  mode: "复制方式",
+  merge: "合并方式",
   title: "动效管理",
   refresh: "刷新",
   close: "关闭",
@@ -45,6 +74,31 @@ const chinese = {
   delete: "删除",
 };
 const english = {
+  copy: "Copy all object motion",
+  adapt: "Adapt to target device",
+  visual: "Visual only (inputs pending)",
+  full: "Copy with original references",
+  append: "Append",
+  replace: "Replace by name",
+  overwrite: "Overwrite all",
+  external: "Original references retained",
+  remap: "Remap fields",
+  compatible: "Compatible",
+  repair: "Needs repair",
+  selectAll: "Select compatible",
+  missing: "Missing field or source",
+  unit: "Unit mismatch",
+  enum: "Enum mismatch",
+  mismatch: "Type mismatch",
+  part: "Part mismatch",
+  conflict: "Singleton conflict",
+  invalid: "Unsupported target",
+  unsupported: "Cannot retain reference",
+  failed: "Not applied. Refresh and retry.",
+  applied: "Applied",
+  skipped: "Skipped",
+  mode: "Copy mode",
+  merge: "Merge mode",
   title: "Motion manager",
   refresh: "Refresh",
   close: "Close",
@@ -189,6 +243,146 @@ export function showMotionManager(
     }
     render();
   }
+  function copyPanel(row: MotionRow) {
+    if (!host.editable() || host.read().revision !== revision) return reload();
+    actions.replaceChildren();
+    list.replaceChildren();
+    summary.textContent = t("copy") + " · " + row.object;
+    const options: CopyOptions = {};
+    const completed = new Set<string>();
+    const mapping = new Map<string, string>();
+    function choice<K extends "mode" | "merge">(
+      key: K,
+      name: string,
+      values: NonNullable<CopyOptions[K]>[],
+    ) {
+      const el = element(actions, "select", "", control);
+      el.name = name;
+      el.setAttribute("aria-label", t(key));
+      for (const v of values) el.add(new Option(t(v), v));
+      el.onchange = () => {
+        options[key] = values[el.selectedIndex]!;
+        preview();
+      };
+    }
+    choice("mode", "copyMode", ["adapt", "visual", "full"]);
+    choice("merge", "copyMerge", ["append", "replace", "overwrite"]);
+    button(actions, "cancelCopy", messages.cancel, reload);
+    function plan() {
+      const state = host.read();
+      return planMotionCopy(state.doc, row.nodeId, state.materials ?? [], host.lookup, {
+        ...options,
+        mapping,
+      });
+    }
+    function preview() {
+      if (!host.editable() || host.read().revision !== revision) return reload();
+      list.replaceChildren();
+      const result = plan();
+      const remaining = result.rows.filter((item) => !completed.has(item.id));
+      if (completed.size) element(list, "p", t("applied") + " " + completed.size);
+      if (result.external.length)
+        element(list, "p", t("external") + " · " + result.external.join(", "), "ek-manager-alert");
+      if (result.local.length) {
+        const fields = element(list, "div", "", bar);
+        for (const key of result.local) {
+          const label = element(fields, "label", key + " → ", "ek-manager-body");
+          const input = element(label, "input", "", control);
+          input.value = mapping.get(key) ?? key;
+          input.oninput = () => {
+            dirty = true;
+            mapping.set(key, input.value.trim());
+            apply.disabled = true;
+          };
+        }
+        button(fields, "remapMotion", t("remap"), preview);
+      }
+      const controls = element(list, "div", "", bar);
+      const checks: HTMLInputElement[] = [];
+      const count = element(controls, "span");
+      const selected = () => checks.filter((c) => c.checked).map((c) => c.value);
+      let dirty = false;
+      function update() {
+        count.textContent =
+          t("compatible") +
+          " " +
+          checks.length +
+          " · " +
+          t("repair") +
+          " " +
+          (remaining.length - checks.length) +
+          " · " +
+          t("skipped") +
+          " " +
+          (remaining.length - selected().length);
+        apply.disabled = dirty || !selected().length;
+      }
+      button(controls, "selectCompatible", t("selectAll"), () => {
+        for (const c of checks) c.checked = true;
+        update();
+      });
+      const apply = button(controls, "confirmCopy", messages.confirm, () => {
+        if (!dialog.isConnected || !host.editable() || host.read().revision !== revision)
+          return reload();
+        const ids = selected();
+        const current = plan();
+        if (
+          dirty ||
+          JSON.stringify(current.rows) !== JSON.stringify(result.rows) ||
+          host.copy(current.command(ids)) !== "changed"
+        ) {
+          count.textContent = t("failed");
+          apply.disabled = true;
+          return;
+        }
+        if (ids.length < remaining.length) {
+          for (const id of ids) completed.add(id);
+          const state = host.read();
+          revision = state.revision;
+          rows = listMotionRules(state.doc, state.materials, state.inspect);
+          preview();
+          return;
+        }
+        reload();
+        summary.textContent =
+          t("applied") +
+          " " +
+          (completed.size + ids.length) +
+          " · " +
+          t("skipped") +
+          " " +
+          (remaining.length - ids.length) +
+          " · " +
+          summary.textContent;
+      });
+      for (const item of remaining) {
+        const line = element(list, "label", "", bar + " ek-manager-row");
+        const check = element(line, "input");
+        check.type = "checkbox";
+        check.name = "copyTarget";
+        check.value = item.id;
+        check.disabled = !!item.issues.length;
+        check.onchange = update;
+        if (!check.disabled) checks.push(check);
+        element(
+          line,
+          "span",
+          [item.name, item.id, item.device].filter(Boolean).join(" · "),
+          "ek-manager-body",
+        );
+        element(
+          line,
+          "span",
+          item.issues
+            .map((s) => s.replace(/^\w+/, (key) => t(key === "type" ? "mismatch" : key)))
+            .join(", ") || t("compatible"),
+          check.disabled ? "ek-manager-alert" : "ek-manager-muted",
+        );
+      }
+      update();
+    }
+    preview();
+  }
   function render() {
     actions.replaceChildren();
     list.replaceChildren();
@@ -294,6 +488,7 @@ export function showMotionManager(
             .join(" · "),
           ["pending", "error"].includes(row.status) ? "ek-manager-alert" : "ek-manager-muted",
         );
+        if (host.editable()) button(line, "copyMotion", t("copy"), () => copyPanel(row));
         if (host.editable())
           button(line, "locateMotion", messages.locate, () => {
             if (host.editable()) {

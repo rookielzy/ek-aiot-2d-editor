@@ -56,7 +56,8 @@ export function listMotionRules(
         devices = new Map<string, [string, string]>();
       for (const input of inputs) {
         const device = input.device ?? owner;
-        if (!device || !input.propertyId) pending = true;
+        if (!device || !input.propertyId || input.propertyId.startsWith("⟨pending⟩"))
+          pending = true;
         if (device && !Object.prototype.hasOwnProperty.call(connections, device.connectionId))
           invalid = true;
         const pair: [string, string] = [device?.connectionId ?? "", device?.deviceId ?? ""];

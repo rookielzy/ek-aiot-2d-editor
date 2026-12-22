@@ -1,5 +1,6 @@
 import { mechanicalProperties } from "../runtime/mechanical";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
+import { fieldMismatch } from "./motionCopy";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import { motionInputs, rotationInputs } from "../types/schema";
 import { isBindableDeviceNode, validateNodeDeviceBindingInput } from "../data-sources/bindings";
@@ -587,17 +588,7 @@ function compatibleFields(previous: DataDeviceRealtimeItem, target: DataDeviceRe
   return discoverDeviceRealtimeProperties(previous)
     .filter((field) => {
       const next = fields.get(field.key);
-      return (
-        next &&
-        field.valueType === next.valueType &&
-        field.unit === next.unit &&
-        field.enumEntries.length === next.enumEntries.length &&
-        field.enumEntries.every((entry) =>
-          next.enumEntries.some(
-            (candidate) => candidate.value === entry.value && candidate.desc === entry.desc,
-          ),
-        )
-      );
+      return next && !fieldMismatch(field, next);
     })
     .map((field) => field.key);
 }

@@ -1364,6 +1364,20 @@ export async function verifyMotionManager(
   await click("confirmMotion");
   expect(doc().nodes[0]?.motion?.rotation?.enabled).toBe(false);
   expect(doc().nodes[0]?.motion?.events?.[0]?.enabled).toBeUndefined();
+  await click("copyMotion");
+  expect(get("copyMode").value).toBe("adapt");
+  expect(get("copyMerge").value).toBe("append");
+  expect(get("confirmCopy").disabled).toBe(true);
+  await step(() => {
+    const mode = get("copyMode");
+    mode.value = "visual";
+    mode.dispatchEvent(new Event("change"));
+  });
+  await click("copyTarget");
+  expect(doc().nodes[1]?.motion).toBeUndefined();
+  await click("confirmCopy");
+  expect(doc().nodes[1]?.motion?.rotation?.feedback).toEqual({});
+  expect(doc().nodes[1]?.motion?.rotation?.enabled).toBe(false);
   await click("locateMotion");
   expect(selected()).toEqual(["device"]);
   await step(preview);

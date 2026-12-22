@@ -1,0 +1,186 @@
+// @vitest-environment node
+import { expect, it } from "vitest";
+import { collectRequiredBindingSources } from "../../runtime/requiredBindingKeys";
+import { createHeadlessEditor, planMotionCopy, type CopyOptions } from "../../headless";
+import { device, playbackDocument } from "../../__tests__/pipePlaybackFixture";
+
+const part = { partId: "impeller", version: "1", pivotX: 50, pivotY: 50, radius: 30 };
+const materials = [{ type: "pump", impeller: part }];
+function pumps(count: number) {
+  const doc = playbackDocument(createHeadlessEditor().exportDocument());
+  doc.nodes = Array.from({ length: count + 1 }, (_, i) => ({
+    ...device(),
+    type: "pump",
+    id: i ? "p" + i : "device",
+    businessData: { dataBindings: [] },
+  }));
+  for (const { id } of doc.nodes.slice(1))
+    doc.dataSources.bindings[id] = { nodeId: id, connectionId: "station", deviceId: id };
+  doc.nodes[0]!.motion = {
+    rotation: {
+      enabled: true,
+      rpm: 10,
+      pivotX: 50,
+      pivotY: 50,
+      direction: "clockwise",
+      target: { kind: "impeller", partId: "impeller", version: "1" },
+      feedback: { propertyId: "runningStatus", running: 1 },
+      parameter: { target: "rpm", source: "direct", followMs: 0, propertyId: "rpm" },
+    },
+  };
+  return createHeadlessEditor({ initialDocument: doc });
+}
+function lookup(connection: string, deviceId: string) {
+  return {
+    deviceId,
+    runningStatus: 1,
+    runningStatusEnum: [],
+    data: [
+      {
+        key: ["p19", "p20", "p3x"].includes(deviceId) ? "speed" : "rpm",
+        desc: connection,
+        value: 12,
+        valueType: "number" as const,
+        unit: "rpm",
+      },
+    ],
+  };
+}
+it("applies only selected compatible pumps atomically and undoes all 18 together", () => {
+  const editor = pumps(20),
+    before = editor.exportDocument();
+  const plan = planMotionCopy(before, "device", materials, lookup);
+  const ids = plan.rows.filter((r) => !r.issues.length).map((r) => r.id);
+  expect(ids).toHaveLength(18);
+  expect(editor.execute(plan.command([...ids, "p19"])).status).toBe("failed");
+  expect(editor.exportDocument()).toEqual(before);
+  expect(editor.execute(plan.command(ids)).status).toBe("changed");
+  const nodes = editor.exportDocument().nodes;
+  expect(
+    nodes
+      .slice(1, 19)
+      .every(
+        (n) =>
+          n.motion?.rotation?.parameter?.source === "direct" && !n.motion.rotation.parameter.device,
+      ),
+  ).toBe(true);
+  expect(nodes[19]?.motion).toBeUndefined();
+  const saved = editor.exportDocument();
+  const reopened = createHeadlessEditor({ initialDocument: saved });
+  const rpm = collectRequiredBindingSources(reopened.exportDocument()).filter(
+    (f) => f.propertyId === "rpm",
+  );
+  expect(new Set(rpm.map((f) => f.deviceId))).toEqual(new Set(["pump", ...ids]));
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(before);
+  editor.redo();
+  expect(editor.exportDocument()).toEqual(saved);
+  expect(editor.execute(plan.command(["p1"])).status).toBe("failed");
+});
+
+it("previews four pumps, remaps fields and separates full references from visual drafts", () => {
+  const before = pumps(4).exportDocument();
+  before.nodes[4]!.type = "rect";
+  before.dataSources.bindings.p3!.deviceId = "p3x";
+  const plan = (options: CopyOptions = {}) =>
+    planMotionCopy(before, "device", materials, lookup, options);
+  expect(plan().rows.map((r) => r.issues)).toEqual([[], [], ["missing rpm"], ["part impeller"]]);
+  const editor = createHeadlessEditor({ initialDocument: before });
+  expect(
+    editor.execute(plan({ mapping: new Map([["rpm", "speed"]]) }).command(["p3"])).status,
+  ).toBe("changed");
+  expect(editor.exportDocument().nodes[3]?.motion?.rotation?.parameter).toMatchObject({
+    propertyId: "speed",
+  });
+  editor.undo();
+  expect(editor.execute(plan({ mode: "full" }).command(["p1"])).status).toBe("changed");
+  expect(editor.exportDocument().nodes[1]?.motion?.rotation?.feedback?.device).toEqual({
+    connectionId: "station",
+    deviceId: "pump",
+  });
+  editor.undo();
+  expect(editor.execute(plan({ mode: "visual" }).command(["p3"])).status).toBe("changed");
+  expect(editor.exportDocument().nodes[3]?.motion?.rotation).toMatchObject({
+    enabled: false,
+    feedback: {},
+  });
+});
+it("keeps named rules on append, replaces them by name or overwrites all", () => {
+  const doc = pumps(1).exportDocument();
+  const style = {
+    name: "High",
+    id: "s",
+    propertyId: "rpm",
+    priority: 1,
+    enabled: true,
+    equals: 1,
+    fill: "#123456",
+  };
+  for (const n of doc.nodes) n.type = "rect";
+  doc.nodes[0]!.motion = { styles: [style] };
+  doc.nodes[1]!.motion = {
+    styles: [
+      { ...style, fill: "#abcdef" },
+      { ...style, name: "Low", id: "l" },
+    ],
+  };
+  for (const [merge, count] of [
+    ["append", 3],
+    ["replace", 2],
+    ["overwrite", 1],
+  ] as const) {
+    const editor = createHeadlessEditor({ initialDocument: doc });
+    const plan = planMotionCopy(editor.exportDocument(), "device", materials, lookup, { merge });
+    expect(editor.execute(plan.command(["p1"])).status).toBe("changed");
+    expect(editor.exportDocument().nodes[1]?.motion?.styles).toHaveLength(count);
+  }
+});
+
+it("reports incompatible types, units and enum meanings even for identical field keys", () => {
+  const doc = pumps(4).exportDocument();
+  const plan = planMotionCopy(doc, "device", materials, (c, d) => {
+    const item = lookup(c, d);
+    return {
+      ...item,
+      runningStatusEnum: [{ value: 1, desc: d === "p3" ? "stop" : "run" }],
+      data: item.data.map((f) => ({
+        ...f,
+        unit: d === "p2" ? "Hz" : "rpm",
+        valueType: d === "p1" ? "string" : "number",
+      })),
+    };
+  });
+  expect(plan.rows.map((r) => r.issues)).toEqual([
+    ["type rpm"],
+    ["unit rpm"],
+    ["enum runningStatus"],
+    [],
+  ]);
+});
+it("copies flow without changing path geometry and lists independent references", () => {
+  const doc = playbackDocument(createHeadlessEditor().exportDocument());
+  doc.nodes.push({
+    ...doc.nodes[1]!,
+    id: "other",
+    geometryData: {
+      ...doc.nodes[1]!.geometryData!,
+      flowEnabled: false,
+      flowBinding: undefined,
+      flowSpeedBinding: undefined,
+    },
+  });
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const plan = planMotionCopy(
+    editor.exportDocument(),
+    "measured",
+    materials,
+    (c, d) => ({
+      ...lookup(c, d),
+      data: ["speed", "state"].map((key) => ({ ...lookup(c, d).data[0]!, key })),
+    }),
+    { merge: "overwrite" },
+  );
+  expect(plan.external).toContain("station / pump / speed");
+  expect(editor.execute(plan.command(["other"])).status).toBe("changed");
+  expect(editor.exportDocument().nodes[2]?.geometryData?.flowBinding?.propertyId).toBe("state");
+});

@@ -834,7 +834,7 @@ button.ek-manager-control:enabled:hover,
   @apply border-b pb-2;
 }
 .ek-manager-body,
-.ek-motion-manager input {
+.ek-motion-manager input:not([type="checkbox"]) {
   @apply min-w-0 flex-1;
   flex-basis: 14rem;
 }

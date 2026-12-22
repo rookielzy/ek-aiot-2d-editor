@@ -1130,6 +1130,8 @@ function ReactEditorShellContent({
                             };
                           },
                           editable: () => editableRef.current && !rotationEditor.getSnapshot(),
+                          lookup: (c, d) => dataService.getDeviceRealtime(c, d).device,
+                          copy: (command) => edit((actions) => actions.execute(command))?.status,
                           apply: (keys, action) =>
                             edit((actions) => actions.manageMotion(keys, action)),
                           locate: (id) =>

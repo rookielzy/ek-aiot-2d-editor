@@ -1635,6 +1635,11 @@ it("manages canvas motion and returns keyboard focus in preview", async () => {
   vi.mocked(createStage).mockReturnValue(createMockStageHandle());
   const { initialDocument } = feedbackFixture(createDoc(), true);
   initialDocument.nodes[0]!.motion!.events = [{ id: "focus", event: "focus", color: "#123456" }];
+  initialDocument.nodes.push({
+    ...initialDocument.nodes[0]!,
+    id: "destination",
+    motion: undefined,
+  });
   const controller = createEditorController({ initialDocument });
   const shell = (mode: "edit" | "preview") => (
     <ReactEditorShell controller={controller} locale="en-US" mode={mode} />

@@ -241,3 +241,4 @@ export type {
 } from "./clipboardCommands";
 
 export { listMotionRules, type MotionRow } from "../runtime/motionManager";
+export { planMotionCopy, type CopyOptions } from "./motionCopy";

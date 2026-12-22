@@ -814,6 +814,8 @@ function manageMotion(event: MouseEvent) {
         inspect: stageHandle.value?.inspectMotion,
       }),
       editable: () => editable.value && !rotationEditor.getSnapshot(),
+      lookup: (c, d) => dataSourcesRuntime.service.getDeviceRealtime(c, d).device,
+      copy: (command) => edit((actions) => actions.copyMotion(command))?.status,
       apply: (keys, action) => edit((actions) => actions.manageMotion(keys, action)),
       locate: (id) =>
         canOpenMotion.value ? openMotion(id, undefined, true) : store.setSelectedNodeIds([id]),
