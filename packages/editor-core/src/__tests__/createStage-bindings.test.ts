@@ -3634,3 +3634,58 @@ it("plays scene exit before teardown and releases hover when the source disappea
   handle.setMode(EditorMode.EDIT);
   expect(log.filter((e) => e === "scene-exit")).toHaveLength(1);
 });
+
+it("isolates a simulated 42 from live 17 across edit, preview and display", () => {
+  const { handle, text } = setup();
+  handle.setBindingValues({}, { device: { t: 17 } });
+  const simulation = {
+    nodeBindingValues: { device: { t: 42 } },
+    pipeBindingValues: {},
+    feedbackIssues: {},
+  };
+  for (const mode of [EditorMode.EDIT, EditorMode.PREVIEW]) {
+    handle.setMode(mode);
+    handle.setMotionViewer({ previewSource: "live" });
+    handle.setMotionSimulation(simulation);
+    handle.setBindingValues({}, { device: { t: 17 } });
+    expect(text.text()).toMatch(/模拟.*42\.0/);
+    handle.setMotionSimulation(null);
+    expect(text.text()).toContain(mode === EditorMode.EDIT ? "--" : "17.0");
+  }
+  handle.setMotionSimulation(simulation);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionSimulation(simulation);
+  expect(text.text()).toContain("17.0");
+  expect(text.text()).not.toContain("模拟");
+});
+
+it("marks mixed illustrations per object and never substitutes them for lost feedback", () => {
+  const { handle } = setup();
+  const { pending } = manualFrames();
+  const node = device();
+  const rule = { enabled: true, direction: "clockwise" as const, rpm: 30, pivotX: 50, pivotY: 50 };
+  node.motion = { rotation: { ...rule, feedback: { propertyId: "run", running: 42 } } };
+  const demo = { ...device(), id: "demo", motion: { rotation: rule } };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "mixed" } });
+  handle.setNodes([node, demo]);
+  handle.setMode(EditorMode.PREVIEW);
+  handle.setMotionSimulation({
+    nodeBindingValues: { device: { run: 42 } },
+    pipeBindingValues: {},
+    feedbackIssues: {},
+  });
+  const source = (id: string) =>
+    handle.stage
+      .findOne<Konva.Group>("#" + id)
+      ?.findOne<Konva.Text>(".motion-source")
+      ?.text();
+  expect(source("demo")).toContain("示意");
+  expect(source("device")).toContain("模拟");
+  expect(pending.size).toBe(1);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, {}, undefined, {}, { device: "interrupted" });
+  expect(source("device")).not.toContain("模拟");
+  expect(handle.stage.findOne<Konva.Text>(".rotation-feedback")?.text()).toContain("中断");
+  handle.setCanvasConfig(createDefaultCanvasConfig());
+  expect(pending.size).toBe(0);
+});

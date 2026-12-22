@@ -137,6 +137,8 @@ export interface ReactEditorMessages {
     styleTab: string;
     motionTab: string;
     canvasPurpose: string;
+    training: string;
+    mixed: string;
     monitoring: string;
     processDisplay: string;
     rotationFeedback: typeof import("@ek-aiot/2d-editor-core").ROTATION_FEEDBACK_LABELS.zh;
@@ -650,9 +652,11 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     styleTab: "样式",
     motionTab: "动效",
     canvasPurpose: "画布用途",
+    training: "培训演示",
+    mixed: "混合场景",
     monitoring: "生产监控",
     processDisplay: "工艺展示",
-    rotationHint: "生产监控需要设备反馈。只有工艺展示允许自主播放。固定转速为示意值。",
+    rotationHint: "生产监控需要设备反馈。工艺展示与混合场景允许示意播放。固定转速为示意值。",
     rotationFeedback: ROTATION_FEEDBACK_LABELS.zh,
     rotationDriver: "驱动方式",
     autonomous: "自主播放",
@@ -1116,10 +1120,12 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     styleTab: "Style",
     motionTab: "Motion",
     canvasPurpose: "Canvas purpose",
+    training: "Training",
+    mixed: "Mixed",
     monitoring: "Production monitoring",
     processDisplay: "Process presentation",
     rotationHint:
-      "Monitoring requires device feedback. Autoplay is available in process presentations. Fixed speed is illustrative.",
+      "Monitoring requires device feedback. Autoplay is available in process and mixed scenes. Fixed speed is illustrative.",
     rotationFeedback: ROTATION_FEEDBACK_LABELS.en,
     rotationDriver: "Driver",
     autonomous: "Autoplay",

@@ -71,11 +71,15 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
           value={purpose}
           onChange={(e) =>
             editable &&
-            actions.setCanvasPurpose(e.currentTarget.value === "process" ? "process" : "monitoring")
+            actions.setCanvasPurpose(
+              e.currentTarget.value as import("@ek-aiot/2d-editor-core").CanvasPurpose,
+            )
           }
         >
           <option value="monitoring">{msg.monitoring}</option>
           <option value="process">{msg.processDisplay}</option>
+          <option value="training">{msg.training}</option>
+          <option value="mixed">{msg.mixed}</option>
         </select>
       </label>
       <HelperText>{msg.rotationHint}</HelperText>

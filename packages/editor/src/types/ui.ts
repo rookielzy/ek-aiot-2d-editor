@@ -356,6 +356,8 @@ export interface EditorMessages {
     styleTab: string;
     motionTab: string;
     canvasPurpose: string;
+    training: string;
+    mixed: string;
     monitoring: string;
     processDisplay: string;
     rotationFeedback: typeof import("@ek-aiot/2d-editor-core").ROTATION_FEEDBACK_LABELS.zh;

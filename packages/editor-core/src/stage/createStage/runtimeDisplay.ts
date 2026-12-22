@@ -1,3 +1,4 @@
+import { allowsIllustration } from "../../types/schema";
 import { createEmphasisPlayback } from "./emphasis";
 import { createTransitions } from "./meter";
 import { createMechanicalPlayback } from "./mechanical";
@@ -11,7 +12,7 @@ import { usesLiveInput, viewerPreference } from "../../runtime/motionViewer";
 
 import { createStylePlayback } from "./stylePlayback";
 import { createBodyPlayback } from "./bodyPlayback";
-import { rotationProperty } from "../../types/schema";
+import { motionInputs, rotationProperty } from "../../types/schema";
 import { badge, createRotationPlayback } from "./rotationPlayback";
 import type { StageUiMessages } from "../types";
 import type { CanvasConfig, NodeInstance, PipeDataFieldBinding } from "../../types/schema";
@@ -43,6 +44,7 @@ export interface RuntimeDisplayHandle {
   motionEvents: StageHandle["motionEvents"];
   clearStyles: () => void;
   setMotionPreview: StageHandle["setMotionPreview"];
+  setMotionSimulation: StageHandle["setMotionSimulation"];
   setMotionViewer: StageHandle["setMotionViewer"];
   setMotionPaused: (paused: boolean) => void;
   setBindingValues: (
@@ -148,7 +150,28 @@ export function createRuntimeDisplay(params: {
     if (!measured && preference === "reduced") return 0;
     return local?.rate ?? viewer.rate ?? 1;
   }
+  let simulation: Parameters<StageHandle["setMotionSimulation"]>[0] = null;
+  function uiMessages() {
+    const ui = params.getUiMessages();
+    if (!simulation) return ui;
+    const labels = ui.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
+    return { ...ui, rotationFeedback: { ...labels, measured: labels.simulated } };
+  }
+  function values() {
+    return simulation?.nodeBindingValues ?? nodeBindingValues;
+  }
+  function issues() {
+    return simulation?.feedbackIssues ?? feedbackIssues;
+  }
+  function setMotionSimulation(next: typeof simulation) {
+    if (destroyed || params.getMode() === EditorMode.DISPLAY || (!next && !simulation)) return;
+    if (!!next !== !!simulation || preview) clearPreview();
+    simulation = next;
+    syncMotionState();
+    refreshBindingTexts();
+  }
   function live() {
+    if (simulation) return true;
     return usesLiveInput(mode, viewer.previewSource);
   }
   function setMotionViewer(next: MotionViewer, alarms?: HostAlarms) {
@@ -177,7 +200,9 @@ export function createRuntimeDisplay(params: {
   const rotation = createRotationPlayback(
     params.uiLayer,
     rate,
-    params.onRotationEnd,
+    (...args) => {
+      if (!simulation) params.onRotationEnd?.(...args);
+    },
     params.resolveMaterialByType,
     () => {
       syncClock();
@@ -216,6 +241,7 @@ export function createRuntimeDisplay(params: {
     field: "flow" | "speed",
     binding: PipeDataFieldBinding,
   ): BindingRuntimeValue | undefined {
+    if (simulation) return simulation.pipeBindingValues[nodeId]?.[field];
     if (
       pipeBindingValues !== undefined &&
       Object.prototype.hasOwnProperty.call(pipeBindingValues, nodeId)
@@ -263,8 +289,13 @@ export function createRuntimeDisplay(params: {
 
   function setMotionPreview(next: MotionPreview | null, action?: "trigger" | "stop") {
     if (destroyed || params.getMode() !== EditorMode.EDIT) return;
-    const updatePoints = (preview && "rangeFill" in preview) || (next && "rangeFill" in next);
+    const updatePoints =
+      !!simulation || (preview && "rangeFill" in preview) || (next && "rangeFill" in next);
     if (preview && preview.nodeId !== next?.nodeId) clearPreview();
+    if (next && simulation) {
+      clearPreview();
+      simulation = null;
+    }
     preview = next;
     syncMotionState();
     if (updatePoints) refreshBindingTexts();
@@ -280,10 +311,40 @@ export function createRuntimeDisplay(params: {
     params.uiLayer.batchDraw();
   }
 
+  const sources: Konva.Text[] = [];
+  function markSources() {
+    for (const marker of sources) marker.getParent()?.destroy();
+    sources.length = 0;
+    const mixed = params.getCanvas().motion?.purpose === "mixed";
+    if (!simulation && (!mixed || mode === EditorMode.EDIT)) return;
+    const labels = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
+    for (const [id, node] of params.nodeIdToNode) {
+      const group = params.nodeIdToRender.get(id)?.group;
+      if (!group || !node.visual.visible) continue;
+      const motion = node.motion;
+      const bound =
+        motionInputs(motion).some((i) => i.enabled && i.propertyId) ||
+        motion?.mechanical?.enabled ||
+        node.geometryData?.flowBinding ||
+        node.geometryData?.flowSpeedBinding;
+      const illustrated =
+        motion?.transform?.enabled ||
+        motion?.trace ||
+        (motion?.rotation?.enabled &&
+          !motionInputs({ rotation: motion.rotation }).some((i) => i.propertyId));
+      const parts = [];
+      if (bound)
+        parts.push(simulation ? labels.simulated : live() ? labels.liveSource : labels.waiting);
+      if (illustrated) parts.push(labels.illustrated);
+      if (parts.length)
+        sources.push(badge(group, { x: 0, y: -58 }, parts.join(" · "), "motion-source"));
+    }
+  }
   function syncMotionState(): void {
     if (destroyed) return;
     if (mode !== params.getMode()) {
       clearPreview();
+      simulation = null;
       mode = params.getMode();
       hostAlarms = {};
       viewer = {};
@@ -302,81 +363,82 @@ export function createRuntimeDisplay(params: {
           !preview.rotation?.feedback &&
           !preview.rotation?.directionInput &&
           !rotationProperty(preview.rotation) &&
-          params.getCanvas().motion?.purpose !== "process"))
+          !allowsIllustration(params.getCanvas().motion?.purpose)))
     )
       clearPreview();
     if (
-      params.getCanvas().motion?.purpose === "process" &&
-      (preview || params.getMode() !== EditorMode.EDIT)
+      allowsIllustration(params.getCanvas().motion?.purpose) &&
+      (simulation || preview || params.getMode() !== EditorMode.EDIT)
     )
       transforms.sync(params.nodeIdToNode, params.nodeIdToRender, preview);
     else transforms.clear();
     if (
-      params.getCanvas().motion?.purpose === "process" &&
-      (mode !== EditorMode.EDIT || preview?.scope === "canvas")
+      allowsIllustration(params.getCanvas().motion?.purpose) &&
+      (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas")
     )
       traces.sync(params.nodeIdToNode, params.nodeIdToRender);
     else traces.clear();
-    if (params.getMode() === EditorMode.EDIT && !preview) rotation.clear();
+    if (params.getMode() === EditorMode.EDIT && !preview && !simulation) rotation.clear();
     else
       rotation.sync(
         params.getCanvas(),
         params.nodeIdToNode,
         params.nodeIdToRender,
-        params.getUiMessages(),
+        uiMessages(),
         preview,
         traces.hasIllustration() || transforms.hasIllustration(),
         transforms.replacesRotation,
-        live() ? { values: nodeBindingValues, issues: feedbackIssues } : undefined,
+        live() ? { values: values(), issues: issues() } : undefined,
       );
-    if (mode !== EditorMode.EDIT || preview?.scope === "canvas")
+    if (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas")
       emphasis.sync(
         params.nodeIdToNode,
         params.nodeIdToRender,
-        params.getUiMessages(),
-        params.getCanvas().motion?.purpose === "process",
-        live() ? hostAlarms : undefined,
+        uiMessages(),
+        allowsIllustration(params.getCanvas().motion?.purpose),
+        live() && !simulation ? hostAlarms : undefined,
       );
     else emphasis.clear();
-    if (mode !== EditorMode.EDIT || preview?.scope === "canvas") events.sync();
+    if (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas") events.sync();
     else events.exit();
+    markSources();
     traces.advance(0);
     syncStylesAndPipeFlow(true);
   }
 
   function syncStylesAndPipeFlow(refreshIllustrations = false): void {
     if (destroyed) return;
-    if (mode !== EditorMode.EDIT || (preview && "styles" in preview))
+    if (simulation || mode !== EditorMode.EDIT || (preview && "styles" in preview))
       styles.sync(
         params.nodeIdToNode,
         params.nodeIdToRender,
-        params.getUiMessages(),
+        uiMessages(),
         preview,
-        live() ? nodeBindingValues : undefined,
-        !!preview || params.getCanvas().motion?.purpose === "process",
-        feedbackIssues,
+        live() ? values() : undefined,
+        !!preview || allowsIllustration(params.getCanvas().motion?.purpose),
+        issues(),
       );
     else styles.reset();
-    if (mode !== EditorMode.EDIT || preview)
+    if (simulation || mode !== EditorMode.EDIT || preview)
       fills.sync(
         params.nodeIdToNode,
         params.nodeIdToRender,
-        params.getUiMessages(),
+        uiMessages(),
         preview,
-        live() ? nodeBindingValues : undefined,
-        feedbackIssues,
+        live() ? values() : undefined,
+        issues(),
       );
     else fills.clear();
     if (!refreshIllustrations) {
       if (live()) mechanical.updateReadings(nodeBindingValues, feedbackIssues);
-    } else if (mode !== EditorMode.EDIT || preview)
+    } else if (simulation || mode !== EditorMode.EDIT || preview)
       mechanical.sync(
         params.nodeIdToNode,
         params.nodeIdToRender,
-        params.getUiMessages(),
+        uiMessages(),
         preview,
-        live() ? nodeBindingValues : undefined,
-        feedbackIssues,
+        live() ? values() : undefined,
+        issues(),
       );
     else mechanical.clear();
     movingFlowOverlays.clear();
@@ -444,7 +506,7 @@ export function createRuntimeDisplay(params: {
         });
       else previousFlow.delete(overlay);
       const factor = rate(id, measured);
-      const labels = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
+      const labels = uiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
       const reduced = motionMode(id) !== "full";
       const showReading = !factor || reduced || !budget;
       if (refreshIllustrations) {
@@ -514,10 +576,16 @@ export function createRuntimeDisplay(params: {
   function refreshBindingTexts(): void {
     const mode = params.getMode();
     rolls.reset();
-    const messages = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
+    const messages = uiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
     const bindingPreview = params.getEditPreview?.();
-    const values = live() ? nodeBindingValues : bindingPreview?.editPreviewValues;
-    const enums = live() ? nodeEnumLabels : bindingPreview?.editPreviewEnumLabels;
+    const values =
+      simulation?.nodeBindingValues ??
+      (live() ? nodeBindingValues : bindingPreview?.editPreviewValues);
+    const enums = simulation
+      ? undefined
+      : live()
+        ? nodeEnumLabels
+        : bindingPreview?.editPreviewEnumLabels;
     for (const [nodeId, render] of params.nodeIdToRender) {
       const node = params.nodeIdToNode.get(nodeId);
       if (!node) continue;
@@ -546,7 +614,7 @@ export function createRuntimeDisplay(params: {
           nodeEnumLabels: simulate ? undefined : labels,
         });
         const shape = bindingRef.textShape;
-        const display = simulate ? messages.simulated + " · " + text : text;
+        const display = simulate || simulation ? messages.simulated + " · " + text : text;
         shape.text(display);
         const visual = bindingRef.binding.relativeVisual;
         shape.fill(selected && meter.pointColor ? meter.pointColor : visual.fill || "#0f172a");
@@ -603,6 +671,7 @@ export function createRuntimeDisplay(params: {
     nodeEnumLabels = nextNodeEnumLabels;
     pipeBindingValues = nextPipeBindingValues;
     feedbackIssues = nextIssues;
+    if (simulation) return;
     if (live()) rotation.updateReadings({ values: nodeBindingValues, issues: feedbackIssues });
     syncStylesAndPipeFlow();
     refreshBindingTexts();
@@ -629,6 +698,7 @@ export function createRuntimeDisplay(params: {
     motionEvents: events.api,
     clearStyles: styles.clear,
     setMotionPreview,
+    setMotionSimulation,
     setMotionViewer,
     setMotionPaused,
     setBindingValues,

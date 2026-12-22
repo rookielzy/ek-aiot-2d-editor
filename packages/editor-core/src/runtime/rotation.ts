@@ -1,3 +1,4 @@
+import { allowsIllustration } from "../types/schema";
 import { evaluateTable } from "./parameterMapping";
 import { easeRotation, rotationSample } from "./rotationTiming";
 import { rotationProperty } from "../types/schema";
@@ -311,6 +312,7 @@ export const ROTATION_FEEDBACK_LABELS = {
     zeroSpan: "输入终点不能等于起点，会导致除零",
     ungated: "无需运行条件",
     simulated: "模拟",
+    liveSource: "实时来源",
     measured: "实测",
     illustrated: "示意",
     flowForward: "正向",
@@ -653,6 +655,7 @@ export const ROTATION_FEEDBACK_LABELS = {
     zeroSpan: "Input end must differ from start to avoid division by zero",
     ungated: "No run condition",
     simulated: "Simulated",
+    liveSource: "Live source",
     measured: "Measured",
     illustrated: "Illustrative",
     flowForward: "Forward",
@@ -828,7 +831,7 @@ export function evaluateRotation(
         ? evaluateRotationFeedback(rule.feedback, value) !== "running"
         : !rule?.directionInput &&
           !rotationProperty(rule) &&
-          canvas.motion?.purpose !== "process") ||
+          !allowsIllustration(canvas.motion?.purpose)) ||
     (rule?.target ? rule.target.kind === "marker" : node.type !== "rect") ||
     !node.visual.visible ||
     !rule?.enabled

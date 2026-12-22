@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { allowsIllustration } from "@ek-aiot/2d-editor-core";
+
 import ConditionFields from "./ConditionFields.vue";
 import { triggerForm, conditionForm } from "@ek-aiot/2d-editor-core";
 import PolicyFields from "./panels/node/PolicyFields.vue";
@@ -505,7 +507,7 @@ function resume() {
             draft.values.directionSource === 'constant' &&
             !feedback &&
             !draft.values.conditions &&
-            store.canvas.motion?.purpose !== 'process'
+            !allowsIllustration(store.canvas.motion?.purpose)
           "
           :class="ui.helperText"
         >
@@ -662,7 +664,7 @@ function resume() {
           type="button"
           name="previewRotation"
           variant="outline"
-          :disabled="!canPreviewRotation(rule, store.canvas.motion?.purpose === 'process')"
+          :disabled="!canPreviewRotation(rule, allowsIllustration(store.canvas.motion?.purpose))"
           @click="editor.play()"
           >{{ msg.previewRotation }}</Button
         >

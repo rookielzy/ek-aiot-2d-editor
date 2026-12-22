@@ -2018,8 +2018,13 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     if (canvasMotion !== undefined) {
       const obj = motionObject(canvasMotion, "canvas.motion", ["purpose"]);
       const purpose = requireField(obj, "purpose", "canvas.motion");
-      if (purpose !== "monitoring" && purpose !== "process")
-        invalidValue("canvas.motion.purpose", "monitoring|process");
+      if (
+        purpose !== "monitoring" &&
+        purpose !== "process" &&
+        purpose !== "training" &&
+        purpose !== "mixed"
+      )
+        invalidValue("canvas.motion.purpose", "monitoring|process|training|mixed");
       canvas.motion = { purpose };
     }
     const nodesValue = requireField(root, "nodes", "");

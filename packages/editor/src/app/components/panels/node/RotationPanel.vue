@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CanvasPurpose } from "@ek-aiot/2d-editor-core";
 import StylePanel from "./StylePanel.vue";
 import { rotorLabels, restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import BodyTransformPanel from "./BodyTransformPanel.vue";
@@ -69,13 +70,13 @@ function save(rule: RotationRule | null) {
       :value="store.canvas.motion?.purpose ?? 'monitoring'"
       @change="
         editable &&
-        store.setCanvasPurpose(
-          ($event.target as HTMLSelectElement).value === 'process' ? 'process' : 'monitoring',
-        )
+        store.setCanvasPurpose(($event.target as HTMLSelectElement).value as CanvasPurpose)
       "
     >
       <option value="monitoring">{{ msg.monitoring }}</option>
       <option value="process">{{ msg.processDisplay }}</option>
+      <option value="training">{{ msg.training }}</option>
+      <option value="mixed">{{ msg.mixed }}</option>
     </select>
   </label>
   <p :class="ui.helperText">{{ msg.rotationHint }}</p>

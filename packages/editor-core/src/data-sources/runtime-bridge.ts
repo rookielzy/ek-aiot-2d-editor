@@ -204,6 +204,14 @@ export function scheduleReadingExpiry(deadline: number | undefined, refresh: () 
 }
 
 export function createRuntimeProjector() {
+  return makeProjector();
+}
+export function sampleReadings(input: ProjectDataSourceRuntimeValuesInput) {
+  const samples = new Map<string, BindingRuntimeValue>();
+  makeProjector(samples)(input);
+  return (source: BindingSource) => samples.get(fieldId(source));
+}
+function makeProjector(samples?: Map<string, BindingRuntimeValue>) {
   const history = new Map<
     string,
     Pick<ScopedBindingValue, "sequence" | "sampledAt"> & { id: string }
@@ -255,7 +263,7 @@ export function createRuntimeProjector() {
     for (const [key, packet] of history) if (!active.has(packet.id)) history.delete(key);
 
     previous = active;
-    return projectSnapshot(input, active, rejected);
+    return projectSnapshot(input, active, rejected, undefined, samples);
   }
   return Object.assign(project, { reset });
 }
@@ -267,10 +275,35 @@ export function projectDataSourceRuntimeValues(
   return createRuntimeProjector()(input);
 }
 
+export function projectSimulation(
+  snapshot: ProjectDataSourceRuntimeValuesInput["snapshot"],
+  inputs: readonly (BindingSource & {
+    value: BindingRuntimeValue;
+    issue?: "expired" | "interrupted" | "bad" | "missingField";
+  })[],
+) {
+  const packets = new Map<string, ScopedBindingValue>();
+  const faults = new Map<string, FeedbackIssues[string]>();
+  for (const input of inputs) {
+    const id = fieldId(input);
+    packets.set(id, input);
+    if (input.issue) faults.set(id, input.issue);
+  }
+  const { nodeBindingValues, pipeBindingValues, feedbackIssues } = projectSnapshot(
+    { snapshot },
+    packets,
+    new Set(),
+    faults,
+  );
+  return { nodeBindingValues, pipeBindingValues, feedbackIssues };
+}
+
 function projectSnapshot(
   input: ProjectDataSourceRuntimeValuesInput,
   active: ReadonlyMap<string, ScopedBindingValue>,
   rejected: ReadonlySet<string>,
+  faults?: ReadonlyMap<string, FeedbackIssues[string]>,
+  samples?: Map<string, BindingRuntimeValue>,
 ): ProjectedDataSourceRuntimeValues {
   const now = input.now ?? Date.now();
   let nextExpiryAt: number | undefined;
@@ -391,13 +424,14 @@ function projectSnapshot(
     if (deadline !== undefined && deadline > now)
       nextExpiryAt = Math.min(nextExpiryAt ?? Infinity, deadline);
     const status =
-      quality && quality !== "good"
+      faults?.get(id) ??
+      (quality && quality !== "good"
         ? quality
         : value === null
           ? "empty"
           : freshness === "expired"
             ? "expired"
-            : "ok";
+            : "ok");
     selected.set(id, {
       ...source,
       ...diagnosticDefaults,
@@ -635,6 +669,15 @@ function projectSnapshot(
     }
   }
 
+  if (samples)
+    for (const source of required) {
+      const value = resolveDevice(source).values[source.propertyId];
+      if (
+        value !== undefined &&
+        Object.prototype.hasOwnProperty.call(resolveDevice(source).values, source.propertyId)
+      )
+        samples.set(fieldId(source), value);
+    }
   return {
     nextExpiryAt,
     readingDiagnostics: [...selected.values()],

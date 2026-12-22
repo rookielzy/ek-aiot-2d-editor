@@ -192,6 +192,13 @@ export interface MotionViewer extends MotionPreference {
 export interface StageHandle {
   motionEvents: import("../../runtime/motionEvents").MotionEvents;
   /** Omit alarms to retain the last host snapshot, pass {} to clear it. */
+  setMotionSimulation: (
+    frame: {
+      nodeBindingValues: NodeBindingValues;
+      pipeBindingValues: PipeBindingValues;
+      feedbackIssues: FeedbackIssues;
+    } | null,
+  ) => void;
   setMotionViewer: (viewer: MotionViewer, alarms?: HostAlarms) => void;
   stage: Konva.Stage;
   setMode: (mode: EditorModeValue) => void;

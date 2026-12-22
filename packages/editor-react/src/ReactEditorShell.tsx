@@ -1,5 +1,12 @@
 import {
   usesLiveInput,
+  simulationRows,
+  simulationFrame,
+  simulationLabels,
+  changeSimulation,
+  simulationKinds,
+  type SimulationRow,
+  collectRequiredBindingSources,
   VIEWER_LABELS,
   viewerPreference,
   changeViewer,
@@ -160,6 +167,7 @@ export type ReactEditorShellProps = {
   mode?: EditorMode;
   motionPaused?: boolean;
   hostAlarms?: HostAlarms;
+  allowSimulation?: boolean;
   motionViewer?: MotionViewer;
   layout?: EditorLayoutType;
   bindingValues?: BindingValues;
@@ -198,6 +206,7 @@ type ReactEditorShellContentProps = Pick<
   | "mode"
   | "motionPaused"
   | "hostAlarms"
+  | "allowSimulation"
   | "motionViewer"
   | "locale"
   | "accentColor"
@@ -243,6 +252,7 @@ function ReactEditorShellContent({
   mode,
   motionPaused,
   hostAlarms,
+  allowSimulation = true,
   motionViewer,
   locale,
   accentColor,
@@ -291,7 +301,10 @@ function ReactEditorShellContent({
   }, [shellMode]);
   const stageRef = useRef<StageHandle | null>(null);
   const [rotationEditor] = useState(() =>
-    createRotationEditor((preview, action) => stageRef.current?.setMotionPreview(preview, action)),
+    createRotationEditor((preview, action) => {
+      if (preview) setRows(null);
+      stageRef.current?.setMotionPreview(preview, action);
+    }),
   );
   const shellRoot = useRef<HTMLDivElement>(null);
   const narrowShell = useRef(false);
@@ -773,6 +786,41 @@ function ReactEditorShellContent({
     return collectBoundDataConnectionIds(snapshot.document);
   }, [live, snapshot.document]);
 
+  const [rows, setRows] = useState<SimulationRow[] | null>(null);
+  const sim = simulationLabels[locale ?? "zh-CN"];
+  const canSimulate = useMemo(
+    () =>
+      allowSimulation &&
+      shellMode !== EditorMode.DISPLAY &&
+      collectRequiredBindingSources(snapshot.document).length > 0,
+    [allowSimulation, shellMode, snapshot.document],
+  );
+  useLayoutEffect(() => {
+    setRows(null);
+    stageRef.current?.setMotionSimulation(null);
+  }, [allowSimulation, shellMode, snapshot.documentRevision]);
+  function applyRows(next: SimulationRow[] | null) {
+    setRows(next);
+    stageRef.current?.setMotionSimulation(next ? simulationFrame(snapshot.document, next) : null);
+  }
+  function toggleSimulation() {
+    applyRows(
+      rows
+        ? null
+        : simulationRows(
+            {
+              snapshot: snapshot.document,
+              hostBindingValues: baseBindingValues,
+              hostScopedBindingValues: scopedBindingValues,
+            },
+            dataService,
+          ),
+    );
+  }
+  function updateRow(i: number, kind: SimulationRow["kind"] | "sample", value?: string) {
+    if (rows)
+      applyRows(rows.map((row, index) => (index === i ? changeSimulation(row, kind, value) : row)));
+  }
   const realtimeStates = useDeviceRealtimeSubscriptions(dataService, activeRealtimeConnectionIds);
 
   useEffect(() => {
@@ -1133,7 +1181,102 @@ function ReactEditorShellContent({
                   connectionPortEditTarget={connectionPortEditTarget}
                   onConnectionPortEditIntent={onConnectionPortEditIntent}
                 />
-                {shellMode !== EditorMode.EDIT && !motionViewer && (
+                {canSimulate && (
+                  <section
+                    className="absolute bottom-3 left-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === "Escape") applyRows(null);
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="font-medium text-blue-700"
+                      name="simulateInputs"
+                      aria-expanded={!!rows}
+                      onClick={toggleSimulation}
+                    >
+                      {sim[snapshot.document.canvas.motion?.purpose ?? "monitoring"]} ·{" "}
+                      {rows ? sim.stop : sim.start}
+                    </button>
+                    {rows?.map((row, i) => (
+                      <fieldset
+                        key={i}
+                        className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t pt-1"
+                      >
+                        <legend className="break-all">{row.label}</legend>
+                        <select
+                          aria-label={row.label}
+                          name={"simulationType-" + i}
+                          value={row.kind}
+                          onChange={(e) => updateRow(i, e.target.value as SimulationRow["kind"])}
+                        >
+                          {simulationKinds.map((kind) => (
+                            <option
+                              key={kind}
+                              value={kind}
+                              disabled={kind === "enum" && !row.choices.length}
+                            >
+                              {sim[kind]}
+                            </option>
+                          ))}
+                        </select>
+                        {row.kind === "number" && (
+                          <input
+                            type="range"
+                            aria-label={row.label}
+                            min={Math.min(0, Number(row.value))}
+                            max={Math.max(100, Number(row.value))}
+                            step="any"
+                            value={Number(row.value)}
+                            onChange={(e) => updateRow(i, row.kind, e.target.value)}
+                          />
+                        )}
+                        {(row.kind === "number" || row.kind === "string") && (
+                          <input
+                            className="w-24 rounded border px-1"
+                            aria-label={row.label}
+                            name={"simulationValue-" + i}
+                            type={row.kind === "number" ? "number" : "text"}
+                            step="any"
+                            value={String(row.value ?? "")}
+                            onChange={(e) => updateRow(i, row.kind, e.target.value)}
+                          />
+                        )}
+                        {(row.kind === "boolean" || row.kind === "enum") && (
+                          <select
+                            aria-label={row.label}
+                            value={
+                              row.kind === "boolean"
+                                ? String(row.value)
+                                : row.choices.findIndex((c) => c.value === row.value)
+                            }
+                            onChange={(e) => updateRow(i, row.kind, e.target.value)}
+                          >
+                            {row.kind === "boolean" ? (
+                              <>
+                                <option>false</option>
+                                <option>true</option>
+                              </>
+                            ) : (
+                              row.choices.map((item, j) => (
+                                <option key={j} value={j}>
+                                  {item.desc}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        )}
+                        {row.sample !== undefined && (
+                          <button type="button" onClick={() => updateRow(i, "sample")}>
+                            {sim.sample}
+                          </button>
+                        )}
+                      </fieldset>
+                    ))}
+                  </section>
+                )}
+                {shellMode !== EditorMode.EDIT && !motionViewer && !rows && (
                   <details className="ek-viewer" onKeyDown={(e) => e.stopPropagation()}>
                     <summary>
                       {labels.title} · {live ? labels.live : labels.none}
@@ -1492,6 +1635,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         mode={props.mode}
         motionPaused={props.motionPaused}
         hostAlarms={props.hostAlarms}
+        allowSimulation={props.allowSimulation}
         motionViewer={props.motionViewer}
         locale={props.locale}
         accentColor={props.accentColor}

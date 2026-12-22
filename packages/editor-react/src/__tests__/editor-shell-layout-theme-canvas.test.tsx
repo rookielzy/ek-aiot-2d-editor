@@ -109,6 +109,7 @@ function createMockStageHandle(): StageHandle {
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
     motionEvents: mockMotionEvents(),
+    setMotionSimulation: vi.fn(),
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn(),
@@ -282,20 +283,29 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     const before = controller.getSnapshot().document;
     const { root, container } = await render(<></>);
     try {
-      await verifyPipePlayback(container, async (motionPaused, bindingValues, previewSource) => {
-        await act(async () =>
-          root.render(
-            <ReactEditorShell
-              controller={controller}
-              mode={previewSource ? "preview" : "display"}
-              motionViewer={previewSource ? { previewSource, mode: "static" } : undefined}
-              layout="canvas-only"
-              motionPaused={motionPaused}
-              bindingValues={bindingValues}
-            />,
-          ),
-        );
-      });
+      await verifyPipePlayback(
+        container,
+        async (motionPaused, bindingValues, previewSource, allowSimulation = true) => {
+          await act(async () =>
+            root.render(
+              <ReactEditorShell
+                controller={controller}
+                allowSimulation={allowSimulation}
+                mode={previewSource ? "preview" : "display"}
+                motionViewer={previewSource ? { previewSource, mode: "static" } : undefined}
+                layout="canvas-only"
+                motionPaused={motionPaused}
+                bindingValues={bindingValues}
+              />,
+            ),
+          );
+        },
+        async (action) => {
+          await act(async () => {
+            action();
+          });
+        },
+      );
       expect(controller.getSnapshot().document).toEqual(before);
     } finally {
       await act(async () => root.unmount());

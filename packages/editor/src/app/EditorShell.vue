@@ -1,5 +1,12 @@
 <script setup lang="ts">
 import {
+  simulationRows,
+  simulationFrame,
+  simulationLabels,
+  changeSimulation,
+  simulationKinds,
+  type SimulationRow,
+  collectRequiredBindingSources,
   VIEWER_LABELS,
   viewerPreference,
   changeViewer,
@@ -131,6 +138,7 @@ const props = withDefaults(
     mode?: EditorModeValue;
     motionPaused?: boolean;
     hostAlarms?: HostAlarms;
+    allowSimulation?: boolean;
     motionViewer?: MotionViewer;
     layout?: EditorLayoutValue | null;
     hotkeys?: boolean;
@@ -156,6 +164,7 @@ const props = withDefaults(
   {
     toolbarActions: () => [],
     panels: undefined,
+    allowSimulation: true,
     mode: EditorMode.EDIT,
     hostAlarms: undefined,
     motionViewer: undefined,
@@ -193,9 +202,10 @@ const emit = defineEmits<{
 }>();
 
 const stageHandle = ref<StageHandle | null>(null);
-const rotationEditor = createRotationEditor((preview, action) =>
-  stageHandle.value?.setMotionPreview(preview, action),
-);
+const rotationEditor = createRotationEditor((preview, action) => {
+  if (preview) rows.value = null;
+  stageHandle.value?.setMotionPreview(preview, action);
+});
 provide(rotationEditorKey, rotationEditor);
 const leftPanelView = ref<"resources" | "data">("resources");
 const dataModalOpen = ref(false);
@@ -466,6 +476,44 @@ const underlayUiRuntime = {
   },
 };
 const viewer = shallowRef<MotionViewer>({});
+const rows = shallowRef<SimulationRow[] | null>(null);
+const sim = computed(() => simulationLabels[props.locale]);
+const canSimulate = computed(
+  () =>
+    props.allowSimulation &&
+    props.mode !== EditorMode.DISPLAY &&
+    collectRequiredBindingSources(store.document).length > 0,
+);
+function applyRows(next: SimulationRow[] | null) {
+  rows.value = next;
+  stageHandle.value?.setMotionSimulation(next ? simulationFrame(store.document, next) : null);
+}
+function toggleSimulation() {
+  applyRows(
+    rows.value
+      ? null
+      : simulationRows(
+          {
+            snapshot: store.document,
+            hostBindingValues: props.bindingValues,
+            hostScopedBindingValues: props.scopedBindingValues,
+          },
+          dataSourcesRuntime.service,
+        ),
+  );
+}
+function updateRow(i: number, kind: SimulationRow["kind"] | "sample", value?: string) {
+  if (rows.value)
+    applyRows(
+      rows.value.map((row, index) => (index === i ? changeSimulation(row, kind, value) : row)),
+    );
+}
+watch(
+  () => [props.mode, props.allowSimulation, store.documentRevision] as const,
+  () => {
+    if (rows.value) applyRows(null);
+  },
+);
 const viewerTarget = ref("");
 const viewerLabels = computed(() => VIEWER_LABELS[props.locale]);
 const preference = computed(() => viewerPreference(viewer.value, viewerTarget.value));
@@ -1000,8 +1048,98 @@ defineExpose({
               @ready="onCanvasReady"
               @connection-port-edit-intent="onConnectionPortEditIntent"
             />
+            <section
+              v-if="canSimulate"
+              class="absolute bottom-3 left-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
+              @keydown.stop
+              @keydown.esc="applyRows(null)"
+            >
+              <button
+                type="button"
+                class="font-medium text-blue-700"
+                name="simulateInputs"
+                :aria-expanded="!!rows"
+                @click="toggleSimulation"
+              >
+                {{ sim[store.canvas.motion?.purpose ?? "monitoring"] }} ·
+                {{ rows ? sim.stop : sim.start }}
+              </button>
+              <fieldset
+                v-for="(row, i) in rows"
+                :key="i"
+                class="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t pt-1"
+              >
+                <legend class="break-all">{{ row.label }}</legend>
+                <select
+                  :aria-label="row.label"
+                  :name="'simulationType-' + i"
+                  :value="row.kind"
+                  @change="
+                    updateRow(
+                      i,
+                      ($event.target as HTMLSelectElement).value as SimulationRow['kind'],
+                    )
+                  "
+                >
+                  <option
+                    v-for="kind in simulationKinds"
+                    :key="kind"
+                    :value="kind"
+                    :disabled="kind === 'enum' && !row.choices.length"
+                  >
+                    {{ sim[kind] }}
+                  </option>
+                </select>
+                <input
+                  v-if="row.kind === 'number'"
+                  type="range"
+                  :aria-label="row.label"
+                  :min="Math.min(0, Number(row.value))"
+                  :max="Math.max(100, Number(row.value))"
+                  step="any"
+                  :value="row.value ?? 0"
+                  @input="updateRow(i, row.kind, ($event.target as HTMLInputElement).value)"
+                />
+                <input
+                  v-if="row.kind === 'number' || row.kind === 'string'"
+                  class="w-24 rounded border px-1"
+                  :aria-label="row.label"
+                  :name="'simulationValue-' + i"
+                  :type="row.kind === 'number' ? 'number' : 'text'"
+                  step="any"
+                  :value="row.value ?? ''"
+                  @input="updateRow(i, row.kind, ($event.target as HTMLInputElement).value)"
+                />
+                <select
+                  v-if="row.kind === 'boolean' || row.kind === 'enum'"
+                  :aria-label="row.label"
+                  :value="
+                    row.kind === 'boolean'
+                      ? String(row.value)
+                      : row.choices.findIndex((c) => c.value === row.value)
+                  "
+                  @change="updateRow(i, row.kind, ($event.target as HTMLSelectElement).value)"
+                >
+                  <template v-if="row.kind === 'boolean'"
+                    ><option>false</option>
+                    <option>true</option></template
+                  ><template v-else
+                    ><option v-for="(item, j) in row.choices" :key="j" :value="j">
+                      {{ item.desc }}
+                    </option></template
+                  >
+                </select>
+                <button
+                  v-if="row.sample !== undefined"
+                  type="button"
+                  @click="updateRow(i, 'sample')"
+                >
+                  {{ sim.sample }}
+                </button>
+              </fieldset>
+            </section>
             <details
-              v-if="props.mode !== EditorMode.EDIT && !props.motionViewer"
+              v-if="props.mode !== EditorMode.EDIT && !props.motionViewer && !rows"
               class="ek-viewer"
               @keydown.stop
             >

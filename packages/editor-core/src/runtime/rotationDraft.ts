@@ -1,3 +1,4 @@
+import { allowsIllustration } from "../types/schema";
 import { parseMappingTable } from "./parameterMapping";
 import type { DeepReadonly } from "../commands/types";
 import { triggerChoices, validTrigger, type TemporalTrigger } from "./temporal";
@@ -967,7 +968,7 @@ export function createRotationEditor(
         !draft.values.feedback &&
         draft.values.directionSource === "constant" &&
         draft.values.parameterSource === "constant" &&
-        event.document.canvas.motion?.purpose !== "process"
+        !allowsIllustration(event.document.canvas.motion?.purpose)
       )
         update({ ...draft, preview: null });
       return false;

@@ -234,7 +234,10 @@ export interface CanvasUnderlay {
   fileName?: string;
 }
 
-export type CanvasPurpose = "monitoring" | "process";
+export function allowsIllustration(purpose?: CanvasPurpose) {
+  return purpose === "process" || purpose === "mixed";
+}
+export type CanvasPurpose = "monitoring" | "process" | "training" | "mixed";
 
 /** A disabled draft may still need a field or a running value. */
 export type MotionDevice = { connectionId: string; deviceId: string };

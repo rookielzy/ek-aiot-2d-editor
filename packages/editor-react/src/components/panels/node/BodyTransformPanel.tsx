@@ -1,3 +1,4 @@
+import { allowsIllustration } from "@ek-aiot/2d-editor-core";
 import { useSyncExternalStore, useContext, useLayoutEffect, useState } from "react";
 import {
   MOTION_PREVIEW_SCOPES,
@@ -224,7 +225,9 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
             size="sm"
             variant="outline"
             name="previewTransform"
-            disabled={!editable || !rule?.enabled || document.canvas.motion?.purpose !== "process"}
+            disabled={
+              !editable || !rule?.enabled || !allowsIllustration(document.canvas.motion?.purpose)
+            }
             onClick={() =>
               editor.previewTransform(
                 node.id,

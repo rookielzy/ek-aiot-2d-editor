@@ -166,6 +166,7 @@ function createStageHandle(): StageHandle {
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
     motionEvents: mockMotionEvents(),
+    setMotionSimulation: vi.fn(),
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn(),
@@ -212,6 +213,7 @@ async function mountDatasetShell(options: DatasetShellOptions = {}) {
     mode: EditorModeType;
     layout: EditorLayoutType;
     motionPaused: boolean;
+    allowSimulation?: boolean;
     motionViewer?: import("@ek-aiot/2d-editor-core").MotionViewer;
     bindingValues?: BindingValues;
   }>({
@@ -1643,14 +1645,22 @@ it("lets the host pause and resume the same display without editing its document
   try {
     ui.store.resetDocument(eventDocument(createDocument()), "test");
     const before = ui.store.exportDocument();
-    await verifyPipePlayback(ui.container, async (motionPaused, bindingValues, previewSource) => {
-      ui.state.motionViewer = previewSource ? { previewSource, mode: "static" } : undefined;
-      ui.state.mode = previewSource ? EditorMode.PREVIEW : EditorMode.DISPLAY;
-      ui.state.layout = EditorLayout.CANVAS_ONLY;
-      ui.state.motionPaused = motionPaused;
-      ui.state.bindingValues = bindingValues;
-      await nextTick();
-    });
+    await verifyPipePlayback(
+      ui.container,
+      async (motionPaused, bindingValues, previewSource, allowSimulation = true) => {
+        ui.state.allowSimulation = allowSimulation;
+        ui.state.motionViewer = previewSource ? { previewSource, mode: "static" } : undefined;
+        ui.state.mode = previewSource ? EditorMode.PREVIEW : EditorMode.DISPLAY;
+        ui.state.layout = EditorLayout.CANVAS_ONLY;
+        ui.state.motionPaused = motionPaused;
+        ui.state.bindingValues = bindingValues;
+        await nextTick();
+      },
+      async (action) => {
+        action();
+        await nextTick();
+      },
+    );
     expect(ui.store.exportDocument()).toEqual(before);
   } finally {
     ui.dispose();

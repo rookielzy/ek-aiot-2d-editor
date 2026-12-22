@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { allowsIllustration } from "@ek-aiot/2d-editor-core";
+
 import { shallowRef, computed, inject, onBeforeUnmount, ref } from "vue";
 import {
   MOTION_PREVIEW_SCOPES,
@@ -201,7 +203,9 @@ function save(remove = false) {
         size="sm"
         variant="outline"
         name="previewTransform"
-        :disabled="!editable || !form.rule?.enabled || store.canvas.motion?.purpose !== 'process'"
+        :disabled="
+          !editable || !form.rule?.enabled || !allowsIllustration(store.canvas.motion?.purpose)
+        "
         @click="
           editor.previewTransform(
             node.id,

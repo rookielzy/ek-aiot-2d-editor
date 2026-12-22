@@ -485,3 +485,6 @@ export * from "./runtime/rangeFill";
 export * from "./runtime/mechanical";
 export * from "./runtime/motionEvents";
 export * from "./runtime/emphasis";
+export * from "./runtime/simulation";
+
+export { allowsIllustration } from "./types/schema";

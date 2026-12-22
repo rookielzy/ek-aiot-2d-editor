@@ -1,3 +1,4 @@
+import { allowsIllustration } from "@ek-aiot/2d-editor-core";
 import { ConditionFields } from "./ConditionFields";
 import { triggerForm, conditionForm } from "@ek-aiot/2d-editor-core";
 import { PolicyFields } from "./panels/node/PolicyFields";
@@ -538,7 +539,7 @@ export function RotationDrawer({
               values.directionSource === "constant" &&
               !feedback &&
               !values.conditions &&
-              doc.canvas.motion?.purpose !== "process" && (
+              !allowsIllustration(doc.canvas.motion?.purpose) && (
                 <HelperText>{msg.rotationHint}</HelperText>
               )}
           </div>
@@ -707,7 +708,7 @@ export function RotationDrawer({
                 type="button"
                 name="previewRotation"
                 variant="outline"
-                disabled={!canPreviewRotation(rule, doc.canvas.motion?.purpose === "process")}
+                disabled={!canPreviewRotation(rule, allowsIllustration(doc.canvas.motion?.purpose))}
                 onClick={() => editor.play()}
               >
                 {msg.previewRotation}

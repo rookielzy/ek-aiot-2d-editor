@@ -154,7 +154,9 @@ export async function verifyPipePlayback(
     motionPaused: boolean,
     bindingValues: BindingValues,
     previewSource?: "live" | "none",
+    allowSimulation?: boolean,
   ) => Promise<void>,
+  run: (action: () => void) => Promise<void>,
 ) {
   const { frame } = manualFrames();
   const findStage = () => Konva.stages.find((stage) => container.contains(stage.container()))!;
@@ -194,6 +196,21 @@ export async function verifyPipePlayback(
   expect(temperature()).toContain("35.0");
   await display(false, reverse, "none");
   expect(temperature()).not.toContain("35.0");
+  const { click, set, findControl } = rotationControls(container, run);
+  const real = { ...forward, "pump:t": 17 };
+  await display(false, real, "live", true);
+  await click("simulateInputs");
+  await set("simulationValue-0", "42");
+  expect(temperature()).toContain("42.0");
+  await display(false, real, "live", false);
+  expect(findControl("simulateInputs")).toBeNull();
+  expect(temperature()).toContain("17.0");
+  await display(false, real, "live", true);
+  await click("simulateInputs");
+  await set("simulationValue-0", "42");
+  await display(false, real);
+  expect(findControl("simulateInputs")).toBeNull();
+  expect(temperature()).toContain("17.0");
 }
 
 export async function verifyRotation(
@@ -281,6 +298,25 @@ export async function verifyRotation(
   await run(() => history.undo());
   expect(read().nodes[0]?.motion).toBeUndefined();
   expect(control("purpose").value).toBe("monitoring");
+  const originalDocument = JSON.stringify(read());
+  await click("simulateInputs");
+  await set("simulationValue-0", "42");
+  const point = () =>
+    Konva.stages
+      .find((s) => container.contains(s.container()))!
+      .findOne<Konva.Group>("#device")!
+      .findOne<Konva.Text>("Text")!
+      .text();
+  expect(point()).toMatch(/模拟|Simulated/);
+  expect(point()).toContain("42.0");
+  await set("simulationType-0", "offline");
+  expect(point()).toContain("--");
+  await click("simulateInputs");
+  expect(JSON.stringify(read())).toBe(originalDocument);
+  await set("purpose", "mixed");
+  expect(read().canvas.motion?.purpose).toBe("mixed");
+  await run(() => history.undo());
+  expect(read().canvas.motion).toEqual(JSON.parse(originalDocument).canvas.motion);
   await click("addRotation");
   await run(() =>
     control("rpm").dispatchEvent(

@@ -32,7 +32,7 @@ v1–v4 先沿用 [v5 迁移规则](./adr/0078-schema-v5-unified-data-binding-an
 
 表达式支持十进制数、括号、一元正负号、按通常优先级的 `+ - * /`、二元 min/max/ratio（ratio 等价于除法）、一元 abs/round/floor/ceil 和 clamp(值, 下限, 上限)。最多 512 字符、64 次子表达式解析、递归深度 16。导入拒绝非法表达式。求值返回 steps、unit 和可选 error，运行时除零、读数不可用、非有限或运算错误返回未知，错误位置从 1 开始。模拟输入与中间结果不写入文档。
 
-**分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）或 `process`（工艺展示）。矩形或带运行、阀位反馈的设备可有一条旋转规则 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
+**分期兼容**　v6 的 `canvas.motion.purpose` 可取 `monitoring`（生产监控，缺省）、`process`（工艺展示）、`training`（培训演示）或 `mixed`（混合场景）。矩形或带运行、阀位反馈的设备可有一条旋转规则 `nodes[].motion.rotation`。文档根的 `motion` 仍预留，读端对根动效和无法无损重开的新增动效字段返回 `unsupported-schema`，指出路径。v1–v5 的同名字段不激活动效。
 
 ### 水泵运行与运行标记
 

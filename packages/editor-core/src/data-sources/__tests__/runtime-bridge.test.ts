@@ -1,3 +1,4 @@
+import { simulationRows, changeSimulation, simulationFrame } from "../../runtime/simulation";
 import { rotationParameterIssueKey } from "../../types/schema";
 import { describe, expect, it } from "vitest";
 import {
@@ -973,5 +974,49 @@ describe("runtime-bridge multi-connection isolation & property discovery", () =>
     expect(Object.prototype.hasOwnProperty.call(nodeValues, "__proto__")).toBe(true);
     expect(nodeValues["__proto__"]).toBe("safe");
     expect(nodeLabels["__proto__"]).toBe("Safe Label");
+  });
+});
+
+it("uses only selected samples and keeps per-station simulated faults out of live readings", () => {
+  const snapshot = twoStations();
+  const north = snapshot.nodes[0]!;
+  north.motion = {
+    rotation: {
+      enabled: true,
+      direction: "clockwise",
+      rpm: 30,
+      pivotX: 50,
+      pivotY: 50,
+      feedback: { propertyId: "temp", running: 42 },
+    },
+  };
+  const input = {
+    snapshot,
+    hostScopedBindingValues: [
+      { ...stationA, value: 17, sequence: 3 },
+      { ...stationA, value: 9, sequence: 1 },
+      { ...stationB, value: 25 },
+    ],
+  };
+  const rows = simulationRows(input, {
+    getDeviceRealtimeState: (id) => createReadyState(id, []),
+    getEditRealtimeSample: () => undefined,
+  });
+  const [a, b] = rows.filter((row) => row.source.propertyId === "temp");
+  expect(changeSimulation(a!, "sample").value).toBe(17);
+  const speed = changeSimulation(b!, "sample");
+  const frame = (kind: (typeof rows)[number]["kind"], raw?: string) =>
+    simulationFrame(snapshot, [changeSimulation(a!, kind, raw), speed]);
+  expect(frame("number", "42").pipeBindingValues.pipe).toEqual({ flow: 42, speed: 25 });
+  expect(frame("boolean", "true").nodeBindingValues.north?.temp).toBe(true);
+  expect(frame("string", "42").nodeBindingValues.north?.temp).toBe("42");
+  expect(frame("empty").nodeBindingValues.north?.temp).toBeNull();
+  expect(frame("expired").feedbackIssues.north).toBe("expired");
+  expect(frame("missing").feedbackIssues.north).toBe("missingField");
+  expect(frame("offline").feedbackIssues.north).toBe("interrupted");
+  expect(frame("offline").pipeBindingValues.pipe).toEqual({ speed: 25 });
+  expect(projectDataSourceRuntimeValues(input).pipeBindingValues.pipe).toEqual({
+    flow: 17,
+    speed: 25,
   });
 });
