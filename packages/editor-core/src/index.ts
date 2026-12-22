@@ -483,4 +483,5 @@ export {
 export * from "./runtime/pathEffects";
 export * from "./runtime/rangeFill";
 export * from "./runtime/mechanical";
+export * from "./runtime/motionEvents";
 export * from "./runtime/emphasis";

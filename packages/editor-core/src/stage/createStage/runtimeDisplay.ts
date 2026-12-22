@@ -38,7 +38,9 @@ import type {
 } from "./publicTypes";
 import type { NodeRenderRef } from "../types";
 
+import { createEventPlayback } from "./eventPlayback";
 export interface RuntimeDisplayHandle {
+  motionEvents: StageHandle["motionEvents"];
   clearStyles: () => void;
   setMotionPreview: StageHandle["setMotionPreview"];
   setMotionViewer: StageHandle["setMotionViewer"];
@@ -163,6 +165,7 @@ export function createRuntimeDisplay(params: {
     { binding: PipeDataFieldBinding; direction: number }
   >();
   const movingFlowOverlays = new Map<Konva.Line, number>();
+  const events = createEventPlayback(params, rate, syncClock);
   const emphasis = createEmphasisPlayback(params.worldGroup, rate);
   const styles = createStylePlayback(rate, params);
   const configureFlow = createFlowPainter();
@@ -183,6 +186,7 @@ export function createRuntimeDisplay(params: {
   );
   const clock = createPlaybackClock((delta) => {
     const seconds = delta * (preview?.rate ?? 1);
+    events.advance(seconds);
     if (emphasis.advance(delta)) syncClock();
     styles.advance(seconds);
     transforms.advance(seconds);
@@ -228,7 +232,8 @@ export function createRuntimeDisplay(params: {
   function syncClock(): void {
     clock.setRunning(
       !(preview?.paused ?? paused) &&
-        (emphasis.active() ||
+        (events.active() ||
+          emphasis.active() ||
           styles.active() ||
           movingFlowOverlays.size > 0 ||
           rolls.active() ||
@@ -241,6 +246,7 @@ export function createRuntimeDisplay(params: {
   }
 
   function clearPreview() {
+    events.exit();
     previousFlow = new WeakMap();
     clock.setRunning(false);
     for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
@@ -332,6 +338,8 @@ export function createRuntimeDisplay(params: {
         live() ? hostAlarms : undefined,
       );
     else emphasis.clear();
+    if (mode !== EditorMode.EDIT || preview?.scope === "canvas") events.sync();
+    else events.exit();
     traces.advance(0);
     syncStylesAndPipeFlow(true);
   }
@@ -602,6 +610,7 @@ export function createRuntimeDisplay(params: {
 
   function destroy(): void {
     destroyed = true;
+    events.destroy();
     media?.removeEventListener?.("change", onMotionPreferenceChange);
     illustrations.clear();
     clock.setRunning(false);
@@ -617,6 +626,7 @@ export function createRuntimeDisplay(params: {
   }
 
   return {
+    motionEvents: events.api,
     clearStyles: styles.clear,
     setMotionPreview,
     setMotionViewer,

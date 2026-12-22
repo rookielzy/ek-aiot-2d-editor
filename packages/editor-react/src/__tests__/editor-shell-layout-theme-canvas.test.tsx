@@ -1,6 +1,7 @@
 import {
   stubCanvas,
   playbackDocument,
+  eventDocument,
   verifyPipePlayback,
   verifyRotation,
   feedbackFixture,
@@ -106,6 +107,7 @@ function createMockStageHandle(): StageHandle {
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
+    motionEvents: { emit: vi.fn(), stop: vi.fn(), subscribe: vi.fn() },
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn(),
@@ -275,7 +277,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     const core =
       await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
     vi.mocked(createStage).mockImplementation(core.createStage);
-    const controller = createEditorController({ initialDocument: playbackDocument(createDoc()) });
+    const controller = createEditorController({ initialDocument: eventDocument(createDoc()) });
     const before = controller.getSnapshot().document;
     const { root, container } = await render(<></>);
     try {

@@ -532,6 +532,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
     next.motion = {
       ...(node.motion.mechanical ? { mechanical: { ...node.motion.mechanical } } : {}),
       ...(node.motion.rangeFill ? { rangeFill: { ...node.motion.rangeFill } } : {}),
+      ...(node.motion.events ? { events: node.motion.events.map((rule) => ({ ...rule })) } : {}),
       ...(node.motion.emphasis ? { emphasis: { ...node.motion.emphasis } } : {}),
       ...(node.motion.trace ? { trace: { ...node.motion.trace } } : {}),
       ...(node.motion.styles ? { styles: node.motion.styles.map((rule) => ({ ...rule })) } : {}),

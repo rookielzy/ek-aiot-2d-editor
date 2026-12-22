@@ -185,6 +185,7 @@ defineSlots<{ propertiesExtension?: (context: EditorShellContext) => unknown }>(
 const agentComposerState = reactive({ draft: "", sending: false });
 
 const emit = defineEmits<{
+  (e: "stage-ready", handle: StageHandle): void;
   (e: "reading-diagnostics", readings: readonly ReadingDiagnostic[]): void;
   (e: "binding-ambiguities", issues: readonly AmbiguousBindingKey[]): void;
   (e: "agent-diagnostic", diagnostic: AgentDiagnostic): void;
@@ -657,6 +658,7 @@ watch(
 
 function onCanvasReady(handle: StageHandle): void {
   stageHandle.value = handle;
+  emit("stage-ready", handle);
   handle.setConnectionPortEditTarget(connectionPortEditTarget.value);
   if (pendingAgentHighlights.value) applyAgentHighlights(pendingAgentHighlights.value);
 }

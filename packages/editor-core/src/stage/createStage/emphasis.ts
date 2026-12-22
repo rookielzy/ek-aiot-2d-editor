@@ -23,7 +23,12 @@ function anchor(render: NodeRenderRef, node: NodeInstance) {
   return { x, y: top >= gap + 60 ? top - gap : bottom + 96 };
 }
 
-function glowFrame(node: NodeInstance, render: NodeRenderRef, outline: boolean, color: string) {
+export function glowFrame(
+  node: NodeInstance,
+  render: NodeRenderRef,
+  outline: boolean,
+  color: string,
+) {
   const { x, y, width, height, rotation, scaleX, scaleY } = node.visual;
   const attrs = {
     name: "emphasis-frame",

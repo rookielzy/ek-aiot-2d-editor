@@ -190,6 +190,7 @@ export interface MotionViewer extends MotionPreference {
   objects?: Readonly<Record<string, MotionPreference>>;
 }
 export interface StageHandle {
+  motionEvents: import("../../runtime/motionEvents").MotionEvents;
   /** Omit alarms to retain the last host snapshot, pass {} to clear it. */
   setMotionViewer: (viewer: MotionViewer, alarms?: HostAlarms) => void;
   stage: Konva.Stage;

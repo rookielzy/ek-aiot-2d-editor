@@ -136,3 +136,21 @@ export function createSetMechanicalCommand(
     },
   );
 }
+
+export function createSetMotionEventsCommand(
+  nodeId: string,
+  events: readonly import("../runtime/motionEvents").MotionEventRule[],
+): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.motion.set-events" },
+    { nodeId, events: [...events] },
+    (draft, intent) => {
+      const node = draft.nodes.find((n) => n.id === intent.nodeId);
+      if (node) {
+        if (!intent.events.length) removeEffect(node, "events");
+        else node.motion = { ...node.motion, events: intent.events.map((rule) => ({ ...rule })) };
+      }
+      return {};
+    },
+  );
+}

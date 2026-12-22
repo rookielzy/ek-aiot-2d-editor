@@ -3443,3 +3443,148 @@ it("eases time independently of the mapping and retargets from the visible angle
   frame(1250);
   expect(angle()).toBe(0);
 });
+
+it.each([
+  ["restart", 5, 1, 0],
+  ["smooth", 5, 1, 0],
+  ["ignore", 1, 1, 4],
+  ["queue", 3, 3, 2],
+  ["merge", 2, 2, 3],
+  ["parallel", 2, 2, 3],
+] as const)("bounds five host events with %s", (retrigger, starts, completions, rejections) => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const node = device();
+  node.motion = {
+    events: [{ id: "pulse", event: "host", name: "locate", color: "#112233", retrigger, count: 2 }],
+  };
+  handle.setNodes([node]);
+  const log: string[] = [];
+  handle.motionEvents.subscribe((e) => log.push(e.reason ?? e.type));
+  handle.setMode(EditorMode.DISPLAY);
+  for (let i = 0; i < 5; i++) handle.motionEvents.emit("device", "locate");
+  frame(0);
+  frame(2000);
+  frame(4000);
+  frame(6000);
+  expect(log.filter((t) => t === "start")).toHaveLength(starts);
+  expect(log.filter((t) => t === "complete")).toHaveLength(completions);
+  expect(log.filter((t) => t === "cycle")).toHaveLength(completions * 2);
+  expect(
+    log.filter((t) => ["ignored", "queue-limit", "merged", "parallel-limit"].includes(t)),
+  ).toHaveLength(rejections);
+  expect(handle.stage.find(".motion-event")).toHaveLength(0);
+});
+
+it("routes inputs only in playback and terminates cyclic lifecycle links", () => {
+  const { handle, onSelectionChange, mouse } = setup();
+  const valve = { ...device(), id: "valve" };
+  valve.motion = {
+    events: [
+      { id: "hover", sourceId: "device", event: "enter", color: "#aa0000" },
+      { id: "click", sourceId: "device", event: "click", color: "#00aacc" },
+      { id: "loop", event: "start", color: "#aaaacc" },
+      { id: "key", event: "confirm", sourceId: "device", color: "#123456" },
+    ],
+  };
+  handle.setNodes([device(), valve]);
+  const log: string[] = [];
+  handle.motionEvents.subscribe((e) => log.push(e.reason ?? e.type));
+  mouse("mousedown");
+  mouse("mouseup");
+  expect(onSelectionChange).toHaveBeenCalled();
+  expect(log).toEqual([]);
+  handle.setMode(EditorMode.DISPLAY);
+  const group = handle.stage.findOne("#device")!;
+  group.fire("mouseenter");
+  expect(log).toContain("cycle-limit");
+  group.fire("mouseleave");
+  expect(handle.stage.find(".motion-event")).toHaveLength(1);
+  group.fire("click");
+  expect(log).toContain("click");
+  const key = handle.stage.container().querySelector<HTMLButtonElement>("button")!;
+  key.focus();
+  key.click();
+  key.blur();
+  expect(log).toEqual(expect.arrayContaining(["focus", "confirm", "blur"]));
+  handle.setMode(EditorMode.EDIT);
+  expect(log.filter((t) => t === "scene-exit")).toHaveLength(1);
+  expect(handle.stage.find(".motion-event")).toHaveLength(0);
+  expect(key.isConnected).toBe(false);
+});
+
+it("clears only hover while a hot border and continuous rotation remain", () => {
+  const { handle, angle } = setup();
+  const { frame } = manualFrames();
+  const node = device();
+  node.motion = {
+    events: [{ id: "hover", event: "enter", color: "#00aacc" }],
+    styles: [
+      {
+        id: "hot",
+        name: "Hot",
+        priority: 80,
+        enabled: true,
+        propertyId: "hot",
+        equals: true,
+        stroke: "#ff8800",
+      },
+    ],
+    rotation: { enabled: true, direction: "clockwise", rpm: 15, pivotX: 50, pivotY: 50 },
+  };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { hot: true } });
+  const group = handle.stage.findOne<Konva.Group>("#device")!;
+  group.fire("mouseenter");
+  frame(0);
+  frame(500);
+  expect(handle.stage.find(".motion-event")).toHaveLength(1);
+  expect(angle()).toBe(45);
+  group.fire("mouseleave");
+  frame(1000);
+  expect(handle.stage.find(".motion-event")).toHaveLength(0);
+  expect(angle()).toBe(90);
+  expect(group.findOne<Konva.Rect>("Rect")!.stroke()).toBe("#ff8800");
+});
+
+it("isolates touch, pointer and host lifecycle across two stages", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const first = setup().handle,
+    second = setup().handle;
+  const node = device();
+  node.motion = { events: [{ id: "hold", event: "longpress", color: "#aabbcc" }] };
+  const log: string[] = [];
+  const listen = (e: { type: string }) => log.push(e.type);
+  first.motionEvents.subscribe(listen);
+  const off = first.motionEvents.subscribe(listen);
+  for (const stage of [first, second]) {
+    stage.setNodes([node]);
+    stage.setMode(EditorMode.DISPLAY);
+    stage.setNodes([node]);
+  }
+  second.motionEvents.emit("device", "locate");
+  const group = first.stage.findOne("#device")!;
+  group.fire("touchstart");
+  vi.advanceTimersByTime(500);
+  group.fire("touchend");
+  group.fire("tap");
+  first.motionEvents.stop("device");
+  group.fire("dblclick");
+  expect(log).toEqual([
+    "scene-enter",
+    "press",
+    "longpress",
+    "start",
+    "release",
+    "stop",
+    "dblclick",
+  ]);
+  off();
+  first.setMode(EditorMode.EDIT);
+  expect(log).toHaveLength(7);
+});

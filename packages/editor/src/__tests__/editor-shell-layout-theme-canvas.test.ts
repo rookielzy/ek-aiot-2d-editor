@@ -1,6 +1,7 @@
 import {
   stubCanvas,
   playbackDocument,
+  eventDocument,
   verifyPipePlayback,
   verifyRotation,
   feedbackFixture,
@@ -163,6 +164,7 @@ function createStageHandle(): StageHandle {
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
+    motionEvents: { emit: vi.fn(), stop: vi.fn(), subscribe: vi.fn() },
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn(),
@@ -1638,7 +1640,7 @@ it("lets the host pause and resume the same display without editing its document
   createStageMock.mockImplementationOnce(createStage);
   const ui = await mountDatasetShell();
   try {
-    ui.store.resetDocument(playbackDocument(createDocument()), "test");
+    ui.store.resetDocument(eventDocument(createDocument()), "test");
     const before = ui.store.exportDocument();
     await verifyPipePlayback(ui.container, async (motionPaused, bindingValues, previewSource) => {
       ui.state.motionViewer = previewSource ? { previewSource, mode: "static" } : undefined;

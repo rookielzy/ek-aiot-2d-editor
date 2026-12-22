@@ -622,6 +622,7 @@ export interface NodeInstance {
   motion?: {
     mechanical?: Mechanical;
     rangeFill?: RangeFill;
+    events?: import("../runtime/motionEvents").MotionEventRule[];
     emphasis?: Emphasis;
     trace?: PathTrace;
     styles?: StyleRule[];

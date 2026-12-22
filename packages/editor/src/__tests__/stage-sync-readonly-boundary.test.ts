@@ -82,6 +82,7 @@ function createStage(): StageHandle {
     setSelectedBinding: vi.fn(),
     setEditBindingOverlays: vi.fn(),
     setMotionPaused: vi.fn(),
+    motionEvents: { emit: vi.fn(), stop: vi.fn(), subscribe: vi.fn() },
     setMotionViewer: vi.fn(),
     setMotionPreview: vi.fn(),
     setBindingValues: vi.fn((values) => {

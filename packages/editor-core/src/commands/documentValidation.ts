@@ -11,6 +11,7 @@ import {
 } from "../runtime/conditions";
 import { isMechanical } from "../runtime/mechanical";
 import { isRangeFill } from "../runtime/rangeFill";
+import { validMotionEvents } from "../runtime/motionEvents";
 import { isEmphasis } from "../runtime/emphasis";
 import { isFlowStyle, isPathTrace, supportsTrace } from "../runtime/pathEffects";
 import { parseSignedFlow } from "../runtime/signedFlow";
@@ -1797,6 +1798,7 @@ function parseRotationTarget(value: JsonValue, path: string): RotationRule["targ
 }
 
 const motionKeys = [
+  "events",
   "rotation",
   "transform",
   "styles",
@@ -2035,7 +2037,8 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
         const emphasis = getField(fields, "emphasis");
         const trace = getField(fields, "trace");
         result.motion =
-          (mechanical === undefined &&
+          (getField(fields, "events") === undefined &&
+            mechanical === undefined &&
             fill === undefined &&
             emphasis === undefined &&
             trace === undefined &&
@@ -2044,6 +2047,12 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           getField(fields, "rotation") !== undefined
             ? parseRotation(motion, field)
             : {};
+        const events = getField(fields, "events");
+        if (events !== undefined) {
+          if (!validMotionEvents(events))
+            invalidValue(pathKey(field, "events"), "valid event rules");
+          result.motion.events = events.map((rule) => ({ ...rule }));
+        }
         if (mechanical !== undefined) {
           if (!isMechanical(result.type, mechanical))
             invalidValue(pathKey(field, "mechanical"), "compatible mechanical motion");

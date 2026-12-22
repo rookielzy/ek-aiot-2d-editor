@@ -143,6 +143,11 @@ export function playbackDocument(doc: EditorDocument): EditorDocument {
   };
 }
 
+export function eventDocument(doc: EditorDocument) {
+  const result = playbackDocument(doc);
+  result.nodes[0]!.motion = { events: [{ id: "focus", event: "focus", color: "#123456" }] };
+  return result;
+}
 export async function verifyPipePlayback(
   container: HTMLElement,
   display: (
@@ -157,6 +162,11 @@ export async function verifyPipePlayback(
   const reverse = { "pump:state": 2, "pump:speed": 20, "pump:t": 35 };
   await display(false, forward);
   const stage = findStage();
+  const button = container.querySelector<HTMLButtonElement>('[data-motion-source="device"]')!;
+  button.focus();
+  expect(stage.find(".motion-event")).toHaveLength(1);
+  button.blur();
+  expect(stage.find(".motion-event")).toHaveLength(0);
   const offset = () => overlay(stage, "measured").dashOffset();
   frame(0);
   frame(100);
