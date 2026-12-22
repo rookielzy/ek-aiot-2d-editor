@@ -1,4 +1,4 @@
-import { ROTATION_FEEDBACK_LABELS } from "@ek-aiot/2d-editor-core";
+import { MOTION_MANAGER_LABELS, ROTATION_FEEDBACK_LABELS } from "@ek-aiot/2d-editor-core";
 import {
   EditorLocale,
   type DeepPartial,
@@ -42,6 +42,7 @@ export const ZH_CN_MESSAGES = {
     importJson: "导入 JSON",
     exportJson: "导出 JSON",
     exportPng: "导出 PNG",
+    motionManager: MOTION_MANAGER_LABELS.zh,
     pngFrameHint: "当前帧可能包含真实读数，请在分享前检查图片。",
     drawPipeHint: "Enter/双击完成 / Esc 取消 / Shift：临时自由",
     editPipeHint: "正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择",
@@ -792,6 +793,7 @@ export const EN_US_MESSAGES = {
     importJson: "Import JSON",
     exportJson: "Export JSON",
     exportPng: "Export PNG",
+    motionManager: MOTION_MANAGER_LABELS.en,
     pngFrameHint: "The current frame may contain live readings. Check the image before sharing.",
     drawPipeHint: "Enter/double-click to finish / Esc to cancel / Shift: temporary free mode",
     editPipeHint:
@@ -1566,7 +1568,11 @@ export function resolveEditorMessages(
 
   return {
     shell: { ...base.shell, ...shell },
-    toolbar: { ...base.toolbar, ...toolbar },
+    toolbar: {
+      ...base.toolbar,
+      ...toolbar,
+      motionManager: { ...base.toolbar.motionManager, ...toolbar.motionManager },
+    },
     dataSources: { ...base.dataSources, ...dataSources },
     materials: { ...base.materials, ...materials },
     sidebar: {

@@ -58,6 +58,7 @@ export function inspectMotion(
   source: "simulation" | "design" | "live" | "illustration",
   paused: boolean,
   mode: "full" | "reduced" | "static",
+  activeEffects: string[] = [],
 ) {
   const id = node.id;
   const rule = node.motion?.rotation;
@@ -236,5 +237,13 @@ export function inspectMotion(
               : "overridden";
     return { id: rule.id, name: rule.name, priority: rule.priority, field, status, decisions };
   });
-  return { id, source, mode, paused, rotation: rotationReport(), styles };
+  return {
+    id,
+    source,
+    mode,
+    paused,
+    activeEffects: paused ? [] : activeEffects,
+    rotation: rotationReport(),
+    styles,
+  };
 }

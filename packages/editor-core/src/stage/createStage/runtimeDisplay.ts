@@ -748,6 +748,7 @@ export function createRuntimeDisplay(params: {
             },
           }
         : node;
+      const overlay = params.nodeIdToRender.get(id)?.flowOverlay;
       return inspectMotion(
         projected,
         rotation.inspect(node),
@@ -766,6 +767,15 @@ export function createRuntimeDisplay(params: {
               : "design",
         !!preview?.paused || !rate(id),
         motionMode(id),
+        [
+          ...events.activeRules(id),
+          ...transforms.activeRules(node),
+          ...(overlay && movingFlowOverlays.has(overlay) ? ["flow"] : []),
+          ...(mechanical.playing(id) ? ["mechanical"] : []),
+          ...(traces.playing(id) ? ["trace"] : []),
+          ...(emphasis.playing(id) ? ["emphasis"] : []),
+          ...(fills.playing(id) ? ["rangeFill"] : []),
+        ],
       );
     },
     motionEvents: events.api,

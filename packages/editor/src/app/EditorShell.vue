@@ -802,18 +802,23 @@ const manager = ref<HTMLDialogElement>();
 watch(editable, () => manager.value?.close?.());
 function manageMotion(event: MouseEvent) {
   if (!manager.value) return;
-  showMotionManager(manager.value, event.currentTarget as HTMLButtonElement, english.value, {
-    read: () => ({
-      doc: store.document,
-      materials: store.materials,
-      revision: store.documentRevision,
-      inspect: stageHandle.value?.inspectMotion,
-    }),
-    editable: () => editable.value && !rotationEditor.getSnapshot(),
-    apply: (keys, action) => store.manageMotion(keys, action),
-    locate: (id) =>
-      canOpenMotion.value ? openMotion(id, undefined, true) : store.setSelectedNodeIds([id]),
-  });
+  showMotionManager(
+    manager.value,
+    event.currentTarget as HTMLButtonElement,
+    resolvedMessages.value.toolbar.motionManager,
+    {
+      read: () => ({
+        doc: store.document,
+        materials: store.materials,
+        revision: store.documentRevision,
+        inspect: stageHandle.value?.inspectMotion,
+      }),
+      editable: () => editable.value && !rotationEditor.getSnapshot(),
+      apply: (keys, action) => edit((actions) => actions.manageMotion(keys, action)),
+      locate: (id) =>
+        canOpenMotion.value ? openMotion(id, undefined, true) : store.setSelectedNodeIds([id]),
+    },
+  );
 }
 const inspectId = ref("");
 const view = shallowRef<InspectorView>();
@@ -1040,7 +1045,7 @@ defineExpose({
               name="manageMotion"
               @click="manageMotion"
             >
-              {{ english ? "Motion manager" : "动效管理" }}
+              {{ resolvedMessages.toolbar.motionManager.title }}
             </button>
             <dialog ref="manager" />
             <Button

@@ -192,5 +192,5 @@ export function createEmphasisPlayback(world: Konva.Group, rate: (id: string) =>
     paint(current.marker, current.rule, current.cycles);
     return false;
   }
-  return { sync, clear, active, advance };
+  return { sync, clear, active, advance, playing: (id: string) => current?.id === id && active() };
 }

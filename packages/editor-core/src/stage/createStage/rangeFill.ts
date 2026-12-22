@@ -52,6 +52,7 @@ function liquid(group: Konva.Group, w: number, h: number, ratio: number, reverse
 }
 export function createFillPlayback(rate: (id: string) => number, still: (id: string) => boolean) {
   const meters = createMeters();
+  const applied = new Set<string>();
   const layers = new Set<Konva.Group>();
   const resolve = createInputFallback();
   const phases = new Map<string, number>();
@@ -60,6 +61,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
   function reset() {
     for (const layer of layers) layer.destroy();
     layers.clear();
+    applied.clear();
     meters.reset();
     waves.clear();
     follow.clear();
@@ -113,6 +115,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       const marker = badge(layer, { x: 0, y: height + 4 }, text, "range-feedback");
       const maxWidth = Math.max(96, width);
       if (marker.width() > maxWidth) marker.width(maxWidth);
+      if (reading) applied.add(id);
       if (rule.kind === "meter") {
         meters.draw(
           id,
@@ -207,6 +210,7 @@ export function createFillPlayback(rate: (id: string) => number, still: (id: str
       phases.clear();
       meters.clear();
     },
+    playing: (id: string) => applied.has(id),
     active: () => waves.size > 0 || meters.active(),
     advance(seconds: number) {
       meters.advance(seconds);

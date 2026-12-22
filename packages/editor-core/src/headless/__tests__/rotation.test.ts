@@ -391,6 +391,10 @@ it("restores the host mapping only on the matching bound pump", () => {
   } as const;
   doc.nodes[0]!.motion = { rotation: pending };
   const editor = createHeadlessEditor({ initialDocument: doc });
+  const [row] = listMotionRules(editor.exportDocument());
+  expect(row?.status).toBe("pending");
+  editor.execute(createManageMotionCommand([row!.key], "enable"));
+  expect(editor.exportDocument().nodes[0]?.motion?.rotation?.enabled).toBe(false);
   const rule = restoredPumpRule(part, pending, true);
   expect(editor.execute(createSetRotationRuleCommand("device", rule)).status).toBe("changed");
   expect(editor.exportDocument().nodes[0]?.motion?.rotation).toMatchObject({
@@ -580,7 +584,12 @@ it("finds scoped fields across rules and changes only visible rows in one histor
   };
   const editor = createHeadlessEditor({ initialDocument });
   const rows = listMotionRules(editor.exportDocument());
-  const visible = rows.filter((r) => r.fields.includes(JSON.stringify(["station", "pump", "t"])));
+  const visible = rows.filter((r) =>
+    r.fields.some(
+      ([connection, device, field]) =>
+        connection === "station" && device === "pump" && field === "t",
+    ),
+  );
   expect(visible.map((r) => r.kind)).toEqual(["rotation", "styles"]);
   editor.execute(
     createManageMotionCommand(

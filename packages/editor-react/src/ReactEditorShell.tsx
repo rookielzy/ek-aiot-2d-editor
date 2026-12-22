@@ -1115,26 +1115,32 @@ function ReactEditorShellContent({
                   name="manageMotion"
                   onClick={(event) => {
                     if (manager.current)
-                      showMotionManager(manager.current, event.currentTarget, english, {
-                        read: () => {
-                          const s = controller.getSnapshot();
-                          return {
-                            doc: s.document,
-                            materials: s.materials,
-                            revision: s.documentRevision,
-                            inspect: stageRef.current?.inspectMotion,
-                          };
+                      showMotionManager(
+                        manager.current,
+                        event.currentTarget,
+                        messages.toolbar.motionManager,
+                        {
+                          read: () => {
+                            const s = controller.getSnapshot();
+                            return {
+                              doc: s.document,
+                              materials: s.materials,
+                              revision: s.documentRevision,
+                              inspect: stageRef.current?.inspectMotion,
+                            };
+                          },
+                          editable: () => editableRef.current && !rotationEditor.getSnapshot(),
+                          apply: (keys, action) =>
+                            edit((actions) => actions.manageMotion(keys, action)),
+                          locate: (id) =>
+                            canOpenMotion
+                              ? openMotion(id, undefined, true)
+                              : controller.actions.setSelectedNodeIds([id]),
                         },
-                        editable: () => editableRef.current && !rotationEditor.getSnapshot(),
-                        apply: (keys, action) => controller.actions.manageMotion(keys, action),
-                        locate: (id) =>
-                          canOpenMotion
-                            ? openMotion(id, undefined, true)
-                            : controller.actions.setSelectedNodeIds([id]),
-                      });
+                      );
                   }}
                 >
-                  {english ? "Motion manager" : "动效管理"}
+                  {messages.toolbar.motionManager.title}
                 </button>
                 <dialog ref={manager} />
                 {visibleToolbarActions.map((action) => (

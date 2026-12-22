@@ -262,6 +262,10 @@ export function createEventPlayback(
   };
   return {
     api,
+    activeRules: (id: string) =>
+      [...runs]
+        .filter((run) => run.track.targetId === id)
+        .map((run) => "events:" + run.track.rule.id),
     active,
     advance,
     sync,

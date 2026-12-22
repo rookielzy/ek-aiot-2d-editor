@@ -124,6 +124,16 @@ export function createBodyPlayback(rate: (id: string) => number) {
         .get(node)
         ?.rules.some((rule) => rule.kind === "turn" && rule.composition === "replace") ?? false,
     hasIllustration: () => tracks.size > 0,
+    activeRules(node: NodeInstance) {
+      const track = tracks.get(node);
+      if (!track || track.stopped || !node.motion?.transform) return [];
+      const { additional, ...first } = node.motion.transform;
+      return [first, ...(additional ?? [])].flatMap((rule, i) =>
+        track.rules.some((r) => r === rule || (!i && JSON.stringify(r) === JSON.stringify(rule)))
+          ? ["transform:" + i]
+          : [],
+      );
+    },
     active: () => Array.from(tracks.values()).some((t) => !t.stopped && rate(t.node.id)),
   };
 }

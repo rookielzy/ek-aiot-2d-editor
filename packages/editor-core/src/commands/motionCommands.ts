@@ -1,4 +1,4 @@
-import { motionKey, listMotionRules } from "../runtime/motionManager";
+import { canEnableMotion, motionKey, listMotionRules } from "../runtime/motionManager";
 import { validScenarios } from "../types/scenario";
 import { copyRotation } from "../runtime/conditions";
 import type {
@@ -190,8 +190,7 @@ export function createManageMotionCommand(
     const enabled = intent.action === "enable",
       remove = intent.action === "delete";
     if (enabled)
-      for (const row of listMotionRules(draft))
-        if (row.status === "pending" || row.status === "error") selected.delete(row.key);
+      for (const row of listMotionRules(draft)) if (!canEnableMotion(row)) selected.delete(row.key);
     for (const n of draft.nodes) {
       const m = n.motion,
         g = n.geometryData;

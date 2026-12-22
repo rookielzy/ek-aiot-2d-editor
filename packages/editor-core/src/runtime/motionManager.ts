@@ -19,12 +19,15 @@ export type MotionRow = {
   layer: string;
   kind: Kind;
   detail: string;
-  fields: string[];
-  devices: string[];
+  fields: [string, string, string][];
+  devices: [string, string][];
   enabled: boolean;
   status: "pending" | "error" | "enabled" | "disabled" | "active";
   playback?: string;
 };
+export function canEnableMotion(row: MotionRow) {
+  return !row.enabled && row.status !== "error" && row.status !== "pending";
+}
 type Input = { device?: MotionDevice; propertyId?: string };
 export function listMotionRules(
   doc: ReadonlyEditorDocument,
@@ -38,7 +41,7 @@ export function listMotionRules(
     const m = n.motion,
       g = n.geometryData;
     const owner = Object.prototype.hasOwnProperty.call(bindings, n.id) ? bindings[n.id] : undefined;
-    const report = (m?.rotation || m?.styles) && inspect?.(n.id);
+    const report = (m || g) && inspect?.(n.id);
     function add(
       kind: Kind,
       enabled: boolean,
@@ -49,18 +52,20 @@ export function listMotionRules(
       pending = false,
       playback?: string,
     ) {
-      const fields = new Set<string>(),
-        devices = new Set<string>();
+      const fields = new Map<string, [string, string, string]>(),
+        devices = new Map<string, [string, string]>();
       for (const input of inputs) {
         const device = input.device ?? owner;
         if (!device || !input.propertyId) pending = true;
         if (device && !Object.prototype.hasOwnProperty.call(connections, device.connectionId))
           invalid = true;
-        const pair = [device?.connectionId ?? "", device?.deviceId ?? ""];
-        devices.add(JSON.stringify(pair));
-        fields.add(JSON.stringify([...pair, input.propertyId ?? ""]));
+        const pair: [string, string] = [device?.connectionId ?? "", device?.deviceId ?? ""];
+        devices.set(JSON.stringify(pair), pair);
+        const field: [string, string, string] = [...pair, input.propertyId ?? ""];
+        fields.set(JSON.stringify(field), field);
       }
-      if (!devices.size && owner) devices.add(JSON.stringify([owner.connectionId, owner.deviceId]));
+      if (!devices.size && owner) devices.set("owner", [owner.connectionId, owner.deviceId]);
+      if (report?.activeEffects?.includes(id ? kind + ":" + id : kind)) playback = "active";
       const status =
         invalid || playback === "missingPart" || playback === "degraded"
           ? "error"
@@ -78,8 +83,8 @@ export function listMotionRules(
         layer: String(n.visual.zIndex),
         kind,
         detail,
-        fields: [...fields],
-        devices: [...devices],
+        fields: [...fields.values()],
+        devices: [...devices.values()],
         enabled,
         status,
         playback,
@@ -102,7 +107,8 @@ export function listMotionRules(
         motionInputs({ rotation: rot }).filter((i) => !!i.propertyId),
         "",
         invalid,
-        rot.parameterPending,
+        rot.parameterPending ||
+          (!!rot.feedback && (rot.feedback.running === undefined || !rot.feedback.propertyId)),
         report?.rotation?.status,
       );
     }

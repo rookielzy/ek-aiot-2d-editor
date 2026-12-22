@@ -91,6 +91,7 @@ export function createTracePlayback(
     clear,
     sync,
     hasIllustration: () => tracks.size > 0,
+    playing: (id: string) => !!tracks.get(id)?.rate && !!tracks.get(id)?.rule.progress,
     active: () => Array.from(tracks.values()).some((t) => t.rate && t.rule.progress),
     advance(seconds: number) {
       for (const track of tracks.values()) {

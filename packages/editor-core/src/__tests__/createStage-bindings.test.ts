@@ -419,6 +419,7 @@ it("previews a draft locally or across the canvas and drops it on target loss or
   frame(4250);
   expect(body("device").rotation()).toBe(180);
   expect(body("other").rotation()).toBe(45);
+  expect(handle.inspectMotion?.("free")?.activeEffects).toContain("flow");
   expect(overlay(handle.stage, "free").dashOffset()).toBeCloseTo(12);
   expect(overlay(handle.stage, "measured").dashOffset()).toBe(0);
   handle.setMotionPreview(null);

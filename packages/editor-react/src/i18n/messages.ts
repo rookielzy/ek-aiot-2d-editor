@@ -1,4 +1,4 @@
-import { ROTATION_FEEDBACK_LABELS } from "@ek-aiot/2d-editor-core";
+import { MOTION_MANAGER_LABELS, ROTATION_FEEDBACK_LABELS } from "@ek-aiot/2d-editor-core";
 import {
   EN_US_DATA_BINDING_MESSAGES,
   EN_US_DATA_SOURCES_MESSAGES,
@@ -67,6 +67,7 @@ export interface ReactEditorMessages {
     fitToWorld: string;
     importJson: string;
     exportJson: string;
+    motionManager: typeof import("@ek-aiot/2d-editor-core").MOTION_MANAGER_LABELS.en;
     exportPng: string;
     pngFrameHint: string;
     pngRatio: string;
@@ -583,6 +584,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     importJson: "导入 JSON",
     exportJson: "导出 JSON",
     exportPng: "导出 PNG",
+    motionManager: MOTION_MANAGER_LABELS.zh,
     pngFrameHint: "当前帧可能包含真实读数，请在分享前检查图片。",
     pngRatio: "PNG 倍率",
     drawPipeHint: "Enter/双击完成 / Esc 取消 / Shift：临时自由",
@@ -1108,6 +1110,7 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     importJson: "Import JSON",
     exportJson: "Export JSON",
     exportPng: "Export PNG",
+    motionManager: MOTION_MANAGER_LABELS.en,
     pngFrameHint: "The current frame may contain live readings. Check the image before sharing.",
     pngRatio: "PNG scale",
   },
@@ -1368,6 +1371,7 @@ export function resolveReactEditorMessages(
     toolbar: {
       ...base.toolbar,
       ...override.toolbar,
+      motionManager: { ...base.toolbar.motionManager, ...override.toolbar?.motionManager },
     },
     dataSources: {
       ...base.dataSources,
