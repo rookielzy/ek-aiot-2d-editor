@@ -23,7 +23,7 @@ export function rotorLabels(
       preset: target.mode === "limits" ? "valveLimits" : "valvePercent",
       restore: "restoreValve",
     } as const;
-  if (part?.bitmap) return { preset: "bitmapRotation", restore: "restoreSvg" } as const;
+  if (part?.bitmap) return { preset: "bitmapRotation", restore: "restorePart" } as const;
   if (part?.svg) return { preset: "svgRotation", restore: "restoreSvg" } as const;
   return type === "cooling_tower"
     ? ({ preset: "tower", restore: "restoreTower" } as const)

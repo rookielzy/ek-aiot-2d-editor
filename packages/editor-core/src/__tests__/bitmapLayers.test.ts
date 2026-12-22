@@ -48,6 +48,9 @@ it("retains the blade target through replacement, undo and reopening a missing l
   expect(saved.nodes[0]?.bitmapLayers?.[0]).toEqual(layers[2]);
   expect(parseEditorDocumentJson(JSON.stringify(saved))).toMatchObject({ ok: true, value: saved });
   expect(listMotionRules(saved, [material])[0]?.status).toBe("error");
+  expect(
+    parseEditorDocumentJson(JSON.stringify(saved).replace('"type":"missing"', '"type":"base"')).ok,
+  ).toBe(false);
   editor.undo();
   expect(editor.exportDocument()).toEqual(before);
   editor.redo();

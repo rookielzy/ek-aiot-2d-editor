@@ -31,6 +31,12 @@ export async function verifyBitmap(
     select.value = type;
     select.dispatchEvent(new Event("change"));
   }
+  const blade = control("bitmap-blade");
+  blade.value = "fan";
+  blade.dispatchEvent(new Event("change"));
+  expect(control("bitmapApply").disabled).toBe(true);
+  blade.value = "wheel";
+  blade.dispatchEvent(new Event("change"));
   await click(control("bitmapUp-cover"));
   await click(control("bitmapApply"));
   expect(control("motion-bitmapRotation")).toBeTruthy();

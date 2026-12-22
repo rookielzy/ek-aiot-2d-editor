@@ -1,3 +1,4 @@
+import { bitmapSources, bitmapSource } from "../materials/bitmapLayers";
 import type { BitmapLayer, MaterialItem, NodeInstance } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
 
@@ -47,9 +48,9 @@ export function mountBitmapEditor(
       save(draft);
     });
     function validate() {
-      apply.disabled =
-        draft.some((l) => !options.some((m) => m.type === l.type)) ||
-        new Set(draft.map((l) => l.type)).size !== 3;
+      apply.disabled = !bitmapSources(draft, source?.defaultVisual.src, (type) =>
+        bitmapSource(options, type),
+      );
     }
     function render() {
       list.replaceChildren();
@@ -60,7 +61,12 @@ export function mountBitmapEditor(
         const select = document.createElement("select");
         select.name = "bitmap-" + layer.role;
         select.add(new Option(t("选择不同的图片", "Choose distinct images"), ""));
-        for (const m of options) select.add(new Option(m.name + " · " + m.type, m.type));
+        for (const m of options) {
+          const option = new Option(m.name + " · " + m.type, m.type);
+          option.disabled =
+            layer.role === "blade" && m.defaultVisual.src === source?.defaultVisual.src;
+          select.add(option);
+        }
         if (layer.type && !options.some((m) => m.type === layer.type))
           select.add(new Option(t("缺失 · ", "Missing · ") + layer.type, layer.type));
         select.value = layer.type;

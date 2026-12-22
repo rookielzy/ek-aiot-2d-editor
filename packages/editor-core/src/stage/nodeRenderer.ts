@@ -1,3 +1,4 @@
+import { bitmapSources } from "../materials/bitmapLayers";
 import { RotorFace } from "./createStage/pumpImpeller";
 import Konva from "konva";
 
@@ -300,10 +301,11 @@ export function createNodeRenderer(params: {
         image.visible(!layered && state !== null);
         placeholder.fill(layered || current ? "rgba(0,0,0,0)" : uiTheme.placeholderFill);
       }
+      const src = params.resolveSrcForNodeType(node.type);
       if (renderType === "image" && node.bitmapLayers) {
-        const sources = node.bitmapLayers.map((l) =>
-          params.resolveRenderTypeForNodeType(l.type) === "image"
-            ? params.resolveSrcForNodeType(l.type)
+        const sources = bitmapSources(node.bitmapLayers, src, (type) =>
+          params.resolveRenderTypeForNodeType(type) === "image"
+            ? params.resolveSrcForNodeType(type)
             : null,
         );
         function warn() {
@@ -321,7 +323,7 @@ export function createNodeRenderer(params: {
           );
           params.requestWorldDraw();
         }
-        if (!sources.every((s) => s !== null)) warn();
+        if (!sources) warn();
         else {
           const face = new RotorFace({ listening: false, visible: false });
           group.add(face);
@@ -354,7 +356,7 @@ export function createNodeRenderer(params: {
           else void Promise.all(sources.map(params.loadHtmlImage)).then(show, warn);
         }
       }
-      const src = params.resolveSrcForNodeType(node.type);
+
       if (src) {
         const cached = params.getCachedImage(src);
         if (cached) {

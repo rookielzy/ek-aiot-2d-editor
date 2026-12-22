@@ -501,7 +501,7 @@ export function createRotationPlayback(
           stoppedByFeedback: true,
         };
         bodies.set(node, body);
-        target?.part?.rotor.visible(true);
+        if (rule.target?.kind === "valve") target?.part?.rotor.visible(true);
         placeBody(
           body,
           (node.visual.width * rule.pivotX) / 100,

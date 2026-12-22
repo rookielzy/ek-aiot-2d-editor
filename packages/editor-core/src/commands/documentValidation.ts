@@ -2217,6 +2217,11 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
           )
         )
           invalidValue(pathKey(path, "bitmapLayers"), "bitmap layers");
+        if (
+          new Set(layers.map((layer) => layer.type)).size !== 3 ||
+          layers.some((layer) => layer.role === "blade" && layer.type === result.type)
+        )
+          invalidValue(pathKey(path, "bitmapLayers"), "distinct images and separate blades");
         result.bitmapLayers = layers;
       }
       const part = hasMotion && isJsonObject(node) ? getField(node, "svgPart") : undefined;

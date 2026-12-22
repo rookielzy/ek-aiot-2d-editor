@@ -1,3 +1,4 @@
+import { bitmapSources, bitmapSource, type BitmapCatalog } from "./bitmapLayers";
 import { cloneSvgPart, artworkKey, validSvgPart, type SvgPart } from "./svgPart";
 import { createUuid } from "@ek-aiot/uuid";
 import type { MaterialItem, RotationRule } from "../types/schema";
@@ -324,8 +325,17 @@ export function resolveImpeller(
 export function resolvePartMaterial<T extends SvgMaterial>(
   node: Parameters<typeof resolveImpeller>[0],
   material: T | undefined,
+  catalog?: BitmapCatalog,
 ) {
   if (!material) return;
+  if (
+    catalog &&
+    node?.bitmapLayers &&
+    !bitmapSources(node.bitmapLayers, material.defaultVisual?.src, (type) =>
+      bitmapSource(catalog, type),
+    )
+  )
+    return { ...material, impeller: undefined };
   return { ...material, impeller: resolveImpeller(node, material) };
 }
 
@@ -339,17 +349,13 @@ export function hasMotionPart(
   node: Parameters<typeof resolveImpeller>[0],
   material: (SvgMaterial & Pick<MaterialItem, "valveHandle">) | undefined,
   target: Exclude<RotationRule["target"], { kind: "marker" } | undefined>,
-  catalog: readonly { type: string; defaultVisual?: MaterialItem["defaultVisual"] }[],
+  catalog: BitmapCatalog,
 ) {
   if (
     target.kind === "impeller" &&
     node?.bitmapLayers &&
-    node.bitmapLayers.some(
-      (layer) =>
-        !catalog.some(
-          (m) =>
-            m.type === layer.type && m.defaultVisual?.renderType === "image" && m.defaultVisual.src,
-        ),
+    !bitmapSources(node.bitmapLayers, material?.defaultVisual?.src, (type) =>
+      bitmapSource(catalog, type),
     )
   )
     return false;

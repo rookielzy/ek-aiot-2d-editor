@@ -4382,6 +4382,31 @@ it("composes bitmap layers locally and restores static blades after preview and 
   expect(cover.rotation()).toBe(0);
   session.exit();
   expect(blade().rotation()).toBe(0);
+  handle.setNodes([
+    {
+      ...node,
+      bitmapLayers: node.bitmapLayers.map((l) => ({ ...l, visible: l.role !== "blade" })),
+      motion: {
+        rotation: {
+          enabled: true,
+          pivotX: 50,
+          pivotY: 50,
+          rpm: 30,
+          direction: "clockwise",
+          target: { kind: "impeller", partId: "bitmap-blade", version: "1" },
+          feedback: { propertyId: "run", running: 42 },
+          fallback: { feedback: { wrongType: "hold" } },
+        },
+      },
+    },
+  ]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { run: 42 } });
+  frame(1000);
+  frame(1500);
+  handle.setBindingValues({}, { device: { run: "42" } });
+  expect(blade().visible()).toBe(false);
+  handle.setMode(EditorMode.EDIT);
   for (const type of ["bad", "missing"]) {
     handle.setNodes([
       {

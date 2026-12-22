@@ -31,7 +31,7 @@ const open = ref(false),
   query = ref("");
 const root = ref<HTMLElement>();
 const source = computed(() => store.materials.find((m) => m.type === props.node.type));
-const material = computed(() => partMaterial(props.node, source.value));
+const material = computed(() => partMaterial(props.node, source.value, store.materials));
 const partRoot = ref<HTMLElement>();
 watchEffect((cleanup) => {
   const node = props.node;

@@ -26,7 +26,7 @@ export function MotionPicker({
   const root = useRef<HTMLDivElement>(null);
   const materials = useEditorSnapshot().materials;
   const source = materials.find((m) => m.type === node.type);
-  const material = partMaterial(node, source);
+  const material = partMaterial(node, source, materials);
   const partRoot = useRef<HTMLDivElement>(null);
   const { actions } = useEditorController();
   const english = !!useContext(MotionNavigation)?.english;
