@@ -1,4 +1,5 @@
 import { motionInputs } from "../types/schema";
+import { checkMotionPublish } from "./motionPublish";
 import { externalMotionSources } from "./motionEvents";
 import { createSetNodeDeviceBindingCommand } from "../commands/dataSourceCommands";
 import { canEnableMotion, listMotionRules, type MotionRow } from "./motionManager";
@@ -34,6 +35,20 @@ type Host = {
   locate: (id: string) => void;
 };
 const chinese = {
+  check: "交付检查",
+  warning: "警告",
+  publish_invalid: "配置无效",
+  publish_calculation: "运算无效",
+  publish_target: "缺少目标或版本不符",
+  publish_binding: "绑定缺失或未完成",
+  publish_unverified: "缺少数据，待核对",
+  publish_unit: "单位不兼容",
+  publish_fallback: "失效后保留或替代数据，请核对状态提示",
+  publish_staticAlternative: "请确认静止且无颜色时仍可辨识",
+  publish_illustration: "示意运动可能被误读为实时状态",
+  publish_performance: "启用规则数超过预算",
+  publish_flash: "多处闪烁可能叠加",
+  publish_conflict: "属性可能被覆盖",
   rebind: "换绑选中对象",
   caution: "独立输入不变，无法确认兼容的随设备动效将停用",
   redirectSource: "更改事件来源",
@@ -112,6 +127,20 @@ const chinese = {
   delete: "删除",
 };
 const english = {
+  check: "Publish checks",
+  warning: "Warning",
+  publish_invalid: "Invalid configuration",
+  publish_calculation: "Invalid calculation",
+  publish_target: "Missing target or version mismatch",
+  publish_binding: "Missing or incomplete binding",
+  publish_unverified: "Data unavailable for verification",
+  publish_unit: "Incompatible units",
+  publish_fallback: "Verify stale or substitute value indicators",
+  publish_staticAlternative: "Check readability without movement or color",
+  publish_illustration: "Illustration may be mistaken for live feedback",
+  publish_performance: "Enabled rules exceed budget",
+  publish_flash: "Flashing may overlap",
+  publish_conflict: "Possible property override",
   rebind: "Rebind selection",
   caution: "Independent inputs stay unchanged. Unverified device-bound effects will be disabled.",
   redirectSource: "Change event source",
@@ -275,7 +304,37 @@ export function showMotionManager(
   const header = element(dialog, "div", "", bar);
   element(header, "strong", trigger.textContent ?? "", "ek-manager-title");
   button(header, "refreshMotion", messages.refresh, () => reload());
+  button(header, "checkMotion", messages.check, () => {
+    reload();
+    const { doc, materials } = host.read();
+    const { issues } = checkMotionPublish(doc, { materials, lookup: host.lookup });
+    for (const severity of ["error", "warning"] as const) {
+      const group = issues.filter((i) => i.severity === severity);
+      element(report, "strong", messages[severity] + " · " + group.length, "ek-manager-summary");
+      for (const issue of group) {
+        const line = element(report, "div", "", bar);
+        line.dataset.severity = severity;
+        const id = issue.nodeId;
+        element(
+          line,
+          "span",
+          [id && nodes.get(id)?.name, id, messages[`publish_${issue.code}`], issue.detail]
+            .filter(Boolean)
+            .join(" · "),
+          severity === "error" ? "ek-manager-alert" : "ek-manager-muted",
+        );
+        if (id && host.editable())
+          button(line, "locateIssue", messages.locate, () => {
+            if (!host.editable() || host.read().revision !== revision) return reload();
+            close();
+            host.locate(id);
+          });
+      }
+    }
+  });
   button(header, "closeMotion", messages.close, close);
+  const report = element(dialog, "div");
+  report.setAttribute("aria-live", "polite");
   const filters = element(dialog, "div", "", bar);
   const search = element(filters, "input", "", control);
   search.name = "motionSearch";
@@ -314,6 +373,7 @@ export function showMotionManager(
   let nodes = new Map<string, Args[0]["nodes"][number]>();
   const paths = new Map<string, string>();
   function reload() {
+    report.replaceChildren();
     const state = host.read();
     revision = state.revision;
     nodes = new Map(state.doc.nodes.map((node) => [node.id, node]));

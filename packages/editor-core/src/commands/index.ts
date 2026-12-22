@@ -249,3 +249,10 @@ export {
   planMotionCopy,
   type CopyOptions,
 } from "./motionCopy";
+
+export {
+  checkMotionPublish,
+  type MotionPublishCode,
+  type MotionPublishIssue,
+  type MotionPublishOptions,
+} from "../runtime/motionPublish";

@@ -9,6 +9,7 @@ import {
   planMotionEntry,
   detachMotionTemplate,
   listMotionRules,
+  checkMotionPublish,
   createHeadlessEditor,
   planMotionCopy,
   type CopyOptions,
@@ -520,4 +521,83 @@ it("rebinds the selected copies together and undoes the whole change", () => {
   ]);
   editor.undo();
   expect(editor.exportDocument()).toEqual(before);
+});
+
+it("keeps missing parts and fields exportable and rechecks after repair", () => {
+  const doc = pumps(0).exportDocument();
+  const result = checkMotionPublish(doc, {
+    materials: [],
+    lookup: () => ({ ...lookup("station", "pump"), data: [] }),
+  });
+  expect(result.canPublish).toBe(false);
+  expect(result.issues.map((i) => i.code)).toEqual(expect.arrayContaining(["target", "binding"]));
+  expect(checkMotionPublish(doc, { materials, lookup }).canPublish).toBe(true);
+});
+
+it("blocks unsafe calculations and changed units even under default policy", () => {
+  const doc = pumps(0).exportDocument();
+  const rotation = doc.nodes[0]!.motion!.rotation!;
+  const calculation = { expression: "A/0", unit: "rpm", inputs: [] };
+  delete rotation.feedback;
+  rotation.conditions = {
+    device: { connectionId: "station", deviceId: "pump" },
+    propertyId: "rpm",
+    type: "number",
+    op: "gt",
+    values: [0],
+    calculation,
+  };
+  expect(checkMotionPublish(doc).issues[0]).toMatchObject({
+    code: "calculation",
+    nodeId: "device",
+  });
+  calculation.expression = "A";
+  expect(
+    checkMotionPublish(doc, {
+      materials,
+      lookup: (c, d) => ({
+        ...lookup(c, d),
+        data: lookup(c, d).data.map((f) => ({ ...f, unit: "bar" })),
+      }),
+    }).issues,
+  ).toContainEqual(expect.objectContaining({ code: "unit" }));
+});
+
+it("reports canvas-wide risks and lets hosts block warnings", () => {
+  const doc = pumps(1).exportDocument();
+  for (const n of doc.nodes)
+    n.motion = {
+      emphasis: { kind: "blink", mode: "visibility", frequency: 1, count: 2, color: "#ffaa00" },
+    };
+  const m = doc.nodes[0]!.motion!;
+  doc.nodes[0]!.type = "rect";
+  doc.canvas.motion = { purpose: "process" };
+  m.rotation = { enabled: true, rpm: 10, pivotX: 50, pivotY: 50, direction: "clockwise" };
+  m.styles = ["a", "b"].map((id, priority) => ({
+    id,
+    name: id,
+    priority,
+    enabled: true,
+    propertyId: "rpm",
+    equals: 10,
+    fill: "#111111",
+    fallback: { expired: "hold" },
+  }));
+  const options = { materials, lookup, activeRuleBudget: 1 };
+  const report = checkMotionPublish(doc, options);
+  expect(
+    report.issues.map((i) => i.code),
+    JSON.stringify(report.issues),
+  ).toEqual(
+    expect.arrayContaining([
+      "flash",
+      "performance",
+      "illustration",
+      "staticAlternative",
+      "fallback",
+      "conflict",
+    ]),
+  );
+  expect(report.canPublish).toBe(true);
+  expect(checkMotionPublish(doc, { ...options, blockWarnings: true }).canPublish).toBe(false);
 });

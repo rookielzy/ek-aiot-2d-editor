@@ -1,3 +1,22 @@
+## 整图动效交付检查（v6）
+
+在动效管理器点击「交付检查」。检查范围是当前整张图，搜索、选中和分组不影响结果。按错误和警告查看对象与原因。编辑模式下点击定位，修复后再次检查。预览中可以查看结果。检查不会写入文档、发起设备请求或启动播放。
+
+```ts
+import { checkMotionPublish } from "@ek-aiot/2d-editor-core";
+
+const report = checkMotionPublish(editor.exportDocument(), {
+  materials,
+  lookup: (connectionId, deviceId) => cache.get(connectionId)?.get(deviceId) ?? null,
+  activeRuleBudget: 60,
+  blockWarnings: true,
+});
+```
+
+宿主可用 `issues` 中的 `code`、`severity`、`detail` 和可选的 `nodeId`、`ruleKey` 关联管理器。结构校验失败时只返回首个错误路径，修复后再查。缺部件、事件来源、绑定、运算错误和单位不符会使 `canPublish` 为假。合法草稿仍可导出 JSON。未提供物料或没有匹配设备快照时提示待核对。提供的设备快照应包含完整字段列表。
+
+默认只有错误阻断发布。宿主可用 `blockWarnings` 将警告一起阻断。检查会提示可能的属性覆盖、失效时保留或替代读数、示意运动、静态判读风险、多处启用闪烁与启用规则数超预算。默认预算 100 条，可调低。规则数与闪烁位置用于筛查，仍需在目标设备上验证帧耗时、整屏叠加和静态可读性。
+
 ## 事件高亮（v6）
 
 在目标节点的 `motion.events` 中配置规则。以下示例让泵的点击和宿主定位分别高亮阀门。使用核心包的可撤销命令，传空数组清除规则。
