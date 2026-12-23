@@ -3,11 +3,12 @@ import { issueDocumentCommand } from "../commands/commandIssuer";
 import { cloneSvgPart } from "./svgPart";
 import type { DeepReadonly } from "../commands/types";
 import type { MaterialItem, NodeInstance } from "../types/schema";
-import { cloneMaterialItem } from "./materialContract";
+import { copyMaterialAssets, cloneMaterialItem } from "./materialContract";
 import { resolvePartMaterial } from "./svgImport";
 import { copyFrameAsset } from "./frameAsset";
 
 type Node = DeepReadonly<NodeInstance>;
+export type MaterialOverride = "bitmapLayers" | "frameAsset" | "svgPart" | "pivot";
 type Catalog = DeepReadonly<MaterialItem[]>;
 export interface MaterialPublisher {
   canPublish: (family: string) => boolean;
@@ -52,7 +53,8 @@ export function prepareMaterialRelease(
   item.name = name.trim();
   const resolved = resolvePartMaterial(node, source, catalog);
   if (node.bitmapLayers && !resolved?.impeller) throw new Error("Unresolved bitmap layers");
-  if (node.svgPart !== undefined) {
+  if (item.impeller?.bitmap) delete item.impeller;
+  if (node.svgPart !== undefined || node.bitmapLayers) {
     if (node.svgPart && !resolved?.impeller) throw new Error("Unresolved SVG part");
     if (resolved?.impeller)
       item.impeller = cloneMaterialItem({ ...source, impeller: resolved.impeller }).impeller;
@@ -111,7 +113,7 @@ function defaults(
   next: Catalog[number],
   reset: boolean,
 ) {
-  const overrides: string[] = [];
+  const overrides: MaterialOverride[] = [];
   const result: Pick<NodeInstance, "bitmapLayers" | "frameAsset" | "svgPart"> = {};
   for (const key of ["bitmapLayers", "frameAsset", "svgPart"] as const) {
     const local = node[key];
@@ -175,8 +177,7 @@ export function createAdoptMaterialCommand(
   const before = JSON.stringify(cloneNodeInstance(node));
   const { bitmapLayers, frameAsset, svgPart } = diff.result;
   const assets = {
-    ...(bitmapLayers ? { bitmapLayers: bitmapLayers.map((layer) => ({ ...layer })) } : {}),
-    ...(frameAsset ? { frameAsset: copyFrameAsset(frameAsset) } : {}),
+    ...copyMaterialAssets({ bitmapLayers, frameAsset }),
     ...(svgPart !== undefined ? { svgPart: svgPart ? cloneSvgPart(svgPart) : null } : {}),
   };
   const part = diff.part ? { ...diff.part } : undefined;

@@ -202,6 +202,7 @@ const props = withDefaults(
     accentColor: undefined,
     locale: EditorLocale.ZH_CN,
     messages: () => ({}),
+    canPublishMaterial: undefined,
     materials: () => [],
     connectionPortCatalog: null,
     materialMergeStrategy: MaterialMergeStrategy.APPEND,

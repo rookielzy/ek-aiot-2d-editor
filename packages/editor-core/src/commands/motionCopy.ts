@@ -137,6 +137,8 @@ function preserveInputs(next: Motion, old: Motion, issues: CopyIssue[]) {
     prev = old.rotation;
   if (r && prev) {
     if (r.target?.kind === "impeller" && prev.target?.kind === "impeller") {
+      // A template changes behavior. Each subscriber owns its adopted part.
+      r.target = { ...prev.target };
       r.pivotX = prev.pivotX;
       r.pivotY = prev.pivotY;
     }
@@ -144,7 +146,13 @@ function preserveInputs(next: Motion, old: Motion, issues: CopyIssue[]) {
     keep(r.directionInput, prev.directionInput);
     if (r.parameter?.source !== "constant" && prev.parameter?.source !== "constant")
       keep(r.parameter, prev.parameter);
-    if (r.target?.kind === "valve" && prev.target?.kind === "valve") keep(r.target, prev.target);
+    if (r.target?.kind === "valve" && prev.target?.kind === "valve") {
+      r.target.partId = prev.target.partId;
+      r.target.version = prev.target.version;
+      r.pivotX = prev.pivotX;
+      r.pivotY = prev.pivotY;
+      keep(r.target, prev.target);
+    }
     if (r.conditions && prev.conditions) {
       const prior = leaves(prev.conditions);
       if (

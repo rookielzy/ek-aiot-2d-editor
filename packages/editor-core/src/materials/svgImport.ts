@@ -302,13 +302,15 @@ export function resolveImpeller(
 ): MaterialItem["impeller"] {
   if (node?.bitmapLayers && material?.defaultVisual?.renderType === "image")
     return {
+      ...(material.impeller?.bitmap ? material.impeller : {}),
       bitmap: true,
       partId: "bitmap-blade",
       version: "1",
-      pivotX: 50,
-      pivotY: 50,
+      pivotX: material.impeller?.bitmap ? material.impeller.pivotX : 50,
+      pivotY: material.impeller?.bitmap ? material.impeller.pivotY : 50,
       radius: 50,
     };
+  if (material?.impeller?.bitmap) return;
   const part = node?.svgPart;
   if (part === undefined)
     return material?.impeller?.svg?.definition?.effect === "static"

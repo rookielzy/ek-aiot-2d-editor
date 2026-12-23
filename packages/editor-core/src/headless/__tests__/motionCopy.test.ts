@@ -658,4 +658,10 @@ it("H: keeps template synchronization independent of a single pump upgrade and r
     motion: { rotation: { pivotX: 29, target: { version: "1" } } },
   });
   expect(restored.nodes.slice(1)).toEqual(before.nodes.slice(1));
+  const republish = planMotionEntry(saved, id, catalog, lookup, "device");
+  expect(republish.rows.flatMap((row) => row.issues)).toEqual([]);
+  expect(editor.execute(republish.command()).status).toBe("changed");
+  expect(editor.exportDocument().nodes.map((n) => n.motion?.rotation?.target)).toEqual(
+    saved.nodes.map((n) => n.motion?.rotation?.target),
+  );
 });

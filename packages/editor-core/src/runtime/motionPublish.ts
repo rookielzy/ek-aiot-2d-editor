@@ -1,3 +1,4 @@
+import { materialIdentity } from "../materials/versions";
 import { hasMotionPart } from "../materials/svgImport";
 import { styleProperties } from "./styleRules";
 import { resolveTransformEffects, transformEffects } from "./bodyTransform";
@@ -77,7 +78,10 @@ export function checkMotionPublish(
   }
   const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
   for (const node of doc.nodes) {
-    if (node.type.startsWith("@release/") && !options.materials?.some((m) => m.type === node.type))
+    if (
+      materialIdentity(node.type).version &&
+      !options.materials?.some((m) => m.type === node.type)
+    )
       issues.push({
         code: options.materials ? "target" : "unverified",
         severity: options.materials ? "error" : "warning",

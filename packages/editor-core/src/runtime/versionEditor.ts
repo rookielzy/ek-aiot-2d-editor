@@ -3,6 +3,7 @@ import {
   compareMaterialVersions,
   createAdoptMaterialCommand,
   prepareMaterialRelease,
+  type MaterialOverride,
   type MaterialPublisher,
 } from "../materials/versions";
 import type { DeepReadonly, DocumentCommand } from "../commands/types";
@@ -76,7 +77,7 @@ export function mountVersionEditor(
     function compare() {
       const d = compareMaterialVersions(node, catalog, list.value, reset.box.checked);
       const info = document.createElement("p");
-      const names: Record<string, string> = {
+      const names: Record<MaterialOverride, string> = {
         pivot: t("轴心", "Pivot"),
         bitmapLayers: t("分层", "Layers"),
         svgPart: t("SVG 部件", "SVG part"),

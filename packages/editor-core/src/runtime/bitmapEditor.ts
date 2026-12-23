@@ -12,7 +12,11 @@ export function mountBitmapEditor(
   saveFrames?: (asset: import("../materials/frameAsset").FrameAsset | null) => void,
 ) {
   const source = materials.find((m) => m.type === node.type);
-  if (source?.defaultVisual.renderType !== "image" || source.impeller || source.valveHandle)
+  if (
+    source?.defaultVisual.renderType !== "image" ||
+    (source.impeller && !source.impeller.bitmap) ||
+    source.valveHandle
+  )
     return () => {};
   const options = materials.filter(
     (m) => m.defaultVisual.renderType === "image" && m.defaultVisual.src,

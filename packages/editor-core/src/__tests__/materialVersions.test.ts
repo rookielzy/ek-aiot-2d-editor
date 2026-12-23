@@ -1,5 +1,9 @@
 import { it, expect, vi } from "vitest";
 import {
+  resolveImpeller,
+  createSetBitmapLayersCommand,
+  inspectSvg,
+  mountVersionEditor,
   prepareMaterialRelease,
   createAdoptMaterialCommand,
   compareMaterialVersions,
@@ -84,4 +88,102 @@ it("repairs a replaced part explicitly and restores the old version without touc
   editor.redo();
   editor.execute(createAdoptMaterialCommand(saved.nodes[0]!, catalog, fan.type, "wheel"));
   expect(editor.exportDocument()).toEqual(before);
+});
+
+it("forks a layered fan with its own pivot and no device binding", () => {
+  const editor = createHeadlessEditor();
+  editor.execute(
+    createAddNodeFromMaterialCommand({ material: fanImages[0]!, dropWorld: { x: 0, y: 0 } }),
+  );
+  const id = editor.exportDocument().nodes[0]!.id;
+  editor.execute(
+    createSetBitmapLayersCommand(id, [
+      { role: "base", type: "back", visible: true, opacity: 1 },
+      { role: "blade", type: "wheel", visible: true, opacity: 1 },
+      { role: "cover", type: "front", visible: true, opacity: 1 },
+    ]),
+  );
+  editor.execute(
+    createSetRotationRuleCommand(id, {
+      target: { kind: "impeller", partId: "bitmap-blade", version: "1" },
+      feedback: {},
+      enabled: false,
+      pivotX: 24,
+      pivotY: 51,
+      rpm: 30,
+      direction: "clockwise",
+    }),
+  );
+  const { nodes } = editor.exportDocument();
+  const fork = prepareMaterialRelease(nodes, nodes[0]!, fanImages, "personal", "1", "My fan");
+  expect(
+    fork.publish({
+      canPublish: () => false,
+      save(material) {
+        editor.execute(createAddNodeFromMaterialCommand({ material, dropWorld: { x: 5, y: 5 } }));
+        const added = editor.exportDocument().nodes[1]!;
+        expect(added.bitmapLayers).toEqual(nodes[0]!.bitmapLayers);
+        expect(resolveImpeller(added, material)).toMatchObject({ pivotX: 24, pivotY: 51 });
+        expect(added.businessData.dataBindings).toEqual([]);
+      },
+    }),
+  ).toBe(true);
+});
+
+it("distinguishes a renamed SVG part from a same-name replacement", () => {
+  const svg = inspectSvg('<svg viewBox="0 0 30 30"><path id="wheel" d="M0 0L10 5H0Z"/></svg>');
+  const source = svg.confirm("Fan", { index: 0, name: "Wheel" });
+  const definition = source.impeller!.svg!.definition!;
+  const rename = {
+    ...svg.confirm("Fan", { ...definition, layers: [...definition.layers], name: "Rotor" }),
+    type: "@release/" + source.type + "/2",
+  };
+  const replacement = {
+    ...svg.confirm("Fan", { index: 0, name: "Wheel" }),
+    type: "@release/" + source.type + "/3",
+  };
+  const node = { ...setup().exportDocument().nodes[0]!, type: source.type };
+  const catalog = [source, rename, replacement];
+  expect(compareMaterialVersions(node, catalog, rename.type).renamed).toEqual([
+    definition.partId + " · Wheel → Rotor",
+  ]);
+  expect(compareMaterialVersions(node, catalog, replacement.type)).toMatchObject({
+    added: [replacement.impeller!.partId],
+    removed: [definition.partId],
+    renamed: [],
+  });
+});
+
+it("requires a live confirmation and rechecks permission in the English version panel", () => {
+  const { nodes } = setup().exportDocument(),
+    root = document.createElement("div");
+  document.body.append(root);
+  let allowed = true;
+  const save = vi.fn(),
+    apply = vi.fn();
+  const cleanup = mountVersionEditor(
+    root,
+    true,
+    nodes[0]!,
+    nodes,
+    [fan],
+    { canPublish: () => allowed, save },
+    apply,
+  );
+  const click = (name: string) =>
+    root.querySelector<HTMLButtonElement>("[name=" + name + "]")!.click();
+  try {
+    click("versionOpen");
+    root.querySelectorAll("input")[1]!.value = "2";
+    click("versionPublish");
+    expect(root.textContent).toContain("Instances in document 3");
+    allowed = false;
+    click("versionConfirm");
+    expect(save).not.toHaveBeenCalled();
+    click("versionCancel");
+    expect(apply).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+    root.remove();
+  }
 });

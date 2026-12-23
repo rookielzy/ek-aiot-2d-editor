@@ -1,4 +1,4 @@
-import { copyFrameAsset } from "../materials/frameAsset";
+import { copyMaterialAssets } from "../materials/materialContract";
 import { pendingRotation } from "../materials/svgPart";
 import { copyRotation } from "../runtime/conditions";
 import type { ConnectionPort, MaterialItem, NodeInstance } from "../types/schema";
@@ -99,10 +99,7 @@ export function projectNodeMaterial(material: MaterialItem): ProjectedMaterial {
   const rotation = part && pendingRotation(part);
   return {
     ...(rotation ? { rotation } : {}),
-    ...(material.bitmapLayers
-      ? { bitmapLayers: material.bitmapLayers.map((l) => ({ ...l })) }
-      : {}),
-    ...(material.frameAsset ? { frameAsset: copyFrameAsset(material.frameAsset) } : {}),
+    ...copyMaterialAssets(material),
     type: requireStringField(materialValue.type, "material type"),
     name: requireStringField(materialValue.name, "material name"),
     width: projectMaterialDimension(defaultVisual.width, "material width"),
@@ -168,9 +165,7 @@ export function buildNodeFromProjectedMaterial(params: {
       dataBindings: [],
     },
   };
-  if (params.material.bitmapLayers)
-    node.bitmapLayers = params.material.bitmapLayers.map((l) => ({ ...l }));
-  if (params.material.frameAsset) node.frameAsset = copyFrameAsset(params.material.frameAsset);
+  Object.assign(node, copyMaterialAssets(params.material));
   if (params.material.rotation) node.motion = { rotation: copyRotation(params.material.rotation) };
   const connectionPorts = cloneConnectionPorts(params.material.connectionPorts);
   if (connectionPorts.length > 0) node.connectionPorts = connectionPorts;

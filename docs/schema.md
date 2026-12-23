@@ -802,4 +802,4 @@ v6 的 `motion.mechanical.device` 和阀门限位的 `motion.rotation.target.dev
 
 宿主通过 Vue 和 React 的 `canPublishMaterial(family)` 授权共享发布，默认禁用。另存新 ID 供普通作者使用。监听 Vue 的 `material-import` 或 React 的 `onMaterialImport` 保存完整目录项，服务端应复核权限和唯一性。编辑器只维护会话目录。普通 JSON 沿用节点 `type` 精确引用目录项，原版保留旧键，新版使用 `@release/<encodeURIComponent(family)>/<version>`，请保留历史键和对应资源，禁止复用或覆盖。分层和帧引用在插入时复制到节点，不复制设备绑定。交付前向 `checkMotionPublish` 提供目录检查缺版和部件不兼容。
 
-场景 H 回归（Q12、Q31、Q37、Q38、Q39、Q50，Schema v6，Windows / Vitest，无时钟输入）见 `headless/__tests__/motionCopy.test.ts` 和 `__tests__/materialVersions.test.ts`。两台共享模板泵和一台预设泵从 10 rpm 开始，模板发布后预期和实测均为 30、30、10。仅首台采用第二版，轴心从 45% 调至 29%，调换目录顺序、重开并恢复原版后仍为 29%，其余两台逐字段不变。权限拒绝、替换部件确认、撤销重做与缺版定位均通过。未实测窄屏和真实浏览器键盘操作。
+场景 H 回归（Q12、Q31、Q37、Q38、Q39、Q50，Schema v6，Windows / Vitest，无时钟输入）见 `headless/__tests__/motionCopy.test.ts` 和 `__tests__/materialVersions.test.ts`。两台共享模板泵和一台预设泵从 10 rpm 开始，模板发布后预期和实测均为 30、30、10。仅首台采用第二版，轴心从 45% 调至 29%，调换目录顺序、重开并恢复原版后仍为 29%，其余两台逐字段不变。两台泵分别使用第二版和原版时再发布模板，各自的部件引用保持不变。另存分层风机后插入新实例，实测轴心保留为 (24%, 51%)。权限拒绝、同名替换确认、改名识别、撤销重做与缺版定位均通过。未实测窄屏和真实浏览器键盘操作。

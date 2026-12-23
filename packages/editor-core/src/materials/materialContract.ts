@@ -4,6 +4,16 @@ import type { DeepReadonly } from "../commands/types";
 import { decodeConnectionPortsValue } from "../commands/documentValidation";
 import type { MaterialItem } from "../types/schema";
 
+export function copyMaterialAssets(
+  material: DeepReadonly<Pick<MaterialItem, "bitmapLayers" | "frameAsset">>,
+) {
+  return {
+    ...(material.bitmapLayers
+      ? { bitmapLayers: material.bitmapLayers.map((l) => ({ ...l })) }
+      : {}),
+    ...(material.frameAsset ? { frameAsset: copyFrameAsset(material.frameAsset) } : {}),
+  };
+}
 export function cloneMaterialItem(
   material: DeepReadonly<MaterialItem>,
   path = "material",
@@ -29,10 +39,7 @@ export function cloneMaterialItem(
 
   const next: MaterialItem = {
     ...(material.svgStaticOnly ? { svgStaticOnly: true } : {}),
-    ...(material.bitmapLayers
-      ? { bitmapLayers: material.bitmapLayers.map((l) => ({ ...l })) }
-      : {}),
-    ...(material.frameAsset ? { frameAsset: copyFrameAsset(material.frameAsset) } : {}),
+    ...copyMaterialAssets(material),
     type: material.type,
     name: material.name,
     category: material.category,
@@ -48,7 +55,7 @@ export function cloneMaterialItem(
       !["image", "svg"].includes(defaultVisual.renderType) ||
       !p.partId.trim() ||
       !p.version.trim() ||
-      (p.svg
+      (p.svg || p.bitmap
         ? !(
             Math.abs(p.pivotX) <= Number.MAX_SAFE_INTEGER &&
             Math.abs(p.pivotY) <= Number.MAX_SAFE_INTEGER
