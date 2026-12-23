@@ -5,48 +5,23 @@ import {
   type NodeInstance,
   type PathTravel,
 } from "../../types/schema";
-import type { NodeBindingValues, FeedbackIssues } from "../../types/runtime";
+import type { BindingRuntimeValue, NodeBindingValues, FeedbackIssues } from "../../types/runtime";
 import type { MotionSources } from "../../runtime/motionDiagnostics";
 import type { NodeRenderRef, StageUiMessages } from "../types";
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
 import { badge } from "./rotationPlayback";
 import { wrap } from "./bodyPlayback";
 
-type Point = { x: number; y: number };
-function route(points: Point[]) {
-  const segments: (Point & { a: Point; start: number })[] = [];
-  let total = 0;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!,
-      b = points[i]!,
-      dx = b.x - a.x,
-      dy = b.y - a.y,
-      length = Math.hypot(dx, dy);
-    if (!length) continue;
-    segments.push({ a, x: dx / length, y: dy / length, start: total });
-    total += length;
-  }
-  if (!segments.length) return;
-  return (fraction: number, offset: number) => {
-    const distance = total * fraction;
-    let lo = 0,
-      hi = segments.length;
-    while (lo + 1 < hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (segments[mid]!.start <= distance) lo = mid;
-      else hi = mid;
-    }
-    const s = segments[lo]!;
-    return {
-      x: s.a.x + s.x * (distance - s.start) - s.y * offset,
-      y: s.a.y + s.y * (distance - s.start) + s.x * offset,
-      angle: Math.atan2(s.y, s.x),
-    };
-  };
-}
+import { createPathSampler } from "../../runtime/pathTravel";
 type Track = {
   rule: PathTravel;
   progress: number;
+  input?: {
+    value: BindingRuntimeValue | undefined;
+    issue: FeedbackIssues[string] | undefined;
+    time: number | undefined;
+    permitted: boolean;
+  };
   layers: Konva.Group[];
   marker: Konva.Text;
   last?: { value: number; stamp: string };
@@ -85,7 +60,7 @@ export function createTravelPlayback(rate: (id: string) => number) {
       const path = nodes.get(rule.pathId)?.geometryData,
         ref = renders.get(rule.pathId);
       const sample =
-        path && ref && route(path.points.map((p) => ref.group.getTransform().point(p)));
+        path && ref && createPathSampler(path.points.map((p) => ref.group.getTransform().point(p)));
       if (!sample) continue;
       const shapes = [render.primaryShape];
       if (render.imageShape) shapes.push(render.imageShape);
@@ -100,6 +75,12 @@ export function createTravelPlayback(rate: (id: string) => number) {
         v = node.visual;
       const marker = badge(group, { x: 0, y: -30 }, "", "travel-status");
       const inverse = group.getTransform().copy().invert();
+      marker.getParent()?.setAttrs(
+        inverse
+          .copy()
+          .translate(v.x, v.y - 30)
+          .decompose(),
+      );
       const old = previous.get(id);
       const track: Track = {
         rule,
@@ -137,24 +118,39 @@ export function createTravelPlayback(rate: (id: string) => number) {
     for (const [id, t] of tracks) {
       const r = t.rule;
       if (r.mode === "demo") {
+        if (t.marker.text() === labels.illustrated) continue;
         t.marker.text(labels.illustrated);
         t.paint(t.progress);
         continue;
       }
+      if (!r.device) continue;
+      const device = r.device;
       const fields = values?.[id],
         value = fields?.[motionFieldKey(r)];
       const issue = issues[motionIssueKey(id, r)];
+      const packet =
+        fields?.["\0travel.time"] === undefined
+          ? sources.readings?.find(
+              (p) =>
+                p.connectionId === device.connectionId &&
+                p.deviceId === device.deviceId &&
+                p.propertyId === r.propertyId,
+            )
+          : undefined;
+      const stampValue = fields?.["\0travel.time"] ?? packet?.sampledAt ?? packet?.receivedAt;
+      const time = typeof stampValue === "number" ? stampValue : undefined;
+      const permitted = sources.canRead?.(id, r.propertyId, device) === true;
+      const prior = t.input;
+      if (
+        prior &&
+        prior.value === value &&
+        prior.issue === issue &&
+        prior.time === time &&
+        prior.permitted === permitted
+      )
+        continue;
+      t.input = { value, issue, time, permitted };
       if (!issue && typeof value === "number" && Number.isFinite(value)) {
-        const packet =
-          fields?.["\0travel.time"] === undefined
-            ? sources.readings?.find(
-                (p) =>
-                  p.connectionId === r.device.connectionId &&
-                  p.deviceId === r.device.deviceId &&
-                  p.propertyId === r.propertyId,
-              )
-            : undefined;
-        const time = fields?.["\0travel.time"] ?? packet?.sampledAt ?? packet?.receivedAt;
         const stamp =
           typeof time === "number" && Math.abs(time) <= 8.64e15
             ? new Date(time).toISOString()
@@ -163,7 +159,7 @@ export function createTravelPlayback(rate: (id: string) => number) {
       } else if (issue !== "expired") delete t.last;
       if (t.last) {
         t.paint(Math.max(0, Math.min(1, t.last.value / r.max)));
-        const permitted = sources.canRead?.(id, r.propertyId, r.device) === true;
+
         t.marker.text(
           [
             issue ? labels.expired : labels.measured,

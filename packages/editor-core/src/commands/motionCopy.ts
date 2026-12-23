@@ -166,6 +166,8 @@ function preserveInputs(next: Motion, old: Motion, issues: CopyIssue[]) {
         issues.push({ code: "conflict", detail: "conditions" });
     }
   }
+  if (next.travel?.mode === "measured" && old.travel?.mode === "measured")
+    keep(next.travel, old.travel);
   keep(next.rangeFill, old.rangeFill);
   keep(next.mechanical, old.mechanical);
   for (const style of next.styles ?? [])
@@ -291,6 +293,28 @@ function buildPlan(
           delete rule.device;
           rule.propertyId = "";
         } else adaptInput(rule);
+      }
+      if (m.travel) {
+        if (
+          !snapshot.nodes.some((n) => n.id === m.travel?.pathId && n.geometryData) &&
+          mode !== "visual"
+        )
+          issues.push({ code: "missing", detail: m.travel.pathId });
+        if (m.travel.mode === "measured") {
+          if (mode === "visual") {
+            const { pathId, follow, end, offset, max } = m.travel;
+            m.travel = {
+              mode: "measured",
+              pathId,
+              follow,
+              end,
+              offset,
+              max,
+              enabled: false,
+              propertyId: "",
+            };
+          } else adaptInput(m.travel);
+        }
       }
       const mech = m.mechanical;
       if (mech) {

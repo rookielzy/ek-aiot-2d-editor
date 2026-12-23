@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import {
   createHeadlessEditor,
   createSetBodyTransformCommand,
+  createPathSampler,
   createSetTraceCommand,
   createSetTravelCommand,
   createSetEmphasisCommand,
@@ -252,4 +253,19 @@ it("reopens a repairable path travel reference and rejects implicit timed feedba
     max: 100,
   };
   expect(editor.execute(createSetTravelCommand("device", invalid)).status).toBe("failed");
+});
+
+it("samples travel geometry headlessly with the final tangent and a signed offset", () => {
+  const sample = createPathSampler([
+    { x: 20, y: 10 },
+    { x: 20, y: 40 },
+    { x: 0, y: 40 },
+  ]);
+  expect(sample?.(1, -3)).toEqual({ x: 0, y: 43, angle: Math.PI });
+  expect(
+    createPathSampler([
+      { x: 1, y: 1 },
+      { x: 1, y: 1 },
+    ]),
+  ).toBeUndefined();
 });

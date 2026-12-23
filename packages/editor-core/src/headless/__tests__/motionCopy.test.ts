@@ -665,3 +665,29 @@ it("H: keeps template synchronization independent of a single pump upgrade and r
     saved.nodes.map((n) => n.motion?.rotation?.target),
   );
 });
+
+it("lists external travel sources and strips their identity on visual copy", () => {
+  const doc = pumps(1).exportDocument();
+  doc.nodes[0]!.motion = {
+    travel: {
+      mode: "measured",
+      device: { connectionId: "station", deviceId: "pump" },
+      propertyId: "rpm",
+      max: 100,
+      enabled: true,
+      pathId: "route",
+      follow: true,
+      offset: 0,
+      end: 100,
+    },
+  };
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  expect(planMotionCopy(doc, "device", materials, lookup).external).toContain(
+    "station / pump / rpm",
+  );
+  const plan = planMotionCopy(doc, "device", materials, lookup, { mode: "visual" });
+  expect(editor.execute(plan.command(["p1"])).status).toBe("changed");
+  const rule = editor.exportDocument().nodes[1]?.motion?.travel;
+  expect(rule).toMatchObject({ mode: "measured", pathId: "route", enabled: false, propertyId: "" });
+  expect(rule).not.toHaveProperty("device");
+});

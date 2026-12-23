@@ -162,6 +162,7 @@ export type PathTravel = {
 } & (
   | { mode: "demo"; durationMs: number; loop: boolean }
   | { mode: "measured"; device: MotionDevice; propertyId: string; max: number }
+  | { mode: "measured"; enabled: false; device?: MotionDevice; propertyId: ""; max: number }
 );
 
 export type PathTrace = {

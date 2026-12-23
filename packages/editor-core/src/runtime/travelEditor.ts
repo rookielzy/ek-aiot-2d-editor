@@ -153,7 +153,7 @@ export function attachTravelEditor(
         offset: offset.valueAsNumber,
         end: end.valueAsNumber,
         follow: follow.checked,
-        enabled: prior?.enabled ?? true,
+        enabled: measured && !measured.device ? true : (prior?.enabled ?? true),
       };
       save(
         current.id,

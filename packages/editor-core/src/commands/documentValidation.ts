@@ -2111,16 +2111,21 @@ function parseNodeMotion(motion: JsonValue | undefined, path: string, type: stri
         };
       else {
         const { device } = parseMotionDevice(obj, p);
-        const propertyId = requireNonBlankString(read("propertyId"), p);
-        if (!device || hasControlChars(propertyId) || propertyId.includes(":"))
-          invalidValue(p, "mileage source");
-        result.motion.travel = {
-          ...common,
-          mode,
-          device,
-          propertyId,
-          max: requireNumberInRange(read("max"), p, Number.MIN_VALUE, Number.MAX_VALUE),
-        };
+        const propertyId = requireString(read("propertyId"), p);
+        const max = requireNumberInRange(read("max"), p, Number.MIN_VALUE, Number.MAX_VALUE);
+        if (!common.enabled && !device && propertyId === "")
+          result.motion.travel = { ...common, mode, enabled: false, propertyId, max };
+        else {
+          if (
+            !device ||
+            !propertyId ||
+            propertyId.trim() !== propertyId ||
+            hasControlChars(propertyId) ||
+            propertyId.includes(":")
+          )
+            invalidValue(p, "mileage source");
+          result.motion.travel = { ...common, mode, device, propertyId, max };
+        }
       }
     }
     if (trace !== undefined) {

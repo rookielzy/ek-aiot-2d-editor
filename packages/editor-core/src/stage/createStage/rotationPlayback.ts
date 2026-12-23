@@ -199,7 +199,9 @@ export function badge(
   name: string,
 ) {
   const Label =
-    name === "rotation-feedback" || name === "custom-effect" ? MotionReadout : Konva.Label;
+    name === "rotation-feedback" || name === "travel-status" || name === "custom-effect"
+      ? MotionReadout
+      : Konva.Label;
   const label = new Label({ ...position, listening: false });
   const marker = new Konva.Text({ name, text, padding: 6, fontSize: 13, fill: "#ffffff" });
   label.add(new Konva.Tag({ fill: "#78350f", cornerRadius: 4 }));

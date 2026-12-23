@@ -86,3 +86,5 @@ export type {
   ResolvedHeadlessHotkey,
   WindowHotkeysController,
 } from "./hotkeys";
+
+export { createPathSampler } from "../runtime/pathTravel";

@@ -577,6 +577,14 @@ export function createRuntimeDisplay(params: {
     syncStylesAndPipeFlow(true);
   }
 
+  function updateTravel() {
+    travel.update(
+      live() ? values() : undefined,
+      live() ? issues() : {},
+      simulation ? {} : diagnosticSources,
+      uiMessages(),
+    );
+  }
   function syncCustom(readingsOnly: boolean) {
     if (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas") {
       custom.sync(
@@ -625,12 +633,7 @@ export function createRuntimeDisplay(params: {
         issues(),
       );
     else mechanical.clear();
-    travel.update(
-      live() ? values() : undefined,
-      live() ? issues() : {},
-      simulation ? {} : diagnosticSources,
-      uiMessages(),
-    );
+    updateTravel();
     syncCustom(!refreshIllustrations);
     movingFlowOverlays.clear();
 
@@ -896,7 +899,9 @@ export function createRuntimeDisplay(params: {
     getMotionMetrics: quality.read,
     observeMotionMetrics: quality.observe,
     setMotionSources(next) {
-      if (!destroyed) diagnosticSources = next;
+      if (destroyed) return;
+      diagnosticSources = next;
+      updateTravel();
     },
     inspectMotion(id) {
       const node = params.nodeIdToNode.get(id);

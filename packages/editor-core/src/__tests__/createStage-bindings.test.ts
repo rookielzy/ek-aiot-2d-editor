@@ -5047,6 +5047,73 @@ it("path travel needs an explicit demo on an illustrative canvas and stops at it
   frame(1700);
   expect(center().x).toBeCloseTo(95);
   handle.setMode(EditorMode.EDIT);
+  handle.setNodes([
+    { ...target, motion: { travel: { ...common, mode: "demo", durationMs: 1000, loop: true } } },
+    path(100),
+  ]);
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "mixed" } });
+  handle.setMode(EditorMode.DISPLAY);
+  frame(2000);
+  frame(3250);
+  expect(center().x).toBeCloseTo(50);
+  handle.setMotionViewer({ mode: "static" });
+  expect(handle.stage.findOne(".path-travel")).toBeUndefined();
+  handle.setMode(EditorMode.EDIT);
   expect(handle.stage.findOne(".path-travel")).toBeUndefined();
   handle.destroy();
+});
+
+it("path travel hides mileage immediately on permission changes and holds the projected sample until recovery", () => {
+  const { handle } = setup();
+  const { target, path, common } = travelFixture();
+  const device = { connectionId: "station", deviceId: "pump" };
+  target.motion = { travel: { ...common, mode: "measured", max: 100, device, propertyId: "km" } };
+  const nodes = [target, path(100)];
+  handle.setNodes(nodes);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionSources?.({ canRead: () => true });
+  const refresh = (now: number, sampledAt = 1000, value = 37) =>
+    applyStageBindingValues(
+      handle,
+      projectDataSourceRuntimeValues({
+        now,
+        snapshot: { nodes, dataSources: { bindings: {}, connections: {} } },
+        hostScopedBindingValues: [
+          { ...device, propertyId: "km", value, sampledAt, reporting: "periodic", maxAgeMs: 200 },
+        ],
+      }),
+    );
+  const status = () => handle.stage.findOne<Konva.Text>(".travel-status")!.text();
+  refresh(1100);
+  expect(status()).toContain("37");
+  handle.setMotionSources?.({ canRead: () => false });
+  expect(status()).not.toContain("37");
+  refresh(1200);
+  expect(status()).toContain("1970-01-01T00:00:01");
+  refresh(1400, 1400, 42);
+  expect(status()).not.toContain("1970");
+  expect(status()).not.toContain("42");
+});
+
+it("path travel takes the outgoing tangent at a fractional bend", () => {
+  const { handle } = setup();
+  const { target, path, common } = travelFixture();
+  const route = path(71);
+  route.geometryData.points = route.geometryData.points.map((p) => ({ ...p, x: p.x ? 29 : 0 }));
+  const rule = {
+    ...common,
+    mode: "measured" as const,
+    max: 100,
+    device: { connectionId: "station", deviceId: "pump" },
+    propertyId: "km",
+  };
+  target.motion = { travel: rule };
+  handle.setNodes([target, route]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { [motionFieldKey(rule)]: 29 } });
+  const matrix = handle.stage
+    .findOne(".path-travel")!
+    .getAbsoluteTransform(handle.stage.findOne("#device")!.getParent()!);
+  expect(matrix.point({ x: 50, y: 30 }).x).toBeCloseTo(24);
+  expect(matrix.point({ x: 51, y: 30 }).y).toBeCloseTo(2);
 });
