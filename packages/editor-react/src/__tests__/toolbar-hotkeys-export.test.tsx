@@ -447,6 +447,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
       );
     });
+    expect(buttonByText(container, "导出工程包")).toBeTruthy();
     await click(buttonByText(container, "导出 JSON"));
     expect(downloadJson).toHaveBeenCalledTimes(1);
     expect(vi.mocked(downloadJson).mock.calls[0]?.[1]).toContain('\n  "schemaVersion"');
@@ -735,6 +736,30 @@ it.each(importVersions)(
       });
       await click(buttonByText(container, "导出 JSON"));
       expect(JSON.parse(vi.mocked(downloadJson).mock.lastCall![1])).toEqual(edited);
+      if (version === 6) {
+        await act(async () => {
+          buttonByText(container, "文档").dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+          );
+        });
+        await click(buttonByText(container, "导出工程包"));
+        const [name, data] = vi.mocked(downloadJson).mock.lastCall!;
+        expect(name).toMatch(/\.ekproject$/);
+        expect(JSON.parse(data).document).toEqual(edited);
+        const project = container.querySelector<HTMLInputElement>('input[accept=".ekproject"]')!;
+        const dispatch = async (text: string) => {
+          Object.defineProperty(project, "files", {
+            configurable: true,
+            value: [{ text: async () => text }],
+          });
+          project.dispatchEvent(new Event("change", { bubbles: true }));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        };
+        await load(json);
+        await act(() => dispatch(data));
+        expect(controller.exportDocument()).toEqual(edited);
+      }
+
       vi.mocked(downloadJson).mockImplementationOnce(() => {
         throw new Error("Download unavailable");
       });

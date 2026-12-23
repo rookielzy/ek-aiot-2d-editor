@@ -482,6 +482,7 @@ export function createHeadlessEditor(options: CreateHeadlessEditorOptions = {}):
         topologicalConnections: clipboard.topologicalConnections,
         ...(clipboard.dataSources !== undefined ? { dataSources: clipboard.dataSources } : {}),
         pasteCount: clipboard.pasteCount,
+        materials: getHeadlessSessionSnapshot(session).materials,
       });
     } catch {
       return pastePreparationFailure();

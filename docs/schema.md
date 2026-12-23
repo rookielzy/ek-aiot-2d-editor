@@ -803,3 +803,13 @@ v6 的 `motion.mechanical.device` 和阀门限位的 `motion.rotation.target.dev
 宿主通过 Vue 和 React 的 `canPublishMaterial(family)` 授权共享发布，默认禁用。另存新 ID 供普通作者使用。监听 Vue 的 `material-import` 或 React 的 `onMaterialImport` 保存完整目录项，服务端应复核权限和唯一性。编辑器只维护会话目录。普通 JSON 沿用节点 `type` 精确引用目录项，原版保留旧键，新版使用 `@release/<encodeURIComponent(family)>/<version>`，请保留历史键和对应资源，禁止复用或覆盖。分层和帧引用在插入时复制到节点，不复制设备绑定。交付前向 `checkMotionPublish` 提供目录检查缺版和部件不兼容。
 
 场景 H 回归（Q12、Q31、Q37、Q38、Q39、Q50，Schema v6，Windows / Vitest，无时钟输入）见 `headless/__tests__/motionCopy.test.ts` 和 `__tests__/materialVersions.test.ts`。两台共享模板泵和一台预设泵从 10 rpm 开始，模板发布后预期和实测均为 30、30、10。仅首台采用第二版，轴心从 45% 调至 29%，调换目录顺序、重开并恢复原版后仍为 29%，其余两台逐字段不变。两台泵分别使用第二版和原版时再发布模板，各自的部件引用保持不变。另存分层风机后插入新实例，实测轴心保留为 (24%, 51%)。权限拒绝、同名替换确认、改名识别、撤销重做与缺版定位均通过。未实测窄屏和真实浏览器键盘操作。
+
+### 跨环境交付完整工程包（#55）
+
+Vue 和 React 的编辑模式均可在「文档」菜单导出、导入 `.ekproject`。确认覆盖后，包内物料在当前编辑器会话优先使用，未打包的精确版本由宿主目录补齐。缺失提示列出物料键或对象 ID 和部件版本。可补入对应目录项，或按上节步骤显式切换版本、确认部件映射。普通 JSON 只带引用。在另一台机器上继续编辑请保留工程包。
+
+核心 API 为 `await exportProjectPackage(document, materials, readProjectImage)` 和 `openProjectPackage(text)`，后者返回 `document`、`materials`、`issues`。宿主可自行提供图片读取函数。浏览器默认将可读取的外部图片转成静态 PNG，跨域图片需要 CORS 授权。离线使用时内置图标取自接收方 SDK。PDF 底图由宿主按原引用提供，内嵌、临时及含查询串的底图请先换成持久引用。交付时移除连接认证、请求头及参数默认值，接收端需重新配置。请勿在自由文本和路径中写入密钥。
+
+包格式 `ek-project/1` 为非压缩 UTF-8 JSON，包含 v6 文档、依赖键、物料和去重资源表。只解析固定索引，不解压、不访问文件系统。上限为文件 32 MiB、物料与资源各 4096 个、单资源 8 MiB、PNG 单图 16 MP、包内图像合计 64 × 1024² 像素、展开引用 64 Mi 字符。拒绝非法资源和不一致的清单。跨文档粘贴请给 `createPasteNodesCommand` 传入目标 `materials`，结果中的 `missingMaterialRefs` 列出待修复项。可提前调用 `preflightProjectMaterials(nodes, materials, canvas.motion?.library)`。
+
+场景 H（Q38、Q39、Q58、Q62、Q63、Q68，Windows / Vitest）见 `projectPackage.test.ts`、`createStage-bindings.test.ts` 和双壳导入测试。清空源目录后重开，人工场景、模板与分层遮罩保留，500 ms 时前盖高于液面，2 fps 序列与双列精灵图取第 2 帧，精灵图横向裁剪起点为 50。使用模拟图片加载和 Konva 节点断言，未做真实设备或全图像素比对。

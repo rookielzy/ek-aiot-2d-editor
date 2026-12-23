@@ -270,13 +270,21 @@ export function inspectSvg(source: string) {
 // A host that adopts a material takes over its lifetime, including later removal.
 export function createMaterialImports() {
   const local = new Map<string, MaterialItem>();
+  let project: MaterialItem[] = [];
   return {
+    setProject(items: MaterialItem[]) {
+      project = structuredClone(items);
+    },
     remember(item: MaterialItem) {
       local.set(item.type, structuredClone(item));
     },
     merge(catalog: readonly MaterialItem[]) {
       for (const { type } of catalog) local.delete(type);
-      return [...Array.from(local.values()).reverse(), ...catalog];
+      const pinned = new Set(project.map((m) => m.type));
+      return [
+        ...project,
+        ...[...Array.from(local.values()).reverse(), ...catalog].filter((m) => !pinned.has(m.type)),
+      ];
     },
   };
 }

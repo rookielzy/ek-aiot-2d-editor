@@ -65,6 +65,9 @@ export interface EditorMessages {
     resetView: string;
     fitToWorld: string;
     importJson: string;
+    exportProject: string;
+    importProject: string;
+    missingProject: string;
     exportJson: string;
     motionManager: typeof import("@ek-aiot/2d-editor-core").MOTION_MANAGER_LABELS.en;
     exportPng: string;

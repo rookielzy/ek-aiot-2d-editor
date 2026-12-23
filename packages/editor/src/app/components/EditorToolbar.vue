@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import {
+  exportProjectPackage,
+  readProjectImage,
+  importProjectFile,
+  type MaterialItem,
+} from "@ek-aiot/2d-editor-core";
 import { computed, ref } from "vue";
 
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
@@ -34,6 +40,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  project: [items: MaterialItem[]];
   openDataSources: [];
 }>();
 
@@ -51,6 +58,7 @@ const exportingPng = ref(false);
 type IoMessage = { kind: "success" | "error"; text: string };
 
 const ioMessage = ref<IoMessage | null>(null);
+const projectInput = ref<HTMLInputElement | null>(null);
 const importInputRef = ref<HTMLInputElement | null>(null);
 const toolbarToolButtonActiveClass =
   "rounded border border-[var(--ek-accent)] bg-[var(--ek-accent)] px-3 py-1.5 text-xs font-medium text-[var(--ek-accent-text)] hover:bg-[var(--ek-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60";
@@ -115,6 +123,55 @@ function onExportJson(): void {
   }
 }
 
+async function onExportProject() {
+  try {
+    const data = await exportProjectPackage(
+      store.exportDocument(),
+      store.materials,
+      readProjectImage,
+    );
+    downloadJson(buildExportFilename().replace(/\.json$/, ".ekproject"), data);
+    setIoMessage({ kind: "success", text: toolbarMessages.value.exportProject });
+  } catch (error) {
+    setIoMessage({
+      kind: "error",
+      text: truncateMessage(toolbarMessages.value.exportProject + " · " + String(error)),
+    });
+  }
+}
+async function onProjectFile(event: Event) {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement)) return;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    const issues = await importProjectFile(
+      file,
+      store,
+      () => store.materials,
+      () =>
+        projectInput.value?.isConnected === true &&
+        !readonlyMode.value &&
+        window.confirm(feedbackMessages.value.importOverwriteConfirm),
+      (items) => emit("project", items),
+    );
+    if (issues)
+      setIoMessage(
+        issues.length
+          ? {
+              kind: "error",
+              text: toolbarMessages.value.missingProject + " · " + issues.join(", "),
+            }
+          : { kind: "success", text: feedbackMessages.value.importSuccess },
+      );
+  } catch (error) {
+    setIoMessage({
+      kind: "error",
+      text: truncateMessage(feedbackMessages.value.importFailedPrefix + " · " + String(error)),
+    });
+  }
+}
 function onImportJsonClick(): void {
   clearIoMessage();
   importInputRef.value?.click();
@@ -216,6 +273,14 @@ function onZoomOut(): void {
         type="file"
         accept=".json,application/json"
         @change="onImportFileChange"
+      />
+      <input
+        v-if="!readonlyMode"
+        ref="projectInput"
+        hidden
+        type="file"
+        accept=".ekproject"
+        @change="onProjectFile"
       />
       <template v-if="!readonlyMode">
         <button
@@ -404,6 +469,12 @@ function onZoomOut(): void {
           <DropdownMenuItem as-child @select="onExportJson">
             <button type="button">{{ toolbarMessages.exportJson }}</button>
           </DropdownMenuItem>
+          <DropdownMenuItem as-child @select="projectInput?.click()"
+            ><button type="button">{{ toolbarMessages.importProject }}</button></DropdownMenuItem
+          >
+          <DropdownMenuItem as-child @select="onExportProject"
+            ><button type="button">{{ toolbarMessages.exportProject }}</button></DropdownMenuItem
+          >
         </DropdownMenuContent>
       </DropdownMenu>
       <select

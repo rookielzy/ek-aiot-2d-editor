@@ -266,6 +266,7 @@ type ReactEditorShellContentProps = Pick<
   | "resolveUnderlaySrc"
   | "shellRef"
 > & {
+  onProject: (items: MaterialItem[]) => void;
   messages: ReactEditorMessages;
   baseBindingValues?: BindingValues;
   dataService: CoreDataService;
@@ -282,6 +283,7 @@ function assignRef<TValue>(ref: Ref<TValue> | undefined, value: TValue | null): 
 }
 
 function ReactEditorShellContent({
+  onProject,
   canPublishMaterial,
   onMaterialImport,
   theme = "system",
@@ -1143,6 +1145,7 @@ function ReactEditorShellContent({
           <div className="ek-shell-frame">
             <div className="ek-shell-toolbar">
               <EditorToolbar
+                onProject={onProject}
                 messages={messages}
                 getPngBlob={getPngBlob}
                 zoomBy={zoomBy}
@@ -2051,6 +2054,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   return (
     <EditorControllerProvider controller={controller}>
       <ReactEditorShellContent
+        onProject={importedMaterials.setProject}
         canPublishMaterial={props.canPublishMaterial}
         onMaterialImport={onMaterialImport}
         theme={props.theme}

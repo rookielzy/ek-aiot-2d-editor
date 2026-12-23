@@ -66,6 +66,9 @@ export interface ReactEditorMessages {
     resetView: string;
     fitToWorld: string;
     importJson: string;
+    exportProject: string;
+    importProject: string;
+    missingProject: string;
     exportJson: string;
     motionManager: typeof import("@ek-aiot/2d-editor-core").MOTION_MANAGER_LABELS.en;
     exportPng: string;
@@ -582,6 +585,9 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     resetView: "重置视角",
     fitToWorld: "适配画布",
     importJson: "导入 JSON",
+    exportProject: "导出工程包",
+    importProject: "导入工程包",
+    missingProject: "缺失物料或部件",
     exportJson: "导出 JSON",
     exportPng: "导出 PNG",
     motionManager: MOTION_MANAGER_LABELS.zh,
@@ -1108,6 +1114,9 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     resetView: "Reset View",
     fitToWorld: "Fit to World",
     importJson: "Import JSON",
+    exportProject: "Export project",
+    importProject: "Import project",
+    missingProject: "Missing materials or parts",
     exportJson: "Export JSON",
     exportPng: "Export PNG",
     motionManager: MOTION_MANAGER_LABELS.en,

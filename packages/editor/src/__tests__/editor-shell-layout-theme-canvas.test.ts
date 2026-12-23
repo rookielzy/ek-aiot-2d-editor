@@ -1517,12 +1517,38 @@ it.each(importVersions)(
       const edited = ui.store.exportDocument();
       await ui.click("文档");
       await nextTick();
+      expect(ui.container.textContent).toContain("导出工程包");
       const item = [...ui.container.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
         (element) => element.textContent?.trim() === "导出 JSON",
       )!;
       item.click();
       await nextTick();
       expect(JSON.parse(vi.mocked(downloadJson).mock.lastCall![1])).toEqual(edited);
+      if (version === 6) {
+        await ui.click("文档");
+        await nextTick();
+        [...ui.container.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+          .find((el) => el.textContent?.trim() === "导出工程包")!
+          .click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const [name, data] = vi.mocked(downloadJson).mock.lastCall!;
+        expect(name).toMatch(/\.ekproject$/);
+        expect(JSON.parse(data).document).toEqual(edited);
+        const project = ui.container.querySelector<HTMLInputElement>('input[accept=".ekproject"]')!;
+        const dispatch = async (text: string) => {
+          Object.defineProperty(project, "files", {
+            configurable: true,
+            value: [{ text: async () => text }],
+          });
+          project.dispatchEvent(new Event("change", { bubbles: true }));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        };
+        await load(json);
+        await dispatch(data);
+        await nextTick();
+        expect(ui.store.exportDocument()).toEqual(edited);
+      }
+
       vi.mocked(downloadJson).mockImplementationOnce(() => {
         throw new Error("Download unavailable");
       });

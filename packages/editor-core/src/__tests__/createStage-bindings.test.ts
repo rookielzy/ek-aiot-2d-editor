@@ -4666,3 +4666,131 @@ it("freezes animated covers and releases sources on failure, page change and des
   expect(last.getAttribute("src")).toBeNull();
   vi.unstubAllGlobals();
 });
+
+it("renders a packaged mask, front cover, sequence and sprite offline at 500 ms", async () => {
+  const { createHeadlessEditor, exportProjectPackage, openProjectPackage } =
+    await import("../index");
+  const { playbackDocument } = await import("./pipePlaybackFixture");
+  const doc = playbackDocument(createHeadlessEditor().exportDocument());
+  const tank = device();
+  tank.type = "fan";
+  tank.bitmapLayers = [
+    { role: "base", type: "back", visible: true, opacity: 1 },
+    { role: "blade", type: "wheel", visible: true, opacity: 0.4 },
+    { role: "cover", type: "front", visible: true, opacity: 1 },
+  ];
+  tank.motion = {
+    rangeFill: {
+      kind: "level",
+      enabled: true,
+      propertyId: "v",
+      unit: "%",
+      min: 0,
+      max: 100,
+      amplitude: 0,
+      speed: 0,
+      parts: { wave: { kind: "circle", data: "50 50 40" } },
+    },
+  };
+  const sequence = {
+    ...device(),
+    id: "seq",
+    type: "fan",
+    businessData: { dataBindings: [] },
+    frameAsset: {
+      types: ["back", "front"],
+      fps: 2,
+      start: 0,
+      end: 1,
+      cycles: 0,
+      direction: "forward" as const,
+      stop: "hold" as const,
+    },
+  };
+  doc.nodes = [
+    tank,
+    sequence,
+    {
+      ...sequence,
+      id: "sprite",
+      frameAsset: { ...sequence.frameAsset, types: ["sheet"], grid: { columns: 2, rows: 1 } },
+    },
+  ];
+  doc.canvas.motion = {
+    purpose: "process",
+    library: [
+      {
+        name: "Level",
+        type: "fan",
+        id: "level",
+        version: "1",
+        kind: "template",
+        motion: tank.motion,
+      },
+    ],
+    scenarios: [
+      {
+        name: "Demo",
+        frames: [
+          {
+            at: 0,
+            inputs: [
+              {
+                connectionId: "station",
+                deviceId: "pump",
+                propertyId: "v",
+                kind: "number",
+                value: 50,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const catalog = ["fan", "back", "wheel", "front", "sheet"].map((type, i) => {
+    const src = inspectSvg(
+      '<svg width="100" height="60"><rect width="' + (90 + i) + '" height="60"/></svg>',
+    ).preview;
+    return {
+      type,
+      name: type,
+      category: MaterialCategory.HVAC,
+      thumbnail: src,
+      defaultVisual: { renderType: "image" as const, width: 100, height: 60, src },
+    };
+  });
+  const file = await exportProjectPackage(doc, catalog);
+  catalog.length = 0;
+  const opened = openProjectPackage(file);
+  expect(opened.document.canvas.motion).toEqual(doc.canvas.motion);
+  const NativeImage = globalThis.Image,
+    images: HTMLImageElement[] = [];
+  vi.stubGlobal("Image", function () {
+    const img = new NativeImage();
+    images.push(img);
+    return img;
+  });
+  const { handle } = setup(true, (type) => opened.materials.find((m) => m.type === type) ?? null);
+  const { frame } = manualFrames();
+  handle.setCanvasConfig(opened.document.canvas);
+  handle.setNodes(opened.document.nodes);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { v: 50 } });
+  for (const img of images) {
+    Object.defineProperties(img, { naturalWidth: { value: 100 }, naturalHeight: { value: 60 } });
+    img.dispatchEvent(new Event("load"));
+  }
+  await Promise.resolve();
+  await Promise.resolve();
+  frame(0);
+  frame(500);
+  const wave = handle.stage.findOne(".liquid-wave")!.getParent()!;
+  expect(wave.clipFunc()).toBeTypeOf("function");
+  expect(handle.stage.findOne(".bitmap-cover")!.zIndex()).toBeGreaterThan(wave.zIndex());
+  expect(
+    handle.stage.findOne<Konva.Group>("#sprite")!.findOne<Konva.Image>("Image")!.crop(),
+  ).toMatchObject({ x: 50, width: 50 });
+  const seq = handle.stage.findOne<Konva.Group>("#seq")!.findOne<Konva.Image>("Image")!;
+  expect(seq.image()).toBeInstanceOf(HTMLCanvasElement);
+});

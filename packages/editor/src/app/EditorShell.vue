@@ -1092,6 +1092,7 @@ defineExpose({
             :reset-view="resetView"
             :fit-to-world="fitToWorld"
             :show-view-controls="false"
+            @project="importedMaterials.setProject"
             @open-data-sources="toggleDataSources"
           >
             <button

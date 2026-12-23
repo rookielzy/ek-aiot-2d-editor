@@ -1,4 +1,10 @@
 import type { ReactNode } from "react";
+import {
+  exportProjectPackage,
+  readProjectImage,
+  importProjectFile,
+  type MaterialItem,
+} from "@ek-aiot/2d-editor-core";
 import { EditorMode, EditorTool, parseEditorDocumentJson } from "@ek-aiot/2d-editor-core";
 import { useRef, useState, type ChangeEvent } from "react";
 
@@ -37,6 +43,7 @@ type ToolbarActionResult =
   | ReturnType<EditorController["actions"]["deleteSelectedNodes"]>;
 
 export type EditorToolbarProps = {
+  onProject?: (items: MaterialItem[]) => void;
   children?: ReactNode;
   showViewControls?: boolean;
   className?: string;
@@ -67,6 +74,7 @@ function isPngPixelRatio(value: number): value is PngPixelRatio {
 }
 
 export function EditorToolbar({
+  onProject,
   children,
   showViewControls = true,
   className,
@@ -79,6 +87,7 @@ export function EditorToolbar({
 }: EditorToolbarProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
+  const projectInput = useRef<HTMLInputElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const [ioMessage, setIoMessage] = useState<IoMessage | null>(null);
@@ -125,6 +134,52 @@ export function EditorToolbar({
     }
   }
 
+  async function onExportProject() {
+    try {
+      const data = await exportProjectPackage(
+        controller.exportDocument(),
+        controller.getSnapshot().materials,
+        readProjectImage,
+      );
+      downloadJson(buildExportFilename().replace(/\.json$/, ".ekproject"), data);
+      setIoMessage({ kind: "success", text: messages.toolbar.exportProject });
+    } catch (error) {
+      setIoMessage({
+        kind: "error",
+        text: truncateMessage(messages.toolbar.exportProject + " · " + String(error)),
+      });
+    }
+  }
+  async function onProjectFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    try {
+      const issues = await importProjectFile(
+        file,
+        controller,
+        () => controller.getSnapshot().materials,
+        () =>
+          projectInput.current?.isConnected === true &&
+          controller.getSnapshot().mode === EditorMode.EDIT &&
+          window.confirm(messages.feedback.importOverwriteConfirm),
+        (items) => onProject?.(items),
+      );
+      if (issues)
+        setIoMessage(
+          issues.length
+            ? { kind: "error", text: messages.toolbar.missingProject + " · " + issues.join(", ") }
+            : { kind: "success", text: messages.feedback.importSuccess },
+        );
+    } catch (error) {
+      setIoMessage({
+        kind: "error",
+        text: truncateMessage(messages.feedback.importFailedPrefix + " · " + String(error)),
+      });
+    }
+  }
   function onImportJsonClick(): void {
     clearIoMessage();
     importInputRef.current?.click();
@@ -236,6 +291,13 @@ export function EditorToolbar({
               onChange={(event) => {
                 void onImportFileChange(event);
               }}
+            />
+            <input
+              hidden
+              type="file"
+              accept=".ekproject"
+              ref={projectInput}
+              onChange={onProjectFile}
             />
 
             <button
@@ -435,6 +497,12 @@ export function EditorToolbar({
               </DropdownMenuItem>
               <DropdownMenuItem asChild onSelect={onExportJson}>
                 <button type="button">{messages.toolbar.exportJson}</button>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild onSelect={() => projectInput.current?.click()}>
+                <button type="button">{messages.toolbar.importProject}</button>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild onSelect={onExportProject}>
+                <button type="button">{messages.toolbar.exportProject}</button>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

@@ -1,3 +1,4 @@
+import { preflightProjectMaterials } from "../materials/projectPackage";
 import { copyCondition } from "../runtime/conditions";
 import { externalMotionSources } from "../runtime/motionEvents";
 import {
@@ -8,6 +9,7 @@ import { createEmptyDataSources } from "../data-sources/defaults";
 import type { DataConnection, EditorDataSources, NodeDeviceBinding } from "../data-sources/types";
 import {
   EditorSchemaVersion,
+  type MaterialItem,
   type NodeInstance,
   type TopologicalConnection,
 } from "../types/schema";
@@ -47,6 +49,7 @@ type PasteDataConnectionCandidateIntentValue = {
 type PasteDataBindingIntentValue = JsonIntentProjection<NodeDeviceBinding>;
 
 export interface PasteNodesCommandInput {
+  readonly materials?: readonly DeepReadonly<MaterialItem>[];
   readonly independentMotion?: boolean;
   readonly nodes: readonly DeepReadonly<NodeInstance>[];
   readonly topologicalConnections?: readonly DeepReadonly<TopologicalConnection>[];
@@ -60,6 +63,7 @@ export type PasteNodesCommandOutput = {
   readonly routeNodeIds: string[];
   readonly copiedBoundDeviceIds?: string[];
   readonly externalMotionSourceIds?: string[];
+  readonly missingMaterialRefs?: string[];
   readonly missingMotionSourceIds?: string[];
 };
 
@@ -389,6 +393,9 @@ export function createPasteNodesCommand(
   input: PasteNodesCommandInput,
 ): DocumentCommand<PasteNodesCommandOutput> {
   const intent = projectPasteNodesIntent(input);
+  const missingMaterialRefs = input.materials
+    ? preflightProjectMaterials(input.nodes, input.materials)
+    : [];
   return issueDocumentCommand({ type: "node.paste" }, intent, (draft, frozenIntent) => {
     const nextDocument = resolveDocumentWithPastedSubgraph(
       draft.nodes,
@@ -479,6 +486,7 @@ export function createPasteNodesCommand(
         nodeIds,
         connectionIds,
         routeNodeIds,
+        ...(missingMaterialRefs.length ? { missingMaterialRefs: [...missingMaterialRefs] } : {}),
         ...(externalMotionSourceIds.length ? { externalMotionSourceIds } : {}),
         ...(missing.size ? { missingMotionSourceIds: [...missing] } : {}),
         ...(copiedBoundDeviceIds.length > 0 ? { copiedBoundDeviceIds } : {}),
