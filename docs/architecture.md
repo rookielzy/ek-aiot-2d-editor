@@ -301,13 +301,13 @@ flowchart TB
 
 - 导出目标：worldSize（不是当前 viewport）
 - 导出前：
-  - 结束文本编辑（commit，但延迟回灌 store）
+  - 工具栏显式传入来源。设计图和模拟帧在独立 Stage 上渲染，模拟帧按保存的输入调用 `seekSimulation`。仅旧版省略来源的调用保留结束文本编辑的行为。
   - 隐藏辅助 UI（selectionRect/transformer/selection outlines/bounds）
   - stage size 临时切换为 worldSize；worldGroup 临时归零/归一
 - 导出后：try/finally 恢复现场；必要时回灌 pending text patch
 - 跨域：若包含跨域图片，可能触发 tainted canvas（提示配置 CORS）
 
-落点：`packages/editor/src/canvas/stage/exportPng.ts`
+落点见 `packages/editor-core/src/createStage.ts` 和 `packages/editor-core/src/stage/exportPng.ts`。
 
 ## Store（Pinia）关键机制
 

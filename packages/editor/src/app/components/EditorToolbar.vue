@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {
+  stillPngOptions,
+  type ExportPngOptions,
   exportProjectPackage,
   readProjectImage,
   importProjectFile,
@@ -32,8 +34,9 @@ const ZOOM_STEP_MULTIPLIER = 1.05;
 
 const props = defineProps<{
   mode: EditorModeValue;
+  allowSimulation?: boolean;
   showViewControls?: boolean;
-  getPngBlob: (pixelRatio: number) => Promise<Blob>;
+  getPngBlob: (pixelRatio: number, request?: ExportPngOptions) => Promise<Blob>;
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
   fitToWorld: () => void;
@@ -53,7 +56,27 @@ const toolbarMessages = computed(() => uiRuntime.messages.toolbar);
 const feedbackMessages = computed(() => uiRuntime.messages.feedback);
 
 const pngPixelRatio = ref<number>(2);
-const exportingPng = ref(false);
+const pngSource = ref("current"),
+  pngTime = ref(0),
+  transparent = ref(false);
+const job = ref<AbortController>();
+const exportingPng = computed(() => !!job.value);
+const scenarios = computed(() =>
+  props.allowSimulation && props.mode !== EditorMode.DISPLAY
+    ? (store.canvas.motion?.scenarios ?? [])
+    : [],
+);
+const invalidPng = computed(
+  () =>
+    pngSource.value.startsWith("simulation:") &&
+    (!scenarios.value.some((s) => "simulation:" + s.name === pngSource.value) ||
+      !Number.isFinite(pngTime.value) ||
+      pngTime.value < 0),
+);
+function cancelPng() {
+  job.value?.abort();
+  job.value = undefined;
+}
 
 type IoMessage = { kind: "success" | "error"; text: string };
 
@@ -246,12 +269,31 @@ function onPngPixelRatioChange(event: Event): void {
 
 async function onExportPng(): Promise<void> {
   clearIoMessage();
-  exportingPng.value = true;
+  const controller = new AbortController();
+  job.value = controller;
   try {
-    const blob = await props.getPngBlob(pngPixelRatio.value);
-    downloadBlob(buildPngFilename(), blob);
-    setIoMessage({ kind: "success", text: feedbackMessages.value.exportPngSuccess });
+    const request = stillPngOptions(
+      store.document,
+      pngSource.value,
+      pngTime.value,
+      transparent.value,
+      pngPixelRatio.value,
+      controller.signal,
+    );
+    const blob = await props.getPngBlob(pngPixelRatio.value, request);
+    if (controller.signal.aborted) return;
+    const suffix =
+      request.source === "simulation" ? "simulation-" + request.at + "ms" : request.source;
+    downloadBlob(buildPngFilename().replace(".png", "-" + suffix + ".png"), blob);
+    setIoMessage({
+      kind: "success",
+      text:
+        request.source === "current"
+          ? feedbackMessages.value.exportPngSuccess
+          : toolbarMessages.value.pngSaved,
+    });
   } catch (error) {
+    if (controller.signal.aborted) return;
     const message =
       error instanceof Error ? error.message : feedbackMessages.value.exportPngUnknownDetail;
     setIoMessage({
@@ -259,7 +301,7 @@ async function onExportPng(): Promise<void> {
       text: truncateMessage(`${feedbackMessages.value.exportPngFailedFallback}: ${message}`),
     });
   } finally {
-    exportingPng.value = false;
+    if (!controller.signal.aborted) job.value = undefined;
   }
 }
 
@@ -505,12 +547,45 @@ function onZoomOut(): void {
         <option :value="2">PNG x2</option>
         <option :value="3">PNG x3</option>
       </select>
+      <select
+        v-model="pngSource"
+        :class="ui.buttonSecondaryToolbar"
+        class="max-w-56"
+        :disabled="exportingPng"
+        :aria-label="toolbarMessages.pngSource"
+      >
+        <option value="current">{{ toolbarMessages.pngCurrent }}</option>
+        <option value="design">{{ toolbarMessages.pngDesign }}</option>
+        <option v-for="s in scenarios" :key="s.name" :value="'simulation:' + s.name">
+          {{ toolbarMessages.pngSimulation }} · {{ s.name }}
+        </option>
+      </select>
+      <label v-if="pngSource.startsWith('simulation:')"
+        >{{ toolbarMessages.pngTime }}
+        <input v-model.number="pngTime" type="number" min="0" class="w-24" :disabled="exportingPng"
+      /></label>
+      <label class="inline-flex items-center gap-1"
+        ><input
+          v-model="transparent"
+          type="checkbox"
+          :disabled="exportingPng"
+          :aria-label="toolbarMessages.pngTransparent"
+        />{{ toolbarMessages.pngTransparent }}</label
+      >
+      <button
+        v-if="exportingPng"
+        type="button"
+        :class="ui.buttonSecondaryToolbar"
+        @click="cancelPng"
+      >
+        {{ toolbarMessages.pngCancel }}
+      </button>
       <button
         type="button"
         :class="ui.buttonSecondaryToolbar"
-        :disabled="exportingPng"
-        :title="toolbarMessages.pngFrameHint"
-        :aria-description="toolbarMessages.pngFrameHint"
+        :disabled="exportingPng || invalidPng"
+        :title="pngSource === 'current' ? toolbarMessages.pngFrameHint : undefined"
+        :aria-description="pngSource === 'current' ? toolbarMessages.pngFrameHint : undefined"
         @click="onExportPng"
       >
         {{ toolbarMessages.exportPng }}

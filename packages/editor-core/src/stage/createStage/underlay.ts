@@ -51,6 +51,7 @@ const UNDERLAY_HIGH_RES_DEBOUNCE_MS = 150;
 export interface PrepareUnderlayExportOptions {
   readonly pixelRatio: number;
   readonly maxExportCanvasSize: number;
+  readonly signal?: AbortSignal;
 }
 
 export interface PreparedUnderlayExport {
@@ -762,6 +763,7 @@ export function createCanvasUnderlay(params: {
 
     while (status === "loading" && activeLoadPromise) {
       await activeLoadPromise;
+      options.signal?.throwIfAborted();
       if (params.isStageDestroyed()) {
         throw new Error(params.getUiMessages().exportPng.unknownDetail);
       }
@@ -817,6 +819,8 @@ export function createCanvasUnderlay(params: {
 
     const abortController = new AbortController();
     activeExportAbortControllers.add(abortController);
+    const cancel = () => abortController.abort();
+    options.signal?.addEventListener("abort", cancel);
     try {
       await doc.renderPage({
         page: underlay.page,
@@ -832,6 +836,7 @@ export function createCanvasUnderlay(params: {
       }
       throw new Error(resolveUnderlayRenderFailedMessage(latestMessages));
     } finally {
+      options.signal?.removeEventListener("abort", cancel);
       activeExportAbortControllers.delete(abortController);
     }
 

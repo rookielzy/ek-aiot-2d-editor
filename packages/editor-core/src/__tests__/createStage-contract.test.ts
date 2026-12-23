@@ -158,6 +158,7 @@ async function setupCreateStageModule(): Promise<{
   }));
   vi.doMock("../stage/imageCache", () => ({
     createImageCache: () => ({
+      pending: () => [],
       getCachedImage: vi.fn(),
       loadHtmlImage: vi.fn(),
       prune: vi.fn(),
@@ -350,10 +351,14 @@ async function setupCreateStageModule(): Promise<{
         content: {},
         gridLayer: { batchDraw: vi.fn() },
         worldLayer: { batchDraw: vi.fn() },
-        uiLayer: { batchDraw: vi.fn() },
+        uiLayer: { visible: vi.fn(), batchDraw: vi.fn() },
         background: { fill: vi.fn(), size: vi.fn() },
         underlayGroup: {},
-        grid: { setGrid: vi.fn(), setViewTransform: spies.gridSetViewTransform },
+        grid: {
+          shape: { visible: vi.fn() },
+          setGrid: vi.fn(),
+          setViewTransform: spies.gridSetViewTransform,
+        },
         worldGroup: {
           scaleX: vi.fn(() => 1),
         },

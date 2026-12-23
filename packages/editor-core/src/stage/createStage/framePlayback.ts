@@ -29,7 +29,12 @@ export function createFramePlayback(
       ready = false,
       failed = false;
     let warning: ReturnType<typeof badge> | undefined;
+    let settle!: () => void;
+    render.frameReady = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
     function release() {
+      settle();
       render.setFrame?.();
       if (pending) {
         pending.onload = pending.onerror = null;
@@ -114,6 +119,7 @@ export function createFramePlayback(
         if (images.length < sources.length) next();
         else {
           ready = true;
+          settle();
           advance(0, false);
           clock();
         }

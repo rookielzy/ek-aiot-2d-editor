@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import {
+  stillPngOptions,
+  type ExportPngOptions,
   exportProjectPackage,
   readProjectImage,
   importProjectFile,
@@ -43,12 +45,13 @@ type ToolbarActionResult =
   | ReturnType<EditorController["actions"]["deleteSelectedNodes"]>;
 
 export type EditorToolbarProps = {
+  allowSimulation?: boolean;
   onProject?: (items: MaterialItem[]) => void;
   children?: ReactNode;
   showViewControls?: boolean;
   className?: string;
   messages?: ReactEditorMessages;
-  getPngBlob: (pixelRatio: PngPixelRatio) => Promise<Blob>;
+  getPngBlob: (pixelRatio: PngPixelRatio, request?: ExportPngOptions) => Promise<Blob>;
   zoomBy: (multiplier: number) => void;
   resetView: () => void;
   fitToWorld: () => void;
@@ -74,6 +77,7 @@ function isPngPixelRatio(value: number): value is PngPixelRatio {
 }
 
 export function EditorToolbar({
+  allowSimulation,
   onProject,
   children,
   showViewControls = true,
@@ -92,7 +96,20 @@ export function EditorToolbar({
 
   const [ioMessage, setIoMessage] = useState<IoMessage | null>(null);
   const [pngPixelRatio, setPngPixelRatio] = useState<PngPixelRatio>(2);
-  const [exportingPng, setExportingPng] = useState(false);
+  const [pngSource, setPngSource] = useState("current"),
+    [pngTime, setPngTime] = useState(0),
+    [transparent, setTransparent] = useState(false);
+  const [job, setJob] = useState<AbortController>();
+  const exportingPng = !!job;
+  const scenarios =
+    allowSimulation && snapshot.mode !== EditorMode.DISPLAY
+      ? (snapshot.document.canvas.motion?.scenarios ?? [])
+      : [];
+  const invalidPng =
+    pngSource.startsWith("simulation:") &&
+    (!scenarios.some((s) => "simulation:" + s.name === pngSource) ||
+      !Number.isFinite(pngTime) ||
+      pngTime < 0);
 
   const readonlyMode = snapshot.mode !== EditorMode.EDIT;
   const selectedCount = snapshot.selectedNodeIds.length;
@@ -249,19 +266,38 @@ export function EditorToolbar({
 
   async function onExportPng(): Promise<void> {
     clearIoMessage();
-    setExportingPng(true);
+    const controller = new AbortController();
+    setJob(controller);
     try {
-      const blob = await getPngBlob(pngPixelRatio);
-      downloadBlob(buildPngFilename(), blob);
-      setIoMessage({ kind: "success", text: messages.feedback.exportPngSuccess });
+      const request = stillPngOptions(
+        snapshot.document,
+        pngSource,
+        pngTime,
+        transparent,
+        pngPixelRatio,
+        controller.signal,
+      );
+      const blob = await getPngBlob(pngPixelRatio, request);
+      if (controller.signal.aborted) return;
+      const suffix =
+        request.source === "simulation" ? "simulation-" + request.at + "ms" : request.source;
+      downloadBlob(buildPngFilename().replace(".png", "-" + suffix + ".png"), blob);
+      setIoMessage({
+        kind: "success",
+        text:
+          request.source === "current"
+            ? messages.feedback.exportPngSuccess
+            : messages.toolbar.pngSaved,
+      });
     } catch (error) {
+      if (controller.signal.aborted) return;
       setErrorFeedback(
         messages.feedback.exportPngFailedFallback,
         error,
         messages.feedback.exportPngUnknownDetail,
       );
     } finally {
-      setExportingPng(false);
+      if (!controller.signal.aborted) setJob(undefined);
     }
   }
 
@@ -541,12 +577,62 @@ export function EditorToolbar({
             ))}
           </select>
         </label>
+        <select
+          className="ek-editor-react__toolbar-select max-w-56"
+          value={pngSource}
+          onChange={(e) => setPngSource(e.target.value)}
+          disabled={exportingPng}
+          aria-label={messages.toolbar.pngSource}
+        >
+          <option value="current">{messages.toolbar.pngCurrent}</option>
+          <option value="design">{messages.toolbar.pngDesign}</option>
+          {scenarios.map((s) => (
+            <option key={s.name} value={"simulation:" + s.name}>
+              {messages.toolbar.pngSimulation} · {s.name}
+            </option>
+          ))}
+        </select>
+        {pngSource.startsWith("simulation:") && (
+          <label>
+            {messages.toolbar.pngTime}{" "}
+            <input
+              type="number"
+              min="0"
+              className="w-24"
+              value={Number.isFinite(pngTime) ? pngTime : ""}
+              onChange={(e) => setPngTime(e.target.valueAsNumber)}
+              disabled={exportingPng}
+            />
+          </label>
+        )}
+        <label className="inline-flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={transparent}
+            onChange={(e) => setTransparent(e.target.checked)}
+            disabled={exportingPng}
+            aria-label={messages.toolbar.pngTransparent}
+          />
+          {messages.toolbar.pngTransparent}
+        </label>
+        {job && (
+          <button
+            type="button"
+            className="ek-editor-react__toolbar-button"
+            onClick={() => {
+              job.abort();
+              setJob(undefined);
+            }}
+          >
+            {messages.toolbar.pngCancel}
+          </button>
+        )}
         <button
           type="button"
           className="ek-editor-react__toolbar-button"
-          title={messages.toolbar.pngFrameHint}
-          aria-description={messages.toolbar.pngFrameHint}
-          disabled={exportingPng}
+          title={pngSource === "current" ? messages.toolbar.pngFrameHint : undefined}
+          aria-description={pngSource === "current" ? messages.toolbar.pngFrameHint : undefined}
+          disabled={exportingPng || invalidPng}
           onClick={() => {
             void onExportPng();
           }}

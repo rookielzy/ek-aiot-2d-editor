@@ -67,6 +67,8 @@ export interface NodeRenderRef {
   selectionOutline: Konva.Rect;
   bindingTextRefs: BindingTextRenderRef[];
   bitmap?: { face: Konva.Group; rotor: Konva.Image };
+  frameReady?: Promise<void>;
+  hasImage?: () => boolean;
   imageShape?: Konva.Image;
   setFrame?: (frame?: {
     image: HTMLCanvasElement;

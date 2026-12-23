@@ -1,8 +1,34 @@
 import { createPlaybackClock } from "../stage/createStage/playbackClock";
 import type { ScenarioInput, SimulationScenario } from "../types/scenario";
-import type { StageHandle } from "../stage/createStage/publicTypes";
+import type { DeepReadonly } from "../commands/types";
+import type { EditorDocument } from "../types/schema";
+import type { ExportPngOptions, StageHandle } from "../stage/createStage/publicTypes";
 import { captureScenarioFrame, projectScenarioInputs, type SimulationRow } from "./simulation";
 import { validScenarios } from "../types/scenario";
+
+export function stillPngOptions(
+  document: DeepReadonly<EditorDocument>,
+  source: string,
+  at: number,
+  transparent: boolean,
+  pixelRatio: number,
+  signal: AbortSignal,
+): ExportPngOptions {
+  const common = { pixelRatio, transparent, signal };
+  if (source === "design" || source === "current") return { ...common, source };
+  const scenario = document.canvas.motion?.scenarios?.find(
+    (s) => "simulation:" + s.name === source,
+  );
+  if (!scenario) throw new Error("PNG simulation unavailable");
+  return { ...common, source: "simulation", at, frames: projectFrames(document, scenario.frames) };
+}
+
+function projectFrames(
+  snapshot: Parameters<typeof projectScenarioInputs>[0],
+  frames: SimulationScenario["frames"],
+) {
+  return frames.map(({ at, inputs }) => ({ at, frame: projectScenarioInputs(snapshot, inputs) }));
+}
 
 export const emptyScenario = {
   name: "",
@@ -63,10 +89,7 @@ export function createScenarioPlayer(
   ) {
     pause();
     const frames = scenario?.frames ?? [];
-    projected = frames.map(({ at, inputs }) => ({
-      at,
-      frame: projectScenarioInputs(snapshot, inputs),
-    }));
+    projected = projectFrames(snapshot, frames);
     update({ ...emptyScenario, ...scenario, duration: frames[frames.length - 1]?.at ?? 0 });
   }
   function record(snapshot: Parameters<typeof projectScenarioInputs>[0], rows: SimulationRow[]) {

@@ -45,6 +45,14 @@ export interface EditorMessages {
   };
   toolbar: {
     document: string;
+    pngSource: string;
+    pngCurrent: string;
+    pngDesign: string;
+    pngSimulation: string;
+    pngTime: string;
+    pngTransparent: string;
+    pngCancel: string;
+    pngSaved: string;
     pngRatio: string;
     noSelection: string;
     emptyClipboard: string;

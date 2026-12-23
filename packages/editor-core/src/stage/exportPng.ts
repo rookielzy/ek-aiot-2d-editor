@@ -1,3 +1,4 @@
+import type { ExportPngOptions } from "./createStage/publicTypes";
 import Konva from "konva";
 
 import type { NodeRenderRef, StageSize, StageUiMessages } from "./types";
@@ -5,7 +6,7 @@ import type { TextEditOverlayHandle } from "./textEditOverlay";
 import type { CanvasUnderlayHandle, PreparedUnderlayExport } from "./createStage/underlay";
 
 export interface PngExporterHandle {
-  exportPng: (options: { pixelRatio: number }) => Promise<Blob>;
+  exportPng: (options: ExportPngOptions) => Promise<Blob>;
 }
 
 const MAX_EXPORT_CANVAS_SIZE = 16384;
@@ -47,7 +48,7 @@ function validateExportDimensions(
 function toPngBlob(canvas: HTMLCanvasElement, failedMessage: string): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
+      if (blob?.size) resolve(blob);
       else reject(new Error(failedMessage));
     }, "image/png");
   });
@@ -94,11 +95,11 @@ export function createPngExporter(params: {
   textEditOverlay: TextEditOverlayHandle;
   isStageDestroyed: () => boolean;
 }): PngExporterHandle {
-  async function exportPng(options: { pixelRatio: number }): Promise<Blob> {
+  async function exportPng(options: ExportPngOptions): Promise<Blob> {
     const pixelRatio = clampExportPixelRatio(options.pixelRatio);
     let messages = params.getUiMessages().exportPng;
 
-    if (params.textEditOverlay.isActive()) {
+    if (!options.source && params.textEditOverlay.isActive()) {
       params.textEditOverlay.finish({ commit: true });
     }
     if (params.isStageDestroyed()) throw new Error(messages.unknownDetail);
@@ -112,6 +113,7 @@ export function createPngExporter(params: {
     const preparedResult = params.prepareUnderlayExport?.({
       pixelRatio,
       maxExportCanvasSize: MAX_EXPORT_CANVAS_SIZE,
+      signal: options.signal,
     });
     let preparedUnderlay: PreparedUnderlayExport | null;
     if (preparedResult && "then" in preparedResult) {
@@ -150,12 +152,24 @@ export function createPngExporter(params: {
     const prevVerticalGuideVisible = params.verticalGuideLine.visible();
     const prevHorizontalGuideVisible = params.horizontalGuideLine.visible();
     const transientNodes = [...(params.getTransientHiddenNodes?.() ?? [])];
+    if (options.transparent) transientNodes.push(params.background);
     const prevTransientVisibilities = transientNodes.map((node) => node.visible());
     const prevSelectedNodeIds = [...params.getSelectedNodeIds()];
 
     let canvas: HTMLCanvasElement;
 
     try {
+      options.signal?.throwIfAborted();
+      for (const [id, render] of params.nodeIdToRender) {
+        if (!render.group.isVisible()) continue;
+        const warning =
+          render.materialWarningText ??
+          render.group.findOne<Konva.Text>(".frame-warning, .bitmap-warning, .cover-warning");
+        if (warning || render.hasImage?.() === false)
+          throw new Error(
+            id + " · " + (warning?.text() ?? params.getUiMessages().materialWarning.title),
+          );
+      }
       Konva.autoDrawEnabled = false;
 
       params.worldBoundsRect.visible(false);
@@ -220,7 +234,9 @@ export function createPngExporter(params: {
     }
 
     try {
-      return await toPngBlob(canvas, messages.blobFailed);
+      const blob = await toPngBlob(canvas, messages.blobFailed);
+      options.signal?.throwIfAborted();
+      return blob;
     } catch (error) {
       throw normalizeExportError(error, messages);
     }

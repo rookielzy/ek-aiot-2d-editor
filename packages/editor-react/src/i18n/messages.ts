@@ -73,6 +73,14 @@ export interface ReactEditorMessages {
     motionManager: typeof import("@ek-aiot/2d-editor-core").MOTION_MANAGER_LABELS.en;
     exportPng: string;
     pngFrameHint: string;
+    pngSource: string;
+    pngCurrent: string;
+    pngDesign: string;
+    pngSimulation: string;
+    pngTime: string;
+    pngTransparent: string;
+    pngCancel: string;
+    pngSaved: string;
     pngRatio: string;
     drawPipeHint: string;
     editPipeHint: string;
@@ -592,6 +600,14 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     exportPng: "导出 PNG",
     motionManager: MOTION_MANAGER_LABELS.zh,
     pngFrameHint: "当前帧可能包含真实读数，请在分享前检查图片。",
+    pngSource: "PNG 来源",
+    pngCurrent: "当前帧（可能含真实读数）",
+    pngDesign: "设计图",
+    pngSimulation: "模拟帧",
+    pngTime: "模拟时刻 (ms)",
+    pngTransparent: "透明背景",
+    pngCancel: "取消导出",
+    pngSaved: "已导出 PNG",
     pngRatio: "PNG 倍率",
     drawPipeHint: "Enter/双击完成 / Esc 取消 / Shift：临时自由",
     editPipeHint: "正交默认 / Shift 临时自由 / 双击线段插点 / 双击点删点 / Esc 回到选择",
@@ -1121,6 +1137,14 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     exportPng: "Export PNG",
     motionManager: MOTION_MANAGER_LABELS.en,
     pngFrameHint: "The current frame may contain live readings. Check the image before sharing.",
+    pngSource: "PNG source",
+    pngCurrent: "Current frame (may include live readings)",
+    pngDesign: "Design",
+    pngSimulation: "Simulation",
+    pngTime: "Simulation time (ms)",
+    pngTransparent: "Transparent background",
+    pngCancel: "Cancel export",
+    pngSaved: "PNG exported",
     pngRatio: "PNG scale",
   },
   sidebar: {

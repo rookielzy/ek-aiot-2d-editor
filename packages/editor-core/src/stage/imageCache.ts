@@ -96,7 +96,12 @@ export function createImageCache() {
       entries.delete(src);
     }
   }
-  return { getCachedImage, loadHtmlImage, prune };
+  function pending() {
+    return [...entries.values()].flatMap((entry) =>
+      !entry.image && entry.promise ? [entry.promise] : [],
+    );
+  }
+  return { getCachedImage, loadHtmlImage, prune, pending };
 }
 
 export function loadLayers(

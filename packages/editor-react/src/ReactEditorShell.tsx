@@ -4,6 +4,7 @@ import {
   type DocumentCommandExecutionResult,
 } from "@ek-aiot/2d-editor-core";
 import {
+  type ExportPngOptions,
   createMaterialImports,
   showMotionManager,
   selectionMotionNotice,
@@ -628,8 +629,8 @@ function ReactEditorShellContent({
   }, [getStageHandle]);
 
   const getPngBlob = useCallback(
-    async (pixelRatio: 1 | 2 | 3): Promise<Blob> => {
-      return await getStageHandle().exportPng({ pixelRatio });
+    async (pixelRatio: 1 | 2 | 3, request?: ExportPngOptions): Promise<Blob> => {
+      return await getStageHandle().exportPng(request ?? { pixelRatio });
     },
     [getStageHandle],
   );
@@ -1147,6 +1148,7 @@ function ReactEditorShellContent({
               <EditorToolbar
                 onProject={onProject}
                 messages={messages}
+                allowSimulation={allowSimulation}
                 getPngBlob={getPngBlob}
                 zoomBy={zoomBy}
                 resetView={resetView}

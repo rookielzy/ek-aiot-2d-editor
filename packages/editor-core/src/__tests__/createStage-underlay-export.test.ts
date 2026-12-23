@@ -174,7 +174,7 @@ beforeEach(() => {
 });
 
 describe("createStage exportPng with underlay", () => {
-  it("rerenders the full underlay page at export resolution with opacity, layered above background and below grid and nodes", async () => {
+  it.each([false, true])("underlay PNG without grid, transparent=%s", async (transparent) => {
     const { renderer, renderCalls } = createRecordingUnderlayRenderer({
       pageSize: { width: 720, height: 540 },
     });
@@ -205,7 +205,7 @@ describe("createStage exportPng with underlay", () => {
     const baseCanvas = renderCalls[0]!.canvas;
     canvasSpy.ops.length = 0;
 
-    const blob = await stage.exportPng({ pixelRatio: 2 });
+    const blob = await stage.exportPng({ pixelRatio: 2, transparent });
 
     expect(blob.type).toBe("image/png");
     expect(canvasSpy.exportedCanvases).toHaveLength(1);
@@ -243,9 +243,10 @@ describe("createStage exportPng with underlay", () => {
     const gridStrokeIndex = gridLayerOps.findIndex(
       (op) => op.kind === "stroke" && op.strokeStyle === "#cbd5e1",
     );
-    expect(bgIndex).toBeGreaterThanOrEqual(0);
+    if (transparent) expect(bgIndex).toBe(-1);
+    else expect(bgIndex).toBeGreaterThanOrEqual(0);
     expect(exportUnderlayIndex).toBeGreaterThan(bgIndex);
-    expect(gridStrokeIndex).toBeGreaterThan(exportUnderlayIndex);
+    expect(gridStrokeIndex).toBe(-1);
 
     expect(gridLayerOps.some((op) => op.kind === "drawImage" && op.image === baseCanvas)).toBe(
       false,

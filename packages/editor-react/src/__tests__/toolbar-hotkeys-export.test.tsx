@@ -172,6 +172,38 @@ beforeEach(() => {
 });
 
 describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
+  it("exports a saved scenario without seeking the active player", async () => {
+    const doc = createDoc([createRectNode({ id: "n1" })]);
+    doc.canvas.motion = {
+      purpose: "process",
+      scenarios: [{ name: "Pump", frames: [{ at: 0, inputs: [] }] }],
+    };
+    const stage = createMockStageHandle();
+    vi.mocked(createStage).mockReturnValue(stage);
+    const { container, root } = await render(
+      <ReactEditorShell initialDocument={doc} locale="en-US" />,
+    );
+    const source = container.querySelector<HTMLSelectElement>('[aria-label="PNG source"]')!;
+    await act(async () => {
+      source.value = "simulation:Pump";
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click(buttonByText(container, "Export PNG"));
+    await flushPromises();
+    expect(stage.exportPng).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: "simulation",
+        at: 0,
+        frames: [expect.objectContaining({ at: 0 })],
+      }),
+    );
+    expect(stage.seekSimulation).not.toHaveBeenCalled();
+    expect(downloadBlob).toHaveBeenCalledWith(
+      expect.stringContaining("simulation-0ms.png"),
+      expect.any(Blob),
+    );
+    await act(async () => root.unmount());
+  });
   it("warns English viewers about live readings before and after exporting the frame", async () => {
     const { container, root } = await render(<ReactEditorShell locale="en-US" />);
     const button = buttonByText(container, "Export PNG");
@@ -212,7 +244,9 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     await click(buttonByText(container, "导出 PNG"));
     await flushPromises();
 
-    expect(stage.exportPng).toHaveBeenCalledWith({ pixelRatio: 2 });
+    expect(stage.exportPng).toHaveBeenCalledWith(
+      expect.objectContaining({ pixelRatio: 2, source: "current" }),
+    );
     expect(downloadBlob).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("已导出 PNG");
 
@@ -545,7 +579,7 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
 
     const exportButton = buttonByText(container, "导出 PNG");
     await click(exportButton);
-    expect(getPngBlob).toHaveBeenCalledWith(3);
+    expect(getPngBlob).toHaveBeenCalledWith(3, expect.objectContaining({ source: "current" }));
     expect(exportButton.disabled).toBe(true);
 
     await act(async () => {
@@ -555,6 +589,20 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     expect(downloadBlob).toHaveBeenCalledTimes(1);
     expect(exportButton.disabled).toBe(false);
 
+    const source = container.querySelector<HTMLSelectElement>('[aria-label="PNG 来源"]')!;
+    await act(async () => {
+      source.value = "design";
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+      container.querySelector<HTMLInputElement>('[aria-label="透明背景"]')!.click();
+    });
+    await click(exportButton);
+    expect(getPngBlob).toHaveBeenLastCalledWith(
+      3,
+      expect.objectContaining({ source: "design", transparent: true }),
+    );
+    await click(buttonByText(container, "取消导出"));
+    await act(async () => resolveExport(new Blob(["late"])));
+    expect(downloadBlob).toHaveBeenCalledTimes(1);
     getPngBlob.mockRejectedValueOnce(new Error("x".repeat(240)));
     await click(exportButton);
     await flushPromises();

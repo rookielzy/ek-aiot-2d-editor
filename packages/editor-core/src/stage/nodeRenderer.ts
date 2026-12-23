@@ -399,6 +399,7 @@ export function createNodeRenderer(params: {
         bindingTextRefs,
         bitmap,
         imageShape: image,
+        hasImage: () => image.image() !== empty || !!bitmap?.face.visible(),
         setFrame(next) {
           frame = next;
           setStateImage(state);

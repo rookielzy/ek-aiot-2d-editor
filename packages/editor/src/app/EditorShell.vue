@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  type ExportPngOptions,
   createMaterialImports,
   showMotionManager,
   selectionMotionNotice,
@@ -963,10 +964,10 @@ function closeMobileAgent(): void {
   void nextTick(() => restoreShellFocus(mobileAgentTrigger.value ?? null, shellRoot.value ?? null));
 }
 
-async function getPngBlob(pixelRatio: number): Promise<Blob> {
+async function getPngBlob(pixelRatio: number, request?: ExportPngOptions): Promise<Blob> {
   const handle = stageHandle.value;
   if (!handle) throw new Error(resolvedMessages.value.feedback.canvasNotReady);
-  return await handle.exportPng({ pixelRatio });
+  return await handle.exportPng(request ?? { pixelRatio });
 }
 
 function zoomBy(multiplier: number): void {
@@ -1087,6 +1088,7 @@ defineExpose({
         <div class="ek-shell-toolbar">
           <EditorToolbar
             :mode="props.mode"
+            :allow-simulation="allowSimulation"
             :get-png-blob="getPngBlob"
             :zoom-by="zoomBy"
             :reset-view="resetView"

@@ -584,7 +584,7 @@ describe("Stage pipe playback", () => {
     frame(0);
     frame(100);
     const canvas = document.createElement("canvas");
-    vi.spyOn(canvas, "toBlob").mockImplementation((cb) => cb(new Blob()));
+    vi.spyOn(canvas, "toBlob").mockImplementation((cb) => cb(new Blob(["png"])));
     vi.spyOn(handle.stage, "toCanvas").mockImplementation(() => {
       expect(line.isVisible()).toBe(true);
       expect(line.dashOffset()).toBeCloseTo(20);
@@ -802,7 +802,7 @@ describe("Stage measurement points", () => {
     handle.setSelectedBinding({ nodeId: "device", bindingId: "temp" });
     expect(badge()?.isVisible()).toBe(true);
     const canvas = document.createElement("canvas");
-    vi.spyOn(canvas, "toBlob").mockImplementation((cb) => cb(new Blob()));
+    vi.spyOn(canvas, "toBlob").mockImplementation((cb) => cb(new Blob(["png"])));
     vi.spyOn(stage, "toCanvas").mockImplementation(() => {
       expect(text.isVisible()).toBe(true);
       for (const name of ["device", "missing", "selected"])
@@ -3862,7 +3862,30 @@ it("marks mixed illustrations per object and never substitutes them for lost fee
   expect(pending.size).toBe(0);
 });
 
-it("seeks across delayed entry and hysteresis on the simulation clock", () => {
+it("cancels PNG while encoding and rejects empty output", async () => {
+  const { handle } = setup();
+  const canvas = document.createElement("canvas");
+  vi.spyOn(handle.stage, "toCanvas").mockReturnValue(canvas);
+  const encode = vi.spyOn(canvas, "toBlob").mockImplementation(() => {});
+  const abort = new AbortController();
+  const result = handle.exportPng({ pixelRatio: 1, signal: abort.signal });
+  abort.abort();
+  await expect(result).rejects.toMatchObject({ name: "AbortError" });
+  encode.mockImplementation((cb) => cb(new Blob()));
+  await expect(handle.exportPng({ pixelRatio: 1 })).rejects.toThrow();
+});
+it("rejects a missing PNG material by node id and honors cancellation", async () => {
+  const { handle } = setup(true, () => null);
+  handle.setNodes([{ ...device(), type: "missing-material" }]);
+  const abort = new AbortController();
+  abort.abort();
+  await expect(handle.exportPng({ pixelRatio: 1, signal: abort.signal })).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  await expect(handle.exportPng({ pixelRatio: 1, source: "design" })).rejects.toThrow("device");
+});
+
+it("seeks across delayed entry and hysteresis on the simulation clock", async () => {
   const { handle } = setup(),
     node = device(),
     source = { connectionId: "a", deviceId: "pump", propertyId: "v" };
@@ -3905,6 +3928,23 @@ it("seeks across delayed entry and hysteresis on the simulation clock", () => {
   expect(angle()).toBeCloseTo(90);
   handle.seekSimulation(frames, 2500);
   expect(angle()).toBeCloseTo(180);
+  const captured: number[] = [];
+  const canvas = document.createElement("canvas");
+  vi.spyOn(canvas, "toBlob").mockImplementation((cb) => cb(new Blob(["png"])));
+  vi.spyOn(Konva.Stage.prototype, "toCanvas").mockImplementation(function (this: Konva.Stage) {
+    captured.push(this.findOne<Konva.Group>("#device")!.findOne<Konva.Rect>("Rect")!.rotation());
+    expect(this.getLayers()[0]!.getChildren()[0]!.visible()).toBe(false);
+    expect(this.getLayers()[0]!.getChildren()[2]!.visible()).toBe(false);
+    return canvas;
+  });
+  const options = { pixelRatio: 1, transparent: true };
+  await handle.exportPng(options);
+  await handle.exportPng({ ...options, source: "design" });
+  for (let i = 0; i < 2; i++)
+    await handle.exportPng({ ...options, source: "simulation", frames, at: 2000 });
+  expect(captured.map(Math.round)).toEqual([180, 0, 90, 90]);
+  expect(angle()).toBeCloseTo(180);
+  expect(handle.stage.getLayers()[0]!.getChildren()[0]!.visible()).toBe(true);
   handle.setMotionSimulation(null);
   expect(angle()).toBe(0);
 });

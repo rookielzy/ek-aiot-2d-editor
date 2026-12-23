@@ -10,7 +10,7 @@ import { isInstanceConnectionPortEditableNode } from "./commands/connectionPortC
 import type { NodeRenderRef, StageSize } from "./stage/types";
 import { getWorldSize } from "./stage/math";
 import { createPngExporter } from "./stage/exportPng";
-import { createImageCache } from "./stage/imageCache";
+import { createImageCache, type StageImage } from "./stage/imageCache";
 import { createNodeRenderer } from "./stage/nodeRenderer";
 import { createTextEditOverlay } from "./stage/textEditOverlay";
 import {
@@ -747,6 +747,8 @@ export function createStage(
     applySelection: selection.applySelection,
     applyTransformerForSelection: selection.applyTransformerForSelection,
     getTransientHiddenNodes: () => [
+      grid.shape,
+      uiLayer,
       ...(pipeEdit?.getHandles() ?? []),
       ...(connectionRouteEdit?.getHandles() ?? []),
       connectionPortOverlaysGroup,
@@ -913,7 +915,50 @@ export function createStage(
     resetView,
     fitToWorld,
     cancelActivePreview,
-    exportPng: pngExporter.exportPng,
+    async exportPng(request) {
+      request.signal?.throwIfAborted();
+      if (!request.source || request.source === "current") {
+        const pending: Promise<StageImage | void>[] = imageCache.pending();
+        for (const render of nodeIdToRender.values())
+          if (render.frameReady) pending.push(render.frameReady);
+        const capture = async () => {
+          if (pending.length) await Promise.allSettled(pending);
+          request.signal?.throwIfAborted();
+          return pngExporter.exportPng(request);
+        };
+        const { signal } = request;
+        if (!signal) return capture();
+        return new Promise<Blob>((resolve, reject) => {
+          const cancel = () => reject(signal.reason);
+          signal.addEventListener("abort", cancel, { once: true });
+          void capture()
+            .then(resolve, reject)
+            .finally(() => signal.removeEventListener("abort", cancel));
+        });
+      }
+      if (stageDestroyed) throw new Error(ui.getUiMessages().exportPng.unknownDetail);
+      const isolated = createStage(document.createElement("div"), {
+        uiTheme: ui.getUiTheme(),
+        uiMessages: ui.getUiMessages(),
+        resolveMaterialByType: options.resolveMaterialByType,
+        underlayRenderer: options.underlayRenderer,
+        resolveUnderlaySrc: options.resolveUnderlaySrc,
+      });
+      try {
+        isolated.setSize(stageSize);
+        isolated.setCanvasConfig(canvasConfig);
+        isolated.setNodes([...nodeIdToNode.values()]);
+        isolated.setTopologicalConnections(topologicalConnections);
+        if (request.source === "simulation") {
+          if (!Number.isFinite(request.at) || request.at < 0 || !request.frames.length)
+            throw new RangeError("Invalid PNG simulation time or frames");
+          isolated.seekSimulation(request.frames, request.at);
+        }
+        return await isolated.exportPng({ ...request, source: "current" });
+      } finally {
+        isolated.destroy();
+      }
+    },
     destroy,
   };
 }

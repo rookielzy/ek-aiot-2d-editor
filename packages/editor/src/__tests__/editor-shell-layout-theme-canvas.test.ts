@@ -1701,6 +1701,31 @@ it("lets the host pause and resume the same display without editing its document
   }
 });
 
+it("exports a saved scenario without seeking the active player", async () => {
+  const ui = await mountDatasetShell();
+  try {
+    const stage = createStageMock.mock.results[createStageMock.mock.results.length - 1]!
+      .value as StageHandle;
+    ui.store.saveScenario({ name: "Pump", frames: [{ at: 0, inputs: [] }] });
+    await nextTick();
+    await ui.input("PNG 来源", "simulation:Pump");
+    await ui.input("模拟时刻 (ms)", "1250");
+    await ui.click("导出 PNG");
+    expect(stage.exportPng).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: "simulation",
+        at: 1250,
+        frames: [expect.objectContaining({ at: 0 })],
+      }),
+    );
+    expect(stage.seekSimulation).not.toHaveBeenCalled();
+    ui.state.allowSimulation = false;
+    await nextTick();
+    expect(ui.button("导出 PNG").disabled).toBe(true);
+  } finally {
+    ui.dispose();
+  }
+});
 it("keeps tool state, display permissions and PNG pending/error feedback at the shell boundary", async () => {
   const ui = await mountDatasetShell();
   const stage = createStageMock.mock.results[createStageMock.mock.results.length - 1]!
@@ -1738,12 +1763,33 @@ it("keeps tool state, display permissions and PNG pending/error feedback at the 
     resolve(blob);
     await new Promise((r) => setTimeout(r, 0));
     await nextTick();
-    expect(stage.exportPng).toHaveBeenCalledWith({ pixelRatio: 3 });
+    expect(stage.exportPng).toHaveBeenCalledWith(
+      expect.objectContaining({ pixelRatio: 3, source: "current" }),
+    );
     expect(downloadBlob).toHaveBeenLastCalledWith(
       expect.stringMatching(/ek-aiot-2d-editor.*\.png$/),
       blob,
     );
     expect(ui.container.querySelector('[role="status"]')?.textContent).toContain("已导出 PNG");
+    const source = ui.container.querySelector<HTMLSelectElement>('[aria-label="PNG 来源"]')!;
+    source.value = "design";
+    source.dispatchEvent(new Event("change", { bubbles: true }));
+    ui.container.querySelector<HTMLInputElement>('[aria-label="透明背景"]')!.click();
+    vi.mocked(stage.exportPng).mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        }),
+    );
+    await ui.click("导出 PNG");
+    expect(stage.exportPng).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "design", transparent: true }),
+    );
+    await ui.click("取消导出");
+    const late = new Blob(["late"]);
+    resolve(late);
+    await nextTick();
+    expect(downloadBlob).toHaveBeenCalledTimes(1);
     vi.mocked(stage.exportPng).mockRejectedValueOnce(new Error("CORS required"));
     await ui.click("导出 PNG");
     await new Promise((r) => setTimeout(r, 0));

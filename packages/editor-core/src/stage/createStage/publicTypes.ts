@@ -87,9 +87,14 @@ export interface ConnectionRouteWaypointsCommitPayload {
 
 export type ConnectionRerouteRequestPayload = ConnectionRouteWaypointsCommitPayload;
 
-export interface ExportPngOptions {
+export type ExportPngOptions = {
   pixelRatio: number;
-}
+  transparent?: boolean;
+  signal?: AbortSignal;
+} & (
+  | { source?: "current" | "design" }
+  | { source: "simulation"; frames: Parameters<StageHandle["seekSimulation"]>[0]; at: number }
+);
 
 export interface AgentHighlightCandidate {
   targetId: string;
