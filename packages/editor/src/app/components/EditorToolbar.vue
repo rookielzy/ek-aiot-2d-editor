@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {
+  parseStillSource,
+  stillPngFilename,
   stillPngOptions,
   type ExportPngOptions,
   exportProjectPackage,
@@ -66,13 +68,7 @@ const scenarios = computed(() =>
     ? (store.canvas.motion?.scenarios ?? [])
     : [],
 );
-const invalidPng = computed(
-  () =>
-    pngSource.value.startsWith("simulation:") &&
-    (!scenarios.value.some((s) => "simulation:" + s.name === pngSource.value) ||
-      !Number.isFinite(pngTime.value) ||
-      pngTime.value < 0),
-);
+const choice = computed(() => parseStillSource(pngSource.value, pngTime.value, scenarios.value));
 function cancelPng() {
   job.value?.abort();
   job.value = undefined;
@@ -268,23 +264,21 @@ function onPngPixelRatioChange(event: Event): void {
 }
 
 async function onExportPng(): Promise<void> {
+  if (!choice.value) return;
   clearIoMessage();
   const controller = new AbortController();
   job.value = controller;
   try {
     const request = stillPngOptions(
       store.document,
-      pngSource.value,
-      pngTime.value,
+      choice.value,
       transparent.value,
       pngPixelRatio.value,
       controller.signal,
     );
     const blob = await props.getPngBlob(pngPixelRatio.value, request);
     if (controller.signal.aborted) return;
-    const suffix =
-      request.source === "simulation" ? "simulation-" + request.at + "ms" : request.source;
-    downloadBlob(buildPngFilename().replace(".png", "-" + suffix + ".png"), blob);
+    downloadBlob(stillPngFilename(buildPngFilename(), request), blob);
     setIoMessage({
       kind: "success",
       text:
@@ -583,7 +577,7 @@ function onZoomOut(): void {
       <button
         type="button"
         :class="ui.buttonSecondaryToolbar"
-        :disabled="exportingPng || invalidPng"
+        :disabled="exportingPng || !choice"
         :title="pngSource === 'current' ? toolbarMessages.pngFrameHint : undefined"
         :aria-description="pngSource === 'current' ? toolbarMessages.pngFrameHint : undefined"
         @click="onExportPng"

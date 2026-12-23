@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import {
+  parseStillSource,
+  stillPngFilename,
   stillPngOptions,
   type ExportPngOptions,
   exportProjectPackage,
@@ -105,12 +107,7 @@ export function EditorToolbar({
     allowSimulation && snapshot.mode !== EditorMode.DISPLAY
       ? (snapshot.document.canvas.motion?.scenarios ?? [])
       : [];
-  const invalidPng =
-    pngSource.startsWith("simulation:") &&
-    (!scenarios.some((s) => "simulation:" + s.name === pngSource) ||
-      !Number.isFinite(pngTime) ||
-      pngTime < 0);
-
+  const choice = parseStillSource(pngSource, pngTime, scenarios);
   const readonlyMode = snapshot.mode !== EditorMode.EDIT;
   const selectedCount = snapshot.selectedNodeIds.length;
   const activeTool = snapshot.session.activeTool;
@@ -265,23 +262,21 @@ export function EditorToolbar({
   }
 
   async function onExportPng(): Promise<void> {
+    if (!choice) return;
     clearIoMessage();
     const controller = new AbortController();
     setJob(controller);
     try {
       const request = stillPngOptions(
         snapshot.document,
-        pngSource,
-        pngTime,
+        choice,
         transparent,
         pngPixelRatio,
         controller.signal,
       );
       const blob = await getPngBlob(pngPixelRatio, request);
       if (controller.signal.aborted) return;
-      const suffix =
-        request.source === "simulation" ? "simulation-" + request.at + "ms" : request.source;
-      downloadBlob(buildPngFilename().replace(".png", "-" + suffix + ".png"), blob);
+      downloadBlob(stillPngFilename(buildPngFilename(), request), blob);
       setIoMessage({
         kind: "success",
         text:
@@ -632,7 +627,7 @@ export function EditorToolbar({
           className="ek-editor-react__toolbar-button"
           title={pngSource === "current" ? messages.toolbar.pngFrameHint : undefined}
           aria-description={pngSource === "current" ? messages.toolbar.pngFrameHint : undefined}
-          disabled={exportingPng || invalidPng}
+          disabled={exportingPng || !choice}
           onClick={() => {
             void onExportPng();
           }}

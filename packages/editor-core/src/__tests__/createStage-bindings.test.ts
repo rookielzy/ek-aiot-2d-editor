@@ -3862,6 +3862,21 @@ it("marks mixed illustrations per object and never substitutes them for lost fee
   expect(pending.size).toBe(0);
 });
 
+it("locates an unreadable image in the exported frame", async () => {
+  const { handle } = setup();
+  const image = document.createElement("canvas");
+  handle.stage.findOne<Konva.Group>("#device")!.add(new Konva.Image({ image }));
+  const denied = new DOMException("tainted", "SecurityError");
+  vi.spyOn(handle.stage, "toCanvas").mockImplementation(() => {
+    throw denied;
+  });
+  const context = document.createElement("canvas").getContext("2d")!;
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context);
+  vi.spyOn(context, "getImageData").mockImplementation(() => {
+    throw denied;
+  });
+  await expect(handle.exportPng({ pixelRatio: 1 })).rejects.toThrow("device");
+});
 it("cancels PNG while encoding and rejects empty output", async () => {
   const { handle } = setup();
   const canvas = document.createElement("canvas");

@@ -54,15 +54,41 @@ function toPngBlob(canvas: HTMLCanvasElement, failedMessage: string): Promise<Bl
   });
 }
 
-function normalizeExportError(error: unknown, messages: StageUiMessages["exportPng"]): Error {
+function unreadableImageError(renders: Map<string, NodeRenderRef>, message: string) {
+  // Probe only on failure. Never expose signed image URLs in diagnostics.
+  if (!renders.size) return new Error(message);
+  const probe = document.createElement("canvas");
+  probe.width = probe.height = 1;
+  const ctx = probe.getContext("2d");
+  if (ctx)
+    for (const [id, render] of renders) {
+      for (const shape of render.group.find<Konva.Image>("Image")) {
+        const image = shape.image();
+        if (!image || !shape.isVisible()) continue;
+        try {
+          ctx.drawImage(image, 0, 0, 1, 1);
+          ctx.getImageData(0, 0, 1, 1);
+        } catch {
+          return new Error(id + " · " + message);
+        }
+      }
+    }
+  return new Error(message);
+}
+
+function normalizeExportError(
+  error: unknown,
+  messages: StageUiMessages["exportPng"],
+  renders: Map<string, NodeRenderRef>,
+): Error {
   if (error instanceof DOMException && error.name === "SecurityError") {
-    return new Error(messages.corsRequired);
+    return unreadableImageError(renders, messages.corsRequired);
   }
 
   if (error instanceof Error) {
     const message = error.message.toLowerCase();
     if (message.includes("tainted") || message.includes("security")) {
-      return new Error(messages.corsRequired);
+      return unreadableImageError(renders, messages.corsRequired);
     }
 
     return error;
@@ -99,9 +125,6 @@ export function createPngExporter(params: {
     const pixelRatio = clampExportPixelRatio(options.pixelRatio);
     let messages = params.getUiMessages().exportPng;
 
-    if (!options.source && params.textEditOverlay.isActive()) {
-      params.textEditOverlay.finish({ commit: true });
-    }
     if (params.isStageDestroyed()) throw new Error(messages.unknownDetail);
 
     let { exportWidth, exportHeight } = validateExportDimensions(
@@ -156,6 +179,12 @@ export function createPngExporter(params: {
     const prevTransientVisibilities = transientNodes.map((node) => node.visible());
     const prevSelectedNodeIds = [...params.getSelectedNodeIds()];
 
+    // The DOM editor hides the committed text. Capture it without publishing the draft.
+    const editingId = params.textEditOverlay.isActive()
+      ? params.textEditOverlay.getActiveNodeId()
+      : null;
+    const editingText = editingId ? params.nodeIdToRender.get(editingId)?.primaryShape : undefined;
+    const textVisible = editingText?.visible();
     let canvas: HTMLCanvasElement;
 
     try {
@@ -172,6 +201,7 @@ export function createPngExporter(params: {
       }
       Konva.autoDrawEnabled = false;
 
+      editingText?.visible(true);
       params.worldBoundsRect.visible(false);
       params.selectionRect.visible(false);
       params.verticalGuideLine.visible(false);
@@ -199,7 +229,7 @@ export function createPngExporter(params: {
         pixelRatio,
       });
     } catch (error) {
-      throw normalizeExportError(error, messages);
+      throw normalizeExportError(error, messages, params.nodeIdToRender);
     } finally {
       Konva.autoDrawEnabled = prevAutoDrawEnabled;
 
@@ -219,6 +249,7 @@ export function createPngExporter(params: {
       params.setStageSize(prevStageSize);
       params.background.size(prevStageSize);
 
+      if (textVisible !== undefined) editingText?.visible(textVisible);
       params.worldBoundsRect.visible(prevWorldBoundsVisible);
       params.selectionRect.visible(prevSelectionRectVisible);
       params.verticalGuideLine.visible(prevVerticalGuideVisible);
@@ -238,7 +269,7 @@ export function createPngExporter(params: {
       options.signal?.throwIfAborted();
       return blob;
     } catch (error) {
-      throw normalizeExportError(error, messages);
+      throw normalizeExportError(error, messages, params.nodeIdToRender);
     }
   }
 

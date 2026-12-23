@@ -301,10 +301,10 @@ flowchart TB
 
 - 导出目标：worldSize（不是当前 viewport）
 - 导出前：
-  - 工具栏显式传入来源。设计图和模拟帧在独立 Stage 上渲染，模拟帧按保存的输入调用 `seekSimulation`。仅旧版省略来源的调用保留结束文本编辑的行为。
+  - 工具栏显式传入来源。设计图和模拟帧在独立 Stage 上渲染，模拟帧按保存的输入调用 `seekSimulation`。文本编辑期间导出已提交内容，保留未提交的草稿。
   - 隐藏辅助 UI（selectionRect/transformer/selection outlines/bounds）
   - stage size 临时切换为 worldSize；worldGroup 临时归零/归一
-- 导出后：try/finally 恢复现场；必要时回灌 pending text patch
+- 导出后：try/finally 恢复现场和文本可见性
 - 跨域：若包含跨域图片，可能触发 tainted canvas（提示配置 CORS）
 
 落点见 `packages/editor-core/src/createStage.ts` 和 `packages/editor-core/src/stage/exportPng.ts`。
@@ -336,7 +336,7 @@ flowchart TB
   - 目标：减少 Konva 节点重建；避免无关节点更新打断文本 overlay
   - 兜底：必要时仍允许退回内部 full rebuild
 - `bindingValues` 不走 `setNodes()`；走 `StageHandle.setBindingValues()` 局部刷新绑定文本
-- 文本 overlay 只在必要场景 finish：`mode` 切换、导出 PNG、当前编辑节点被删除 / 不可复用 / 不再可见
+- 文本 overlay 只在必要场景 finish：`mode` 切换、当前编辑节点被删除 / 不可复用 / 不再可见
 - `preview` 不支持本地独立 selection；只展示 store 现有 selection
 - `display` 默认 `canvas-only`；若宿主显式传 `layout="full"`，右侧面板仍是只读展示
 

@@ -113,7 +113,7 @@ describe("createPngExporter error messages", () => {
     await expect(exporter.exportPng({ pixelRatio: 2 })).rejects.toThrow("画布尺寸非法");
   });
 
-  it("画布尺寸非法时也先同步终结 active text", async () => {
+  it("画布尺寸非法时不提交正在编辑的文本", async () => {
     const finish = vi.fn();
     const exporter = createExporterHarness({
       worldSize: { width: 0, height: 1080 },
@@ -124,7 +124,7 @@ describe("createPngExporter error messages", () => {
     });
 
     const exported = exporter.exportPng({ pixelRatio: 2 });
-    expect(finish).toHaveBeenCalledWith({ commit: true });
+    expect(finish).not.toHaveBeenCalled();
     await expect(exported).rejects.toThrow("画布尺寸非法");
   });
 

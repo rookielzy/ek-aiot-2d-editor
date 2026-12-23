@@ -11,7 +11,7 @@ Konva 节点与交互预览，但不拥有权威 `EditorDocument`。
 - `bindingText.ts`：把运行时绑定值投影为展示文本。
 - `grid.ts`、`math.ts`、`snapping.ts`：网格、坐标计算和吸附。
 - `pipeVertexEdit.ts`：管线顶点编辑的几何辅助。
-- `exportPng.ts`：等待文本编辑终态后导出画布 PNG。
+- `exportPng.ts`：导出画布 PNG，保留文本草稿和选择。
 - `types.ts`：舞台尺寸、主题、文案及内部渲染引用。
 - [`createStage/`](./createStage/README.md)：`createStage` 的模块化实现。
 

@@ -38,8 +38,8 @@ function createWorldGroup() {
 }
 
 describe("createPngExporter text terminal", () => {
-  it("does not access Stage after a text callback synchronously destroys it", async () => {
-    let destroyed = false;
+  it("does not touch text or canvas on a destroyed Stage", async () => {
+    const finish = vi.fn();
     const toCanvas = vi.fn();
     const exporter = createPngExporter({
       stage: { toCanvas } as unknown as Konva.Stage,
@@ -71,18 +71,17 @@ describe("createPngExporter text terminal", () => {
       }),
       textEditOverlay: {
         isActive: () => true,
-        finish: () => {
-          destroyed = true;
-        },
+        finish,
       } as unknown as TextEditOverlayHandle,
-      isStageDestroyed: () => destroyed,
+      isStageDestroyed: () => true,
     });
 
     await expect(exporter.exportPng({ pixelRatio: 1 })).rejects.toThrow("destroyed during export");
+    expect(finish).not.toHaveBeenCalled();
     expect(toCanvas).not.toHaveBeenCalled();
   });
 
-  it("settles text and restores Stage before the detached canvas Promise resolves", async () => {
+  it("preserves draft text and restores Stage before the detached canvas Promise resolves", async () => {
     let settleBlob: ((blob: Blob | null) => void) | undefined;
     const canvas = document.createElement("canvas");
     canvas.toBlob = (callback) => {
@@ -97,6 +96,7 @@ describe("createPngExporter text terminal", () => {
     const transientOverlay = createVisibleFlag(true);
     let pipeHandleVisibleDuringCapture: boolean | undefined;
     let transientOverlayVisibleDuringCapture: boolean | undefined;
+    const text = createVisibleFlag(false);
     let textActive = true;
     const onNodeTextPatch = vi.fn();
     const finish = vi.fn(() => {
@@ -112,6 +112,7 @@ describe("createPngExporter text terminal", () => {
     const exporter = createPngExporter({
       stage: {
         toCanvas: vi.fn(() => {
+          expect(text.visible()).toBe(true);
           pipeHandleVisibleDuringCapture = pipeHandle.visible();
           transientOverlayVisibleDuringCapture = transientOverlay.visible();
           return canvas;
@@ -128,7 +129,17 @@ describe("createPngExporter text terminal", () => {
         nodes: vi.fn(),
         visible: transformerVisible.visible,
       } as unknown as Konva.Transformer,
-      nodeIdToRender: new Map(),
+      nodeIdToRender: new Map([
+        [
+          "text-1",
+          {
+            primaryShape: text as unknown as Konva.Text,
+            group: { isVisible: () => true, findOne: () => undefined } as unknown as Konva.Group,
+            selectionOutline: createVisibleFlag(true) as unknown as Konva.Rect,
+            bindingTextRefs: [],
+          },
+        ],
+      ]),
       getStageSize: () => ({ ...stageSize }),
       setStageSize: (size) => {
         stageSize = { ...size };
@@ -155,6 +166,7 @@ describe("createPngExporter text terminal", () => {
       }),
       textEditOverlay: {
         isActive: () => textActive,
+        getActiveNodeId: () => "text-1",
         finish,
       } as unknown as TextEditOverlayHandle,
       isStageDestroyed: () => false,
@@ -162,8 +174,9 @@ describe("createPngExporter text terminal", () => {
 
     const exported = exporter.exportPng({ pixelRatio: 2 });
 
-    expect(finish).toHaveBeenCalledWith({ commit: true });
-    expect(onNodeTextPatch).toHaveBeenCalledTimes(1);
+    expect(finish).not.toHaveBeenCalled();
+    expect(text.visible()).toBe(false);
+    expect(onNodeTextPatch).not.toHaveBeenCalled();
     expect(stageSize).toEqual({ width: 800, height: 600 });
     expect(worldGroup.position()).toEqual({ x: 10, y: 20 });
     expect(worldGroup.scale()).toEqual({ x: 2, y: 2 });
@@ -180,7 +193,7 @@ describe("createPngExporter text terminal", () => {
     settleBlob?.(new Blob(["png"], { type: "image/png" }));
     await expect(exported).resolves.toBeInstanceOf(Blob);
 
-    expect(onNodeTextPatch).toHaveBeenCalledTimes(1);
+    expect(onNodeTextPatch).not.toHaveBeenCalled();
     expect(batchDraw).toHaveBeenCalledTimes(1);
   });
 
@@ -225,7 +238,11 @@ describe("createPngExporter text terminal", () => {
           unknownDetail: "unknown",
         },
       }),
-      textEditOverlay: { isActive: () => true, finish } as unknown as TextEditOverlayHandle,
+      textEditOverlay: {
+        isActive: () => true,
+        getActiveNodeId: () => "text-1",
+        finish,
+      } as unknown as TextEditOverlayHandle,
       isStageDestroyed: () => false,
     });
 
@@ -235,6 +252,6 @@ describe("createPngExporter text terminal", () => {
 
     await expect(exported).rejects.toThrow("blob failed");
     expect(batchDraw).toHaveBeenCalledTimes(drawCountAfterSnapshot);
-    expect(finish).toHaveBeenCalledTimes(1);
+    expect(finish).not.toHaveBeenCalled();
   });
 });

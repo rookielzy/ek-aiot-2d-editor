@@ -6,21 +6,43 @@ import type { ExportPngOptions, StageHandle } from "../stage/createStage/publicT
 import { captureScenarioFrame, projectScenarioInputs, type SimulationRow } from "./simulation";
 import { validScenarios } from "../types/scenario";
 
+type StillSource =
+  | { source: "current" | "design" }
+  | { source: "simulation"; scenario: SimulationScenario; at: number };
+
+export function parseStillSource(
+  value: string,
+  at: number,
+  scenarios: readonly SimulationScenario[],
+): StillSource | null {
+  if (value === "current" || value === "design") return { source: value };
+  const scenario = scenarios.find((s) => "simulation:" + s.name === value);
+  return scenario && Number.isFinite(at) && at >= 0 ? { source: "simulation", scenario, at } : null;
+}
+
 export function stillPngOptions(
   document: DeepReadonly<EditorDocument>,
-  source: string,
-  at: number,
+  choice: StillSource,
   transparent: boolean,
   pixelRatio: number,
   signal: AbortSignal,
 ): ExportPngOptions {
   const common = { pixelRatio, transparent, signal };
-  if (source === "design" || source === "current") return { ...common, source };
-  const scenario = document.canvas.motion?.scenarios?.find(
-    (s) => "simulation:" + s.name === source,
-  );
-  if (!scenario) throw new Error("PNG simulation unavailable");
-  return { ...common, source: "simulation", at, frames: projectFrames(document, scenario.frames) };
+  if (choice.source !== "simulation") return { ...common, source: choice.source };
+  return {
+    ...common,
+    source: "simulation",
+    at: choice.at,
+    frames: projectFrames(document, choice.scenario.frames),
+  };
+}
+
+export function stillPngFilename(filename: string, request: ExportPngOptions) {
+  const suffix =
+    request.source === "simulation"
+      ? "simulation-" + request.at + "ms"
+      : (request.source ?? "current");
+  return filename.replace(/\.png$/, "-" + suffix + ".png");
 }
 
 function projectFrames(
