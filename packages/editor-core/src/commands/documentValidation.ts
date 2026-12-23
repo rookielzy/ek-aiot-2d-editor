@@ -2053,7 +2053,11 @@ function parseNodeMotion(motion: JsonValue | undefined, path: string, type: stri
       delete rest.fallback;
       if (rest.parts !== undefined) {
         const error = liquidPartsError(rest.parts);
-        if (error) invalidValue(pathKey(field, "rangeFill.parts"), error);
+        if (error)
+          invalidValue(
+            pathKey(field, "rangeFill.parts"),
+            error.join(" → ") || "wave, glass, ticks",
+          );
       }
       if (!isRangeFill(result.type, rest))
         invalidValue(pathKey(field, "rangeFill"), "valid range and compatible shape");

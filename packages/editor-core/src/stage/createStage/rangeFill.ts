@@ -46,7 +46,10 @@ function liquid(
       const { kind, data } = part;
       const source = kind === "part" ? liquidPartIds.find((key) => key === data) : undefined;
       const path = kind === "path" ? curves(data) : [];
-      const points = coordinates(data).map((n, i) => (n * (i % 2 ? h : w)) / 100);
+      const points =
+        kind === "path" || source
+          ? []
+          : coordinates(data).map((n, i) => (n * (i % 2 ? h : w)) / 100);
       const [x = 0, y = 0, width = 0, height = 0] = points;
       const mask = new Konva.Group({
         clipFunc(ctx) {
@@ -200,6 +203,7 @@ export function createFillPlayback(
       }
       if (!reading) continue;
       const group = new Konva.Group({
+        listening: false,
         x: (width - w) / 2,
         y: (height - h) / 2,
         clipFunc(ctx) {
@@ -207,7 +211,13 @@ export function createFillPlayback(
           else ctx.rect(0, 0, w, h);
         },
       });
-      layer.add(group);
+      const cover = render.bitmap?.face.findOne(".bitmap-cover");
+      if (render.bitmap && cover) {
+        // The bitmap face owns the local stacking order. Keep the readout outside it.
+        render.bitmap.face.add(group);
+        group.zIndex(cover.zIndex());
+        layers.add(group);
+      } else layer.add(group);
       if (node.type === "rect" && render.primaryShape instanceof Konva.Rect) {
         follow.set(group, render.primaryShape);
         alignLocalOverlay(group, render.primaryShape);

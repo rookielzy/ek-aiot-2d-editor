@@ -4433,6 +4433,28 @@ it("composes bitmap layers locally and restores static blades after preview and 
   expect(cover.zIndex()).toBeGreaterThan(blade().zIndex());
   expect(cover.rotation()).toBe(0);
   session.exit();
+  handle.setMotionPreview({
+    nodeId: node.id,
+    rangeFill: {
+      kind: "level",
+      enabled: true,
+      propertyId: "v",
+      unit: "%",
+      min: 0,
+      max: 100,
+      amplitude: 0,
+      speed: 0,
+    },
+    sample: 80,
+    scope: "rule",
+    rate: 1,
+    paused: false,
+  });
+  const liquid = handle.stage.findOne(".liquid-wave")!.getParent()!;
+  expect(liquid.getParent() === cover.getParent()).toBe(true);
+  expect(liquid.zIndex()).toBeLessThan(cover.zIndex());
+  handle.setMotionPreview(null);
+  expect(handle.stage.findOne(".liquid-wave")).toBeUndefined();
   expect(blade().rotation()).toBe(0);
   handle.setNodes([
     {

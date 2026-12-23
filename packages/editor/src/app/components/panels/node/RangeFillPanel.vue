@@ -24,7 +24,7 @@ const runtime = useEditorUiRuntime();
 const labels = computed(() => runtime.messages.sidebar.rotationFeedback);
 const editor = inject(rotationEditorKey)!;
 const draft = reactive(fillDraft(props.node.type, props.node.motion?.rangeFill));
-const masks = computed(() => liquidEditor(draft.parts, runtime.locale === "en-US"));
+const masks = computed(() => liquidEditor(draft.parts, labels.value));
 const rule = computed(() => decodeFill(props.node.type, draft));
 const missing = computed(
   () =>

@@ -42,13 +42,13 @@ function valid(kind: string, data: string) {
   if (kind === "circle") return values.length === 3 && w > 0;
   return kind === "polygon" && values.length >= 6 && values.length % 2 === 0;
 }
-export function liquidPartsError(parts: unknown): string | null {
+export function liquidPartsError(parts: unknown): LiquidPart[] | null {
   if (
     !isPlainRecord(parts) ||
     Object.keys(parts).some((key) => !liquidPartIds.some((id) => id === key))
   )
-    return "parts";
-  const edges = new Map<string, string>();
+    return [];
+  const edges = new Map<LiquidPart, LiquidPart>();
   for (const id of liquidPartIds) {
     const p = parts[id];
     if (p === undefined) continue;
@@ -60,15 +60,14 @@ export function liquidPartsError(parts: unknown): string | null {
       (p.hidden !== undefined && typeof p.hidden !== "boolean") ||
       !valid(p.kind, p.data)
     )
-      return id;
-    if (p.kind === "part") edges.set(id, p.data);
+      return [id];
+    if (p.kind === "part") edges.set(id, p.data as LiquidPart);
   }
   for (const id of liquidPartIds) {
-    const chain: string[] = [];
-    let current: string | undefined = id;
+    const chain: LiquidPart[] = [];
+    let current: LiquidPart | undefined = id;
     while (current) {
-      if (chain.includes(current))
-        return [...chain.slice(chain.indexOf(current)), current].join(" → ");
+      if (chain.includes(current)) return [...chain.slice(chain.indexOf(current)), current];
       chain.push(current);
       current = edges.get(current);
     }
@@ -76,46 +75,32 @@ export function liquidPartsError(parts: unknown): string | null {
   return null;
 }
 
-export function liquidEditor(parts: LiquidParts, en: boolean) {
-  const names = en
-    ? { wave: "Liquid", glass: "Glass", ticks: "Ticks" }
-    : { wave: "液体与波浪", glass: "玻璃", ticks: "刻度" };
-  const kinds = en
-    ? {
-        none: "No mask",
-        rect: "Rectangle",
-        circle: "Circle",
-        polygon: "Polygon",
-        path: "SVG path",
-        part: "Part",
-      }
-    : {
-        none: "无遮罩",
-        rect: "矩形",
-        circle: "圆形",
-        polygon: "多边形",
-        path: "SVG 路径",
-        part: "部件",
-      };
+export function liquidEditor(
+  parts: LiquidParts,
+  labels: typeof import("./rotation").ROTATION_FEEDBACK_LABELS.zh,
+) {
+  const names = { wave: labels.clipWave, glass: labels.clipGlass, ticks: labels.clipTicks };
+  const kinds = {
+    none: labels.clipNone,
+    rect: labels.clipRect,
+    circle: labels.clipCircle,
+    polygon: labels.clipPolygon,
+    path: labels.clipPath,
+    part: labels.clipPart,
+  };
   const hints = {
     none: "",
-    rect: en ? "x y width height" : "x y 宽 高",
-    circle: en ? "cx cy radius (% of short side)" : "圆心 x y 半径（短边 %）",
-    polygon: en ? "x y pairs" : "顶点 x y 坐标对",
+    rect: labels.clipBox,
+    circle: labels.clipRadius,
+    polygon: labels.clipPoints,
     path: "SVG d",
-    part: en ? "Source" : "来源",
+    part: labels.clipSource,
   };
   const error = liquidPartsError(parts);
   return {
-    title: en ? "Local masks · 0–100" : "局部遮罩 · 0–100",
-    hide: en ? "Hide" : "隐藏",
-    error:
-      error &&
-      (en ? "Check mask · " : "检查遮罩 · ") +
-        error
-          .split(" → ")
-          .map((k) => names[k as LiquidPart] ?? k)
-          .join(" → "),
+    title: labels.clipTitle,
+    hide: labels.clipHide,
+    error: error && labels.clipError + " · " + error.map((k) => names[k]).join(" → "),
     kinds,
     names,
     rows: liquidPartIds.map((id) => {

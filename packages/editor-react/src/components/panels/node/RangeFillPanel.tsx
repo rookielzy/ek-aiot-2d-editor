@@ -12,7 +12,7 @@ import {
   getNodeDeviceBinding,
 } from "@ek-aiot/2d-editor-core";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
-import { MotionNavigation, RotationEditorContext } from "../../RotationDrawer";
+import { RotationEditorContext } from "../../RotationDrawer";
 import { Button } from "../../ui/button";
 import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
 export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelProps) {
@@ -21,7 +21,7 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
   const editor = useContext(RotationEditorContext)!;
   const labels = messages.sidebar.rotationFeedback;
   const [draft, setDraft] = useState(() => fillDraft(node.type, node.motion?.rangeFill));
-  const masks = liquidEditor(draft.parts, !!useContext(MotionNavigation)?.english);
+  const masks = liquidEditor(draft.parts, labels);
   const rule = decodeFill(node.type, draft);
   const missing =
     !!draft.pointId && !node.businessData.dataBindings.some((b) => b.id === draft.pointId);
