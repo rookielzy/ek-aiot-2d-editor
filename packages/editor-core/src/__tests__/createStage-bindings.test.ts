@@ -5422,6 +5422,7 @@ it("rejects unsafe or unsupported Lottie before creating a player", () => {
     [{ assets: [{ p: "https://example.org/a.png" }] }, /assets/],
     [{ layers: [{ ty: 4, ks: { o: { x: "alert(1)" } } }] }, /layers.*x/],
     [{ layers: [{ ty: 5 }] }, /layers.*ty/],
+    [{ layers: [{ ty: 4, shapes: [{ ty: "gr", it: [{ ty: 99 }] }] }] }, /shapes.*it.*ty/],
     [{ segments: [{ time: 1 }] }, /segments/],
   ] as const) {
     expect(() =>
@@ -5461,7 +5462,7 @@ it("seeks Lottie progress and loops an independent segment on the stage clock", 
     frame(0);
     expect(bound.seek).toHaveBeenLastCalledWith(49);
     expect(loop.seek).toHaveBeenLastCalledWith(3);
-    frame(500);
+    for (let ms = 100; ms <= 500; ms += 100) frame(ms);
     expect(loop.seek).toHaveBeenLastCalledWith(8);
     handle.setMotionViewer({ paused: true });
     handle.setBindingValues({}, { device: { level: 0 } });
@@ -5473,6 +5474,9 @@ it("seeks Lottie progress and loops an independent segment on the stage clock", 
     frame(1100);
     frame(1200);
     expect(loop.seek).toHaveBeenLastCalledWith(3);
+    frame(1300);
+    frame(1400);
+    expect(loop.seek).toHaveBeenLastCalledWith(5);
     handle.setMotionViewer({ objects: { device: { mode: "static" } } });
     expect(bound.dispose).toHaveBeenCalledOnce();
     expect(handle.stage.find(".custom-surface")).toHaveLength(1);

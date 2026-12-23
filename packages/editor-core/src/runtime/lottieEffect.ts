@@ -1,11 +1,22 @@
 import { registerMotionEffect, type MotionEffect } from "./customEffect";
+import type { JsonValue } from "../commands/types";
+
+type AnimationData = {
+  v: string;
+  ip: number;
+  op: number;
+  fr: number;
+  w: number;
+  h: number;
+  layers: (Record<string, JsonValue> & { ty: 4; shapes: JsonValue[] })[];
+};
 
 export type LottieEffect = Pick<MotionEffect, "id" | "version" | "label" | "targets"> & {
   json: string;
   playback?: "progress" | "segment";
   create: (
     target: Parameters<MotionEffect["create"]>[0],
-    animationData: Record<string, unknown>,
+    animationData: AnimationData,
   ) => {
     canvas: HTMLCanvasElement;
     seek: (frame: number) => void;
@@ -35,6 +46,13 @@ function check(value: unknown, path: string, depth = 0): void {
     const location = path + "." + key;
     if (!keys.has(key)) throw Error("Unsupported Lottie field at " + location);
     if (key === "nm" && typeof child === "string") continue;
+    if (key === "shapes" || key === "it") {
+      if (!Array.isArray(child)) throw Error("Invalid Lottie shapes at " + location);
+      child.forEach((shape: unknown, index) => {
+        if (!object(shape) || typeof shape.ty !== "string" || !shapes.has(shape.ty))
+          throw Error("Unsupported Lottie shape at " + location + "[" + index + "].ty");
+      });
+    }
     if (key === "ty" && typeof child === "string" && shapes.has(child)) continue;
     if (key === "ddd" && child !== 0) throw Error("Unsupported Lottie 3D at " + location);
     if (
@@ -103,7 +121,7 @@ export function registerLottieEffect({
     staticFrame: () => null,
     create(target) {
       // Players may mutate their animation data during initialization.
-      const player = create(target, JSON.parse(json));
+      const player = create(target, JSON.parse(json) as AnimationData);
       let previous: number | undefined;
       return {
         frame(seconds, params) {
@@ -114,7 +132,8 @@ export function registerLottieEffect({
               end = params.end!;
             if (!Number.isInteger(start) || !Number.isInteger(end) || start > end)
               throw Error("Invalid Lottie segment");
-            frame = start + (Math.floor(seconds * fr) % (end - start + 1));
+            // Accumulated 100 ms ticks can land just below an integral frame.
+            frame = start + (Math.floor(seconds * fr + 1e-9) % (end - start + 1));
           }
           if (frame !== previous) player.seek(frame);
           previous = frame;
