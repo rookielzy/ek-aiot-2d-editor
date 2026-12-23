@@ -7,6 +7,7 @@ import {
   verifyRotation,
   verifyTimeline,
   verifyKeyframes,
+  verifyScene,
   verifySequence,
   verifySequenceRepair,
   sequenceRepairDocument,
@@ -257,6 +258,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     ["saves and seeks a simulation scenario", verifyScenario],
     ["edits the timeline", verifyTimeline],
     ["edits numeric keyframes", verifyKeyframes],
+    ["authors scene motion", verifyScene],
     ["authors and stops a sequence", verifySequence],
     ["removes an unbound sequence", verifySequenceRepair],
   ] as const)("%s", async (_, verify) => {

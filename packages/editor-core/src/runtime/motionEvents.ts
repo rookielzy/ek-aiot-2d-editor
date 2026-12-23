@@ -29,6 +29,17 @@ export type MotionEventRule = {
   sourceRuleId?: string;
   name?: string;
   color: string;
+  effect?: "transition" | "sweep";
+  target?: "body" | "whole" | "text" | "icon";
+  delayMs?: number;
+  fade?: boolean;
+  slideX?: number;
+  slideY?: number;
+  scale?: number;
+  angle?: number;
+  width?: number;
+  intensity?: number;
+  intervalMs?: number;
   count?: number;
   durationMs?: number;
   limit?: number;
@@ -39,6 +50,36 @@ function identifier(value: unknown) {
 }
 function bounded(n: unknown, min: number, max: number) {
   return n === undefined || (typeof n === "number" && Number.isInteger(n) && n >= min && n <= max);
+}
+function validScene(rule: MotionEventRule) {
+  const transition = ["fade", "slideX", "slideY", "scale"];
+  const sweep = ["angle", "width", "intensity", "intervalMs"];
+  const absent = (keys: string[]) => keys.every((key) => !(key in rule));
+  if (rule.effect === undefined) return absent([...transition, ...sweep, "target", "delayMs"]);
+  if (!["scene-enter", "scene-exit"].includes(rule.event) || !bounded(rule.delayMs, 0, 60000))
+    return false;
+  const fraction = (v: number | undefined, min: number, max: number) =>
+    v === undefined || (typeof v === "number" && v >= min && v <= max);
+  const target = rule.target === undefined ? "body" : rule.target;
+  if (rule.effect === "transition")
+    return (
+      absent(sweep) &&
+      ["body", "whole", "text", "icon"].includes(target) &&
+      (rule.fade === undefined || typeof rule.fade === "boolean") &&
+      bounded(rule.slideX, -10000, 10000) &&
+      bounded(rule.slideY, -10000, 10000) &&
+      fraction(rule.scale, 0, 10) &&
+      bounded(rule.count, 1, 1)
+    );
+  return (
+    rule.effect === "sweep" &&
+    absent(transition) &&
+    target === "body" &&
+    bounded(rule.angle, -360, 360) &&
+    bounded(rule.width, 1, 4096) &&
+    fraction(rule.intensity, 0, 1) &&
+    bounded(rule.intervalMs, 0, 60000)
+  );
 }
 export function validMotionEvents(input: unknown): input is MotionEventRule[] {
   if (!Array.isArray(input) || !input.length || input.length > 32) return false;
@@ -60,6 +101,17 @@ export function validMotionEvents(input: unknown): input is MotionEventRule[] {
           "sourceRuleId",
           "name",
           "color",
+          "effect",
+          "target",
+          "delayMs",
+          "fade",
+          "slideX",
+          "slideY",
+          "scale",
+          "angle",
+          "width",
+          "intensity",
+          "intervalMs",
           "count",
           "durationMs",
           "limit",
@@ -67,6 +119,7 @@ export function validMotionEvents(input: unknown): input is MotionEventRule[] {
         ].includes(k),
       ) &&
       (rule.enabled === undefined || typeof rule.enabled === "boolean") &&
+      validScene(rule) &&
       triggers.includes(rule.event) &&
       (rule.event === "host" ? identifier(rule.name) : rule.name === undefined) &&
       (rule.sourceId === undefined || (local && identifier(rule.sourceId))) &&
@@ -96,6 +149,7 @@ export type MotionNotice = {
     | "active-limit";
 };
 export interface MotionEvents {
+  skipEntrance(): void;
   leaveScene(): void;
   subscribe(listener: (notice: MotionNotice) => void): () => void;
   emit(targetId: string, name: string): void;

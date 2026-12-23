@@ -148,7 +148,7 @@ export function listMotionRules(
       add(
         "events",
         e.enabled !== false,
-        [e.event, e.name, e.sourceId, e.sourceRuleId, e.id].filter(Boolean).join(" · "),
+        [e.event, e.effect, e.name, e.sourceId, e.sourceRuleId, e.id].filter(Boolean).join(" · "),
         [],
         e.id,
         !source ||

@@ -1852,6 +1852,19 @@ function ReactEditorShellContent({
                           </option>
                         ))}
                       </select>
+                      {snapshot.document.nodes.some((n) =>
+                        n.motion?.events?.some(
+                          (e) => e.effect && e.enabled !== false && e.event === "scene-enter",
+                        ),
+                      ) && (
+                        <button
+                          type="button"
+                          name="skipEntrance"
+                          onClick={() => stageRef.current?.motionEvents.skipEntrance()}
+                        >
+                          {locale === "en-US" ? "Skip entrance" : "跳过进场"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         name="viewerPause"

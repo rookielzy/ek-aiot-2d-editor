@@ -1774,3 +1774,27 @@ export async function verifyTimeline(
   await setMode("display");
   expect(findControl("timeline")).toBeNull();
 }
+
+export async function verifyScene(
+  ...[container, , run, , read, setMode]: Parameters<typeof verifyRotation>
+) {
+  const { click, set, control } = rotationControls(container, run);
+  await click("manageMotion");
+  await click("editScene");
+  await set("sceneDelay", "250");
+  await click("saveScene");
+  expect(read().nodes[0]?.motion?.events?.[0]).toMatchObject({
+    event: "scene-enter",
+    effect: "transition",
+    delayMs: 250,
+  });
+  await click("editScene");
+  expect(control("sceneDelay").value).toBe("250");
+  await set("sceneEffect", "sweep");
+  await set("sceneAngle", "60");
+  await click("saveScene");
+  expect(read().nodes[0]?.motion?.events?.[1]).toMatchObject({ effect: "sweep", angle: 60 });
+  await click("closeMotion");
+  await setMode("preview");
+  await click("skipEntrance");
+}

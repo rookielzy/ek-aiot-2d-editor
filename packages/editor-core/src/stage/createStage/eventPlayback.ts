@@ -4,6 +4,7 @@ import type Konva from "konva";
 import type { MotionEventRule, MotionEvents, MotionNotice } from "../../runtime/motionEvents";
 import type { NodeInstance } from "../../types/schema";
 import type { NodeRenderRef } from "../types";
+import { createScenePlayback } from "./scenePlayback";
 import { glowFrame } from "./emphasis";
 
 type Track = { targetId: string; rule: MotionEventRule; pending: Track[][] };
@@ -29,6 +30,7 @@ export function createEventPlayback(
   },
   rate: (id: string) => number,
   syncClock: () => void,
+  allowed: (id: string, sweep: boolean) => boolean,
 ) {
   const listeners = new Set<(event: MotionNotice) => void>();
   const runs = new Set<Run>();
@@ -53,6 +55,9 @@ export function createEventPlayback(
       notifying = false;
     }
   }
+  const scene = createScenePlayback(nodes, renders, rate, allowed, (type, targetId, rule) =>
+    send({ type, targetId, ruleId: rule.id }),
+  );
   function limited({ targetId, rule }: Track, reason: Reason) {
     notify({ type: "limited", targetId, ruleId: rule.id, reason });
   }
@@ -69,7 +74,8 @@ export function createEventPlayback(
           (rule.sourceRuleId && rule.sourceRuleId !== event.ruleId))
       )
         continue;
-      trigger(track, path);
+      if (rule.effect) scene.start(targetId, rule);
+      else trigger(track, path);
     }
   }
   function report(run: Run, type: "start" | "cycle" | "complete" | "stop") {
@@ -140,10 +146,11 @@ export function createEventPlayback(
   }
   const isAdvancing = ({ track }: Run) => !held(track.rule) && rate(track.targetId) > 0;
   function active() {
-    return [...runs].some(isAdvancing);
+    return scene.count() > 0 || [...runs].some(isAdvancing);
   }
   function advance(seconds: number) {
-    if (!runs.size) return;
+    scene.advance(seconds);
+    if (!runs.size) return syncClock();
     for (const run of [...runs]) {
       const { rule, targetId } = run.track;
       if (!runs.has(run) || held(rule)) continue;
@@ -205,14 +212,17 @@ export function createEventPlayback(
   function leaveScene() {
     if (!enabled || leaving || notifying) return;
     leaving = true;
+    scene.skip();
     syncSources();
     send({ type: "scene-exit", targetId: "" });
+    syncClock();
   }
   function exit() {
     if (!enabled) return;
     leaveScene();
     enabled = false;
     tracks = [];
+    scene.clear();
     syncSources();
     for (const run of [...runs]) cancel(run.track);
     syncClock();
@@ -234,6 +244,7 @@ export function createEventPlayback(
           JSON.stringify(t.rule) === JSON.stringify(tracks[i]?.rule),
       )
     ) {
+      scene.sync();
       syncSources();
       return;
     }
@@ -244,9 +255,16 @@ export function createEventPlayback(
     enabled = true;
     syncSources();
     send({ type: "scene-enter", targetId: "" });
+    syncClock();
   }
   const api: MotionEvents = {
     leaveScene,
+    skipEntrance() {
+      if (!notifying) {
+        scene.skip();
+        syncClock();
+      }
+    },
     subscribe(fn) {
       if (!disposed) listeners.add(fn);
       return () => listeners.delete(fn);
@@ -257,17 +275,21 @@ export function createEventPlayback(
     },
     stop(id, ruleId) {
       if (!enabled || notifying) return;
+      scene.stop(id, ruleId);
       for (const t of tracks) if (t.targetId === id && (!ruleId || t.rule.id === ruleId)) cancel(t);
       syncClock();
     },
   };
   return {
     api,
-    activeRules: (id: string) =>
-      [...runs]
+    detachScene: scene.detach,
+    activeRules: (id: string) => [
+      ...scene.ids(id),
+      ...[...runs]
         .filter((run) => run.track.targetId === id)
         .map((run) => "events:" + run.track.rule.id),
-    count: () => [...runs].filter(isAdvancing).length,
+    ],
+    count: () => scene.count() + [...runs].filter(isAdvancing).length,
     active,
     advance,
     sync,

@@ -1683,6 +1683,20 @@ defineExpose({
                   </option>
                 </select>
                 <button
+                  v-if="
+                    store.nodes.some((n) =>
+                      n.motion?.events?.some(
+                        (e) => e.effect && e.enabled !== false && e.event === 'scene-enter',
+                      ),
+                    )
+                  "
+                  type="button"
+                  name="skipEntrance"
+                  @click="stageHandle?.motionEvents.skipEntrance()"
+                >
+                  {{ props.locale === "zh-CN" ? "跳过进场" : "Skip entrance" }}
+                </button>
+                <button
                   type="button"
                   name="viewerPause"
                   :aria-pressed="!!preference.paused"

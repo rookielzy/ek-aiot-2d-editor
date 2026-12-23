@@ -131,3 +131,40 @@ Schema v6 的可选字段 `sequence.groups` 按从外到内的顺序记录组 ID
 时间缓动决定两个模拟值之间的变化速度。图中横轴为时间，纵轴为进度。自定义三次贝塞尔的两个 x 坐标在 0 到 1 之间，y 在 −10 到 10 之间。无效时可修改坐标或重置线性。图中可预览过冲，模拟值限制在相邻端点之间，再由原有输入映射转换成角度等显示参数。
 
 Schema v6 在数值型 `sequence.inputs[]` 上可选保存 `keyframes`。每项含升序且唯一的整毫秒 `at`、有限数值 `value` 和可选的 `easing`（预设名或 `{ x1, y1, x2, y2 }`）。零时刻默认使用输入原值，最后一帧后保持，每轮重新开始。裁剪不能越过最后一帧。无画布时，在 `sequenceFrames` 中取不晚于目标时刻的最后一个包，用 `packet.sample?.(ms) ?? packet.frame` 读取全局毫秒对应的模拟值。画布按指定时刻直接求值。转速、流速等需要累积的运动按固定时间步近似，默认每 20 ms 采样一次，长片段会增大步长，每次跨包定位最多补算 2048 步。
+
+## 场景进退场与扫光（v6，B11、B12）
+
+Vue 和 React 的编辑模式下，打开「动效管理器 → 场景进退场与扫光」。选择对象、进场或退场，再选效果并保存。给不同对象分别设置 0、200、400 ms 延迟即可错峰。实际播放需将画布用途设为工艺或混合。监控画布断数不会触发示意动效。静态或减少动效直接显示设计布局。
+
+- 进场从指定的局部 X、Y 偏移和缩放倍数回到设计布局，退场反向播放并保持到离开。可取消淡入淡出。默认只动主体，选择整体才会一起移动测点。文本可指定测点文字或文本对象，图标适用于图片或 SVG 对象。
+- 扫光沿设定角度穿过对象区域。0° 向右，90° 向下。光带宽度按对象局部像素计，强度为 0 到 1，可设置次数和两次之间的间隔。间隔中不显示光带，完成时移除。
+- 在预览或展示的观看设置中选择「跳过进场」，或调用 `handle.motionEvents.skipEntrance()`。跳过会清除进场光带和变换，后续数据刷新和缩放不会重播。退场需由宿主在切换画布前调用 `handle.motionEvents.leaveScene()`，等待已启动的退场规则结束后再卸载。静态模式下无须等待。
+
+以下示例使用同一对象的三条规则。`createSetMotionEventsCommand` 替换该对象的事件列表，更新时应保留其他规则。
+
+```ts
+editor.execute(
+  createSetMotionEventsCommand("pump", [
+    {
+      id: "in",
+      event: "scene-enter",
+      effect: "transition",
+      color: "#ffffff",
+      delayMs: 200,
+      slideX: 40,
+      scale: 0.8,
+    },
+    {
+      id: "light",
+      event: "scene-enter",
+      effect: "sweep",
+      color: "#ffffff",
+      delayMs: 1200,
+      angle: 45,
+      width: 20,
+      intensity: 0.4,
+    },
+    { id: "out", event: "scene-exit", effect: "transition", color: "#ffffff", slideY: 24 },
+  ]),
+);
+```

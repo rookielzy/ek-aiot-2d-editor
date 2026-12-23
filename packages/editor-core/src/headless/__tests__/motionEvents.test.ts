@@ -16,6 +16,24 @@ it("reopens targeted events after undo and redo and rejects unsafe limits", () =
   });
   const rules = [
     { id: "highlight", event: "click", sourceId: "measured", color: "#123456" },
+    {
+      id: "arrival",
+      event: "scene-enter",
+      effect: "transition",
+      color: "#ffffff",
+      delayMs: 200,
+      slideX: 40,
+      scale: 0.5,
+    },
+    {
+      id: "shine",
+      event: "scene-exit",
+      effect: "sweep",
+      color: "#ffffff",
+      intensity: 0.6,
+      width: 24,
+      angle: 45,
+    },
   ] as const;
   expect(editor.execute(createSetMotionEventsCommand("device", rules)).status).toBe("changed");
   editor.undo();
@@ -24,6 +42,8 @@ it("reopens targeted events after undo and redo and rejects unsafe limits", () =
   const json = JSON.stringify(editor.exportDocument());
   const result = parseEditorDocumentJson(json);
   expect(result.ok && result.value.nodes[0]?.motion?.events).toEqual(rules);
+  expect(parseEditorDocumentJson(json.replace('"intensity":0.6', '"intensity":2')).ok).toBe(false);
+  expect(parseEditorDocumentJson(json.replace('"scene-enter"', '"click"')).ok).toBe(false);
   expect(parseEditorDocumentJson(json.replace('"highlight"', '"highlight","limit":99')).ok).toBe(
     false,
   );

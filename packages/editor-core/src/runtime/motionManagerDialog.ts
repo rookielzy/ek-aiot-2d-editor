@@ -1,3 +1,4 @@
+import { attachSceneEditor } from "./sceneEditor";
 import { attachSequenceEditor } from "./sequenceEditor";
 import { simulationLabels } from "./simulation";
 import { planSequence, sequenceReason } from "./sequence";
@@ -328,6 +329,19 @@ export function showMotionManager(
   const bar = "ek-manager-bar";
   const header = element(dialog, "div", "", bar);
   element(header, "strong", trigger.textContent ?? "", "ek-manager-title");
+  if (host.editable())
+    button(
+      header,
+      "editScene",
+      host.locale === "zh-CN" ? "场景进退场与扫光" : "Scene transitions and sweep",
+      () => {
+        if (!host.editable() || host.read().revision !== revision) return reload();
+        clearActions();
+        attachSceneEditor(actions, host.read().doc, host.locale === "zh-CN", (id, rules) =>
+          commit(createSetMotionEventsCommand(id, rules)),
+        );
+      },
+    );
   button(header, "refreshMotion", messages.refresh, () => reload());
   button(header, "checkMotion", messages.check, () => {
     reload();

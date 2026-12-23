@@ -4858,3 +4858,84 @@ it("renders a packaged mask, front cover, sequence and sprite offline at 500 ms"
     snapshots.get(opened.materials.find((m) => m.type === "front")!.defaultVisual.src!),
   );
 });
+
+it("staggers a scene entrance once, skips to design and holds a separate exit", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const node = device();
+  node.motion = {
+    events: [
+      {
+        id: "in",
+        event: "scene-enter",
+        color: "#ffffff",
+        effect: "transition",
+        delayMs: 200,
+        slideX: 40,
+        scale: 0.5,
+      },
+      { id: "out", event: "scene-exit", color: "#ffffff", effect: "transition" },
+    ],
+  };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const layer = () => handle.stage.findOne(".scene-transition");
+  expect(layer()?.opacity()).toBe(0);
+  frame(0);
+  frame(700);
+  expect(layer()?.opacity()).toBeCloseTo(0.5);
+  expect(layer()?.x()).toBe(20);
+  expect(layer()?.scaleX()).toBe(0.75);
+  handle.motionEvents.skipEntrance();
+  handle.setBindingValues({}, { device: { t: 31 } });
+  handle.zoomBy(1.2);
+  expect(layer()).toBeFalsy();
+  handle.motionEvents.leaveScene();
+  frame(800);
+  frame(1300);
+  expect(layer()?.opacity()).toBeCloseTo(0.5);
+  frame(1800);
+  expect(layer()?.opacity()).toBe(0);
+  handle.setMotionViewer({ mode: "reduced" });
+  expect(layer()).toBeFalsy();
+});
+
+it("clears an angled sweep between passes and never starts it on monitoring data loss", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const node = device();
+  node.motion = {
+    events: [
+      {
+        id: "light",
+        event: "scene-enter",
+        effect: "sweep",
+        color: "#ffffff",
+        angle: 45,
+        width: 20,
+        intensity: 0.4,
+        count: 2,
+        intervalMs: 200,
+      },
+    ],
+  };
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, {});
+  const band = () => handle.stage.findOne<Konva.Rect>(".scene-sweep");
+  expect(band()).toBeFalsy();
+  handle.setMode(EditorMode.EDIT);
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setMode(EditorMode.DISPLAY);
+  frame(0);
+  frame(500);
+  expect(band()?.opacity()).toBe(0.4);
+  expect(band()?.fillLinearGradientEndPointX()).toBeCloseTo(50 + Math.sqrt(50));
+  frame(1100);
+  expect(band()?.visible()).toBe(false);
+  frame(1700);
+  expect(band()?.visible()).toBe(true);
+  frame(2200);
+  expect(band()).toBeFalsy();
+});

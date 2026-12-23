@@ -281,7 +281,16 @@ export function createRuntimeDisplay(params: {
     { binding: PipeDataFieldBinding; direction: number }
   >();
   const movingFlowOverlays = new Map<Konva.Line, number>();
-  const events = createEventPlayback(params, rate, syncClock);
+  const events = createEventPlayback(
+    params,
+    rate,
+    syncClock,
+    (id, sweep) =>
+      allowsIllustration(params.getCanvas().motion?.purpose) &&
+      motionMode(id) === "full" &&
+      quality.level !== "transitions" &&
+      (!sweep || quality.level !== "performance"),
+  );
   const emphasis = createEmphasisPlayback(params.worldGroup, emphasisRate);
   const styles = createStylePlayback(emphasisRate, params);
   const configureFlow = createFlowPainter();
@@ -502,6 +511,7 @@ export function createRuntimeDisplay(params: {
           !allowsIllustration(params.getCanvas().motion?.purpose)))
     )
       clearPreview();
+    events.detachScene();
     if (
       allowsIllustration(params.getCanvas().motion?.purpose) &&
       (simulation || preview || params.getMode() !== EditorMode.EDIT)
