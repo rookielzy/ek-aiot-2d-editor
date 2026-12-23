@@ -1,5 +1,6 @@
 import type { ReadonlyEditorDocument } from "../commands/types";
-import { cloneSequenceStep, type SequenceStep } from "../types/scenario";
+import { editKeys } from "./keyframeEditor";
+import { cloneSequenceStep, type SequenceKey, type SequenceStep } from "../types/scenario";
 import type { StageHandle } from "../stage/createStage/publicTypes";
 import { createPlaybackClock } from "../stage/createStage/playbackClock";
 import { planSequence, sequenceFrames } from "./sequence";
@@ -28,14 +29,19 @@ type Track = NonNullable<ReturnType<typeof layout>>["tracks"][number];
 type Handle = "move" | "start" | "end";
 function retime(track: Track, handle: Handle, delta: number) {
   const step = cloneSequenceStep(track.step);
+  const minimum = Math.max(
+    1,
+    ...step.inputs.map((i) => i.keyframes?.[i.keyframes.length - 1]?.at ?? 0),
+  );
   const count = step.cycles ?? 1;
   const delay = step.delay ?? 0;
-  if (handle === "end") step.duration = Math.max(1, step.duration + Math.round(delta / count));
+  if (handle === "end")
+    step.duration = Math.max(minimum, step.duration + Math.round(delta / count));
   else {
     if (step.relation === "same") return step;
     if (handle === "start") {
       const cycles = Math.min(
-        step.duration - 1,
+        step.duration - minimum,
         Math.max(-Math.floor(delay / count), Math.round(delta / count)),
       );
       step.duration -= cycles;
@@ -64,6 +70,8 @@ export function attachTimeline(
     loop = false,
     from = 0,
     to: number | undefined;
+  let selected: string | undefined,
+    channel = 0;
   let cleanup = () => {};
   function render(doc: ReadonlyEditorDocument) {
     const focus = owner.activeElement;
@@ -148,7 +156,8 @@ export function attachTimeline(
     const time = add(bar, "output", "tabular-nums");
     function zoom(factor: number) {
       scale = Math.max(0.0125, Math.min(2, scale * factor));
-      paint();
+      if (selected) render(doc);
+      else paint();
       host.scrollLeft = Math.max(0, position * scale - host.clientWidth / 2);
     }
     button(bar, "zoomOut", "−", () => zoom(0.5));
@@ -310,6 +319,7 @@ export function attachTimeline(
         };
       };
     }
+    const panel = add(host, "div", "sticky left-0 flex flex-wrap items-center gap-2 py-1");
     const clips = initial.tracks.map((track) => {
       const row = add(grid, "div", "relative flex h-9 items-center border-b");
       const header = add(row, "div", "absolute -left-36 flex w-36 items-center gap-1 pr-1");
@@ -331,10 +341,132 @@ export function attachTimeline(
           },
           header,
         );
+      const numeric = track.step.inputs.flatMap((i, index) => (i.kind === "number" ? [index] : []));
+      if (numeric.length) {
+        const open = button(header, "keys-" + track.id, "◆", () => {
+          selected = selected === track.id ? undefined : track.id;
+          channel = numeric[0]!;
+          render(doc);
+        });
+        open.ariaLabel = (zh ? "关键帧 " : "Keyframes ") + track.name;
+        open.ariaPressed = String(selected === track.id);
+      }
       const clip = add(row, "div", "absolute flex h-8 rounded bg-blue-100 text-blue-900");
       handle(clip, track, "start", "[");
       handle(clip, track, "move", track.name || track.id);
       handle(clip, track, "end", "]");
+      if (selected === track.id && numeric.length) {
+        if (!numeric.includes(channel)) channel = numeric[0]!;
+        const input = track.step.inputs[channel]!;
+        const keys = input.keyframes ?? [];
+        const {
+          start,
+          step: { duration },
+        } = track;
+        const elapsed = Math.round(Math.max(0, position - start));
+        const local = position >= track.end ? duration : elapsed % duration;
+        const options = add(panel, "select", "rounded border");
+        options.name = "keyInput";
+        options.ariaLabel = zh
+          ? "模拟输入（不改变输入映射）"
+          : "Simulated input (mapping unchanged)";
+        for (const i of numeric) {
+          const option = add(options, "option", "");
+          const source = track.step.inputs[i]!;
+          option.textContent = source.deviceId + " · " + source.propertyId;
+          option.value = String(i);
+        }
+        options.value = String(channel);
+        options.onchange = () => {
+          channel = Number(options.value);
+          render(doc);
+        };
+        function update(next: SequenceKey[]) {
+          const step = cloneSequenceStep(track.step);
+          if (next.length) step.inputs[channel]!.keyframes = next;
+          else delete step.inputs[channel]!.keyframes;
+          return step;
+        }
+        const selectKey = editKeys(
+          panel,
+          input,
+          duration,
+          local,
+          zh,
+          save ? (next) => save(track.id, update(next)) : undefined,
+          (at) => {
+            pause();
+            seek(start + at);
+          },
+        );
+        const lane = add(grid, "div", "relative h-5");
+        for (const [index, key] of keys.entries()) {
+          const marker = button(lane, "key-" + key.at, "◆", () => {
+            pause();
+            seek(start + key.at);
+            selectKey(key);
+          });
+          marker.className = "absolute touch-none select-none text-blue-900";
+          marker.style.transform = "translateX(-50%)";
+          marker.style.left = (start + key.at) * scale + "px";
+          marker.title = key.at + " ms · " + key.value;
+          if (!save) continue;
+          function move(at: number, commit: boolean) {
+            at = Math.min(
+              (keys[index + 1]?.at ?? duration + 1) - 1,
+              Math.max((keys[index - 1]?.at ?? -1) + 1, at),
+            );
+            const step = update(keys.map((k) => (k === key ? { ...key, at } : k)));
+            if (commit) {
+              if (at !== key.at) save?.(track.id, step);
+              return;
+            }
+            marker.style.left = (start + at) * scale + "px";
+            selectKey({ ...key, at });
+            position = start + at;
+            project({
+              ...doc,
+              nodes: doc.nodes.map((n) => (n.id === track.id ? { ...n, sequence: step } : n)),
+            });
+          }
+          marker.onkeydown = (e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            pause();
+            move(key.at + (e.key === "ArrowLeft" ? -1 : 1) * (snap ? 100 : 1), true);
+          };
+          marker.onpointerdown = (e) => {
+            if (cancel || e.button !== 0) return;
+            pause();
+            marker.focus();
+            if (e.pointerId !== undefined) marker.setPointerCapture?.(e.pointerId);
+            const original = position;
+            function target(x: number) {
+              if (Math.abs(x - e.clientX) < 2) return key.at;
+              const t = key.at + (x - e.clientX) / scale;
+              return snap ? Math.round(t / 100) * 100 : Math.round(t);
+            }
+            cancel = () => {
+              marker.onpointermove =
+                marker.onpointerup =
+                marker.onpointercancel =
+                marker.onlostpointercapture =
+                  null;
+              cancel = undefined;
+              marker.style.left = (start + key.at) * scale + "px";
+              selectKey(key);
+              position = original;
+              project(doc);
+            };
+            marker.onpointercancel = marker.onlostpointercapture = cancel;
+            marker.onpointermove = (ev) => move(target(ev.clientX), false);
+            marker.onpointerup = (ev) => {
+              cancel?.();
+              move(target(ev.clientX), true);
+            };
+          };
+        }
+      }
       return clip;
     });
     function paint() {
@@ -376,6 +508,7 @@ export function attachTimeline(
       host.onkeydown = null;
       cancel = undefined;
     };
+    host.insertBefore(panel, grid);
     showMarkers();
     project(doc);
     host.scrollLeft = scroll;

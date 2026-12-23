@@ -1653,6 +1653,43 @@ export async function verifyTimeline(
   await click("marker");
   await set("timelineSeek", "0");
   await click("marker-700");
+  const other = structuredClone(read().nodes[1]?.sequence);
+  await click("keys-device");
+  await set("keyTime", "600");
+  await set("keyValue", "82");
+  await set("keyCurve", "bezier");
+  await set("x1", "2");
+  expect(control("saveKey").disabled).toBe(true);
+  await click("resetCurve");
+  await click("saveKey");
+  expect(point()).toContain("62.0");
+  await set("timelineSeek", "1000");
+  expect(point()).toContain("82.0");
+  await set("timelineSeek", "400");
+  expect(point()).toContain("42.0");
+  await set("timelineSeek", "700");
+  expect(point()).toContain("62.0");
+  const keys = () => read().nodes[0]?.sequence?.inputs[0]?.keyframes;
+  await run(() => history.undo());
+  expect(keys()).toBeUndefined();
+  await run(() => history.redo());
+  await run(() => {
+    const key = control("key-600");
+    for (const type of ["pointerdown", "pointermove", "pointerup"])
+      key.dispatchEvent(
+        new MouseEvent(type, { clientX: type === "pointerdown" ? 0 : -20, bubbles: true }),
+      );
+  });
+  expect(keys()?.[0]?.at).toBe(400);
+  await run(() => history.undo());
+  expect(keys()?.[0]?.at).toBe(600);
+  await click("deleteKey-600");
+  expect(keys()).toBeUndefined();
+  await run(() => history.undo());
+  expect(keys()?.[0]?.at).toBe(600);
+  await run(() => history.redo());
+  expect(read().nodes[1]?.sequence).toEqual(other);
+  await set("timelineSeek", "700");
   expect(control("timelineSeek").value).toBe("700");
   expect(point()).toContain("42.0");
   await click("solo-measured");
@@ -1681,6 +1718,8 @@ export async function verifyTimeline(
   await setMode("preview");
   await click("timeline");
   expect(control("move-device").disabled).toBe(true);
+  await click("keys-device");
+  expect(control("saveKey").disabled).toBe(true);
   await setMode("display");
   expect(findControl("timeline")).toBeNull();
 }

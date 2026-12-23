@@ -84,8 +84,30 @@ export function attachSequenceEditor(
     }
     const step: SequenceStep = {
       duration: duration.valueAsNumber,
-      inputs: inputs.map((i) => ({ ...i })),
+      inputs: inputs.map(({ connectionId, deviceId, propertyId, kind, value }) => ({
+        connectionId,
+        deviceId,
+        propertyId,
+        kind,
+        value,
+      })),
     };
+    for (const input of step.inputs) {
+      const prior = current?.step?.inputs.find(
+        (i) =>
+          i.connectionId === input.connectionId &&
+          i.deviceId === input.deviceId &&
+          i.propertyId === input.propertyId,
+      );
+      if (prior?.keyframes && input.kind === "number") {
+        const last = prior.keyframes[prior.keyframes.length - 1]!.at;
+        if (last > step.duration) {
+          message.textContent = labels.timeError + " ≥ " + last + " ms";
+          return;
+        }
+        input.keyframes = prior.keyframes.map((k) => ({ ...k }));
+      }
+    }
     if (repeats.valueAsNumber !== 1) step.cycles = repeats.valueAsNumber;
     if (after.value) {
       step.after = after.value;

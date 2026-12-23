@@ -220,15 +220,20 @@ export function createRuntimeDisplay(params: {
       syncMotionState();
       refreshBindingTexts();
     }
-    while (cursor < frames.length && frames[cursor]!.at <= at) {
-      const { frame, at: time } = frames[cursor++]!;
-      rotation.advanceReplay(time, tick);
+    function apply(frame: NonNullable<typeof simulation>, time: number) {
       simulation = frame;
       rotation.updateReadings({ time, values: values(), issues: issues() });
       syncStylesAndPipeFlow();
       refreshBindingTexts();
     }
+    while (cursor < frames.length && frames[cursor]!.at <= at) {
+      const { frame, at: time, sample } = frames[cursor++]!;
+      rotation.advanceReplay(time, tick);
+      apply(sample?.(time) ?? frame, time);
+    }
     rotation.advanceReplay(at, tick);
+    const active = frames[cursor - 1];
+    if (active?.sample && active.at !== at) apply(active.sample(at), at);
     position = at;
   };
   function setMotionSimulation(next: typeof simulation) {

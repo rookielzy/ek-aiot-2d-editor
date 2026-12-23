@@ -1,4 +1,6 @@
-import type { ReadonlyEditorDocument } from "../commands/types";
+import { ease } from "./easing";
+import type { SequenceInput } from "../types/scenario";
+import type { DeepReadonly, ReadonlyEditorDocument } from "../commands/types";
 import { collectRequiredBindingSources } from "./requiredBindingKeys";
 import { projectScenarioInputs, captureScenarioFrame, type SimulationRow } from "./simulation";
 import { validSequenceStep } from "../types/scenario";
@@ -181,15 +183,41 @@ export function planSequence(doc: ReadonlyEditorDocument, signals?: Signals) {
   return { error: undefined, duration, starts, issues, waiting, stopAt, nextDeadline };
 }
 
+function interpolate(input: DeepReadonly<SequenceInput>, time: number) {
+  let start = 0,
+    value = Number(input.value);
+  for (const key of input.keyframes!) {
+    if (time < key.at) {
+      const p = Math.min(1, Math.max(0, ease(key.easing, (time - start) / (key.at - start))));
+      return value * (1 - p) + key.value * p;
+    }
+    start = key.at;
+    value = key.value;
+  }
+  return value;
+}
+
 export function sequenceFrames(doc: ReadonlyEditorDocument, starts: Map<string, number>) {
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-  const frames: { at: number; frame: ReturnType<typeof projectScenarioInputs> }[] = [];
+  type Frame = ReturnType<typeof projectScenarioInputs>;
+  const frames: { at: number; frame: Frame; sample?: (time: number) => Frame }[] = [];
+  const dynamic: ((time: number) => Frame)[] = [];
   for (const [id, at] of [...starts].sort((a, b) => a[1] - b[1])) {
     const node = byId.get(id)!;
-    const next = projectScenarioInputs(
-      { nodes: [node], dataSources: doc.dataSources },
-      node.sequence!.inputs,
-    );
+    const { inputs, duration, cycles = 1 } = node.sequence!;
+    const snapshot = { nodes: [node], dataSources: doc.dataSources };
+    function evaluate(time: number) {
+      const elapsed = time - at;
+      const local = cycles && elapsed >= duration * cycles ? duration : elapsed % duration;
+      return projectScenarioInputs(
+        snapshot,
+        inputs.map(({ keyframes, ...input }, i) =>
+          keyframes ? { ...input, value: interpolate(inputs[i]!, local) } : input,
+        ),
+      );
+    }
+    if (inputs.some((i) => i.keyframes)) dynamic.push(evaluate);
+    const next = evaluate(at);
     const last = frames[frames.length - 1];
     if (last?.at === at) {
       for (const k of ["nodeBindingValues", "pipeBindingValues", "feedbackIssues"] as const)
@@ -203,6 +231,22 @@ export function sequenceFrames(doc: ReadonlyEditorDocument, starts: Map<string, 
           feedbackIssues: { ...last?.frame.feedbackIssues, ...next.feedbackIssues },
         },
       });
+    const packet = frames[frames.length - 1]!;
+    const count = dynamic.length;
+    if (count)
+      packet.sample = (time) => {
+        const result = {
+          nodeBindingValues: { ...packet.frame.nodeBindingValues },
+          pipeBindingValues: { ...packet.frame.pipeBindingValues },
+          feedbackIssues: { ...packet.frame.feedbackIssues },
+        };
+        for (let i = 0; i < count; i++) {
+          const part = dynamic[i]!(time);
+          for (const k of ["nodeBindingValues", "pipeBindingValues", "feedbackIssues"] as const)
+            Object.defineProperties(result[k], Object.getOwnPropertyDescriptors(part[k]));
+        }
+        return result;
+      };
   }
   return frames;
 }

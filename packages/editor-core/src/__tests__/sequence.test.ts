@@ -6,6 +6,7 @@ import {
   createPasteNodesCommand,
   checkMotionPublish,
   planSequence,
+  sequenceFrames,
   createSetSequenceStepCommand,
   createHeadlessEditor,
 } from "../headless";
@@ -312,4 +313,39 @@ it("moves the first clip and its dependents through save, reopen and undo", () =
   ]);
   editor.undo();
   expect(planSequence(editor.exportDocument()).starts?.get("device")).toBe(0);
+});
+
+it("samples saved numeric keys at local endpoints and midpoint across repeated cycles", () => {
+  const doc = demo();
+  const step = doc.nodes[1]!.sequence!;
+  step.cycles = 2;
+  step.inputs[1]!.keyframes = [
+    { at: 0, value: 10 },
+    { at: 500, value: 90 },
+  ];
+  const saved = createHeadlessEditor({ initialDocument: doc }).exportDocument();
+  const packets = sequenceFrames(saved, planSequence(saved).starts!);
+  const speed = (at: number) => packets[1]!.sample!(at).pipeBindingValues.measured?.speed;
+  expect([500, 750, 1000, 1500, 750].map(speed)).toEqual([10, 50, 10, 90, 50]);
+});
+
+it("solves cubic time and bounds overshooting readings", () => {
+  const doc = demo();
+  const input = doc.nodes[1]!.sequence!.inputs[1]!;
+  for (const [easing, expected] of [
+    [{ x1: 0, y1: 0, x2: 1, y2: 0 }, 50],
+    [{ x1: 0, y1: 1, x2: 0, y2: 1 }, 119.2976],
+    ["back", 120],
+    ["elastic", 120],
+    ["bounce", 101.25],
+  ] as const) {
+    input.keyframes = [{ at: 500, value: 120, easing }];
+    const saved = createHeadlessEditor({ initialDocument: doc }).exportDocument();
+    expect(
+      sequenceFrames(saved, planSequence(saved).starts!)[1]!.sample!(750).pipeBindingValues.measured
+        ?.speed,
+    ).toBeCloseTo(expected);
+  }
+  input.keyframes = [{ at: 500, value: 120, easing: { x1: -1, y1: 0, x2: 1, y2: 1 } }];
+  expect(() => createHeadlessEditor({ initialDocument: doc })).toThrow();
 });
