@@ -15,6 +15,8 @@ import {
 import {
   usesLiveInput,
   restoreScenarioRows,
+  attachSequenceEditor,
+  sequenceStatus,
   createScenarioPlayer,
   emptyScenario,
   type ScenarioState,
@@ -851,6 +853,23 @@ function ReactEditorShellContent({
   useLayoutEffect(() => () => player.stopClock(), [player]);
   const scenarios = snapshot.document.canvas.motion?.scenarios ?? [];
   const sim = simulationLabels[locale ?? "zh-CN"];
+  const sequenceHost = useRef<HTMLDivElement>(null);
+  const sequenceRows = useRef(rows);
+  useLayoutEffect(() => {
+    sequenceRows.current = rows;
+  }, [rows]);
+  const sequence = useMemo(() => sequenceStatus(snapshot.document, sim), [snapshot.document, sim]);
+  useLayoutEffect(() => {
+    const host = sequenceHost.current;
+    if (host)
+      return attachSequenceEditor(
+        host,
+        snapshot.document,
+        sim,
+        () => sequenceRows.current ?? [],
+        (id, step) => edit((actions) => actions.setSequenceStep(id, step)),
+      );
+  }, [!!rows, editable, sim, snapshot.documentRevision, edit]);
   const canSimulate = useMemo(
     () =>
       allowSimulation &&
@@ -1471,6 +1490,33 @@ function ReactEditorShellContent({
                     </button>
                     {rows && (
                       <div className="mt-2 flex max-w-md flex-wrap items-center gap-2">
+                        <fieldset className="flex w-full flex-wrap items-center gap-2 rounded border p-2">
+                          <legend>
+                            {sim.sequence} · {sequence.text}
+                          </legend>
+                          {editable && (
+                            <div ref={sequenceHost} className="flex flex-wrap items-center gap-2" />
+                          )}
+                          {scenario.outcome === "playing" ? (
+                            <button
+                              type="button"
+                              name="stopSequence"
+                              onClick={() => player.stopSequence()}
+                            >
+                              {sim.stopSequence}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              name="playSequence"
+                              disabled={!sequence.ready}
+                              onClick={() => player.playSequence(snapshot.document)}
+                            >
+                              {sim.play} · {sim.sequence}
+                            </button>
+                          )}
+                          {scenario.outcome && <span role="status">{sim[scenario.outcome]}</span>}
+                        </fieldset>
                         <select
                           name="loadScenario"
                           aria-label={sim.load}

@@ -199,6 +199,8 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
     const clone = cloneNodeInstance(sourceNode);
     if (input.independentMotion) delete clone.motionTemplate;
     clone.id = remapIdentity(sourceNode.id, "Pasted node ID");
+    if (clone.sequence?.after && copiedIds.has(clone.sequence.after))
+      clone.sequence.after = remapIdentity(clone.sequence.after, "Pasted node ID");
     // Event IDs are local to their owner, including lifecycle sourceRuleId.
     for (const event of clone.motion?.events ?? [])
       if (event.sourceId && copiedIds.has(event.sourceId))
@@ -448,6 +450,8 @@ export function createPasteNodesCommand(
           ...device,
           connectionId: merged.connectionIdMap[device.connectionId] ?? device.connectionId,
         });
+        for (const input of pastedNode.sequence?.inputs ?? [])
+          input.connectionId = remap(input).connectionId;
         for (const input of [
           ...(pastedNode.motion?.styles ?? []),
           pastedNode.motion?.rangeFill,

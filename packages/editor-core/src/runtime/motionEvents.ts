@@ -103,12 +103,18 @@ export interface MotionEvents {
 }
 
 export function externalMotionSources(
-  nodes: readonly { motion?: { events?: readonly MotionEventRule[] } }[],
+  nodes: readonly {
+    sequence?: { after?: string };
+    motion?: { events?: readonly MotionEventRule[] };
+  }[],
   selected: ReadonlySet<string>,
 ) {
   const sources = new Set<string>();
-  for (const node of nodes)
+  for (const node of nodes) {
+    const after = node.sequence?.after;
+    if (after && !selected.has(after)) sources.add(after);
     for (const event of node.motion?.events ?? [])
       if (event.sourceId && !selected.has(event.sourceId)) sources.add(event.sourceId);
+  }
   return [...sources];
 }

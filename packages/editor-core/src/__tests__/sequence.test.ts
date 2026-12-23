@@ -1,0 +1,192 @@
+import { createStage } from "../createStage";
+import { MaterialCategory } from "../types/schema";
+import { expect, it, vi } from "vitest";
+import {
+  createDeleteNodesCommand,
+  createPasteNodesCommand,
+  planSequence,
+  createSetSequenceStepCommand,
+  createHeadlessEditor,
+} from "../headless";
+import { createScenarioPlayer, type ScenarioState } from "../runtime/scenarioPlayer";
+import { stubCanvas, overlay, manualFrames, playbackDocument } from "./pipePlaybackFixture";
+
+it("starts the pump, flows forward at 500 ms and shows the valve at pipe completion", () => {
+  stubCanvas();
+  const { frame } = manualFrames();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const handle = createStage(container, {
+    onSelectionChange: vi.fn(),
+    onNodesVisualPatch: vi.fn(),
+    resolveMaterialByType: (type) =>
+      type === "pipe_path"
+        ? null
+        : {
+            type,
+            name: type,
+            category: MaterialCategory.HVAC,
+            thumbnail: "",
+            defaultVisual: { renderType: "image", width: 100, height: 60 },
+            impeller: { partId: "shaft", version: "2", pivotX: 30, pivotY: 40, radius: 12 },
+            valveHandle: { partId: "handle", version: "1", pivotX: 50, pivotY: 25, radius: 20 },
+          },
+  });
+  const doc = demo();
+  const pump = doc.nodes[0]!;
+  pump.type = "pump";
+  const base = { enabled: true, direction: "clockwise" as const, rpm: 30, pivotX: 50, pivotY: 25 };
+  pump.motion = {
+    rotation: {
+      ...base,
+      target: { kind: "impeller", partId: "shaft", version: "2" },
+      feedback: { propertyId: "t", running: 1 },
+    },
+  };
+  const valve = structuredClone(pump);
+  valve.id = "valve";
+  valve.type = "valve";
+  valve.businessData.dataBindings = [];
+  doc.dataSources.bindings.valve = { ...doc.dataSources.bindings.device!, nodeId: "valve" };
+  valve.motion = {
+    rotation: {
+      ...base,
+      rpm: 0,
+      target: { kind: "valve", mode: "percent", partId: "handle", version: "1" },
+      parameter: {
+        source: "linear",
+        target: "angle",
+        propertyId: "opening",
+        inputStart: 0,
+        inputEnd: 100,
+        outputStart: 0,
+        outputEnd: 90,
+        followMs: 0,
+      },
+    },
+  };
+  valve.sequence = {
+    duration: 800,
+    after: "measured",
+    relation: "finish",
+    inputs: [{ ...pump.sequence!.inputs[0]!, propertyId: "opening", value: 80 }],
+  };
+  doc.nodes.push(valve);
+  const player = createScenarioPlayer(
+    () => handle,
+    () => {},
+  );
+  try {
+    handle.setNodes(doc.nodes);
+    player.playSequence(doc);
+    const line = overlay(handle.stage, "measured");
+    const lever = () => handle.stage.findOne(".valve-handle")!;
+    frame(0);
+    frame(499);
+    expect(handle.stage.findOne(".pump-impeller")!.rotation()).not.toBe(0);
+    expect(line.dashOffset()).toBe(0);
+    frame(500);
+    frame(600);
+    expect(line.dashOffset()).toBeCloseTo(20);
+    expect(lever().visible()).toBe(false);
+    frame(1000);
+    expect(lever().rotation()).toBeCloseTo(72);
+  } finally {
+    player.close();
+    handle.destroy();
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+function demo() {
+  const doc = structuredClone(playbackDocument(createHeadlessEditor().exportDocument()));
+  const input = (propertyId: string, value: number) => ({
+    connectionId: "station",
+    deviceId: "pump",
+    propertyId,
+    kind: "number" as const,
+    value,
+  });
+  doc.nodes[0]!.sequence = { duration: 800, inputs: [input("t", 1)] };
+  doc.nodes[1]!.sequence = {
+    duration: 500,
+    after: "device",
+    relation: "start",
+    delay: 500,
+    inputs: [input("state", 1), input("speed", 40)],
+  };
+  return doc;
+}
+it("replays isolated target packets and distinguishes completion, stop and interruption", () => {
+  const doc = demo();
+  const { frame, pending } = manualFrames();
+  const seekSimulation = vi.fn(),
+    setMotionSimulation = vi.fn();
+  const states: ScenarioState[] = [];
+  const player = createScenarioPlayer(
+    () => ({ seekSimulation, setMotionSimulation }),
+    (s) => states.push(s),
+  );
+  player.configure({ name: "unsaved" });
+  player.playSequence(doc);
+  const packets = seekSimulation.mock.calls[0]![0];
+  expect(packets.map((p: { at: number }) => p.at)).toEqual([0, 500]);
+  expect(packets[0].frame.pipeBindingValues.measured?.flow).toBeUndefined();
+  expect(packets[1].frame.pipeBindingValues.measured.flow).toBe(1);
+  frame(0);
+  frame(499);
+  player.stopSequence();
+  frame(1500);
+  expect(states.at(-1)).toMatchObject({ outcome: "stopped", name: "unsaved" });
+  expect(pending.size).toBe(0);
+  player.playSequence(doc);
+  frame(0);
+  frame(1000);
+  expect(states.at(-1)?.outcome).toBe("completed");
+  player.playSequence(doc);
+  seekSimulation.mockImplementationOnce(() => {
+    throw Error("lost");
+  });
+  frame(0);
+  expect(states.at(-1)?.outcome).toBe("interrupted");
+  expect(setMotionSimulation).toHaveBeenLastCalledWith(null);
+  expect(pending.size).toBe(0);
+  vi.unstubAllGlobals();
+});
+it("keeps predecessor identity through deletion, undo and foreign paste and rejects cycles", () => {
+  const doc = demo();
+  const valve = structuredClone(doc.nodes[0]!);
+  valve.id = "valve";
+  valve.businessData.dataBindings[0]!.id = "v";
+  doc.dataSources.bindings.valve = { ...doc.dataSources.bindings.device!, nodeId: "valve" };
+  doc.nodes.push(valve);
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const step = { ...valve.sequence!, after: "measured", relation: "finish" as const };
+  editor.execute(createSetSequenceStepCommand("valve", step));
+  const saved = editor.exportDocument();
+  expect(planSequence(saved).starts?.get("valve")).toBe(1000);
+  editor.execute(createSetSequenceStepCommand("valve", { ...step, relation: "same" }));
+  expect(planSequence(editor.exportDocument()).starts?.get("valve")).toBe(500);
+  editor.undo();
+  editor.setSelectedNodeIds(["measured"]);
+  editor.execute(createDeleteNodesCommand({ targetIds: ["measured"] }));
+  expect(planSequence(editor.exportDocument()).error).toBe("missing");
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(saved);
+  editor.redo();
+  expect(planSequence(editor.exportDocument()).error).toBe("missing");
+  editor.undo();
+  editor.setSelectedNodeIds(["device", "measured", "valve"]);
+  editor.copySelectedNodes();
+  const other = playbackDocument(createHeadlessEditor().exportDocument());
+  other.dataSources.connections.station!.baseUrl = "https://other.test";
+  const target = createHeadlessEditor({ initialDocument: other });
+  target.execute(createPasteNodesCommand(editor.getSnapshot().session.clipboard));
+  const pasted = target.exportDocument();
+  expect(pasted.nodes[4]!.sequence?.after).toBe(pasted.nodes[3]!.id);
+  expect(planSequence(pasted).starts?.get(pasted.nodes[4]!.id)).toBe(1000);
+  editor.execute(
+    createSetSequenceStepCommand("device", { ...step, after: "valve", relation: "same" }),
+  );
+  expect(planSequence(editor.exportDocument()).error).toBe("cycle");
+});

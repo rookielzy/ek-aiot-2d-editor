@@ -707,6 +707,7 @@ export interface NodeInstance {
   frameAsset?: import("../materials/frameAsset").FrameAsset;
   bitmapLayers?: BitmapLayer[];
   svgPart?: import("../materials/svgPart").SvgPart | null;
+  sequence?: import("./scenario").SequenceStep;
   motionTemplate?: Pick<MotionEntry, "id" | "version">;
   motion?: {
     custom?: import("../runtime/customEffect").CustomEffect;

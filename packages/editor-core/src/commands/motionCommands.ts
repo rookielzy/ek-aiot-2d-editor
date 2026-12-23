@@ -212,6 +212,24 @@ export function createSetMotionEventsCommand(
   );
 }
 
+export function createSetSequenceStepCommand(
+  nodeId: string,
+  step: NodeInstance["sequence"] | null,
+): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.motion.sequence" },
+    { nodeId, step: step ?? null },
+    (draft, intent) => {
+      const node = draft.nodes.find((n) => n.id === intent.nodeId);
+      if (node) {
+        if (intent.step)
+          node.sequence = { ...intent.step, inputs: intent.step.inputs.map((i) => ({ ...i })) };
+        else delete node.sequence;
+      }
+      return {};
+    },
+  );
+}
 export function createSaveScenarioCommand(
   scenario: import("../types/scenario").SimulationScenario,
 ): DocumentCommand {

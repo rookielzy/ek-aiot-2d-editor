@@ -14,6 +14,13 @@ export type ScenarioInput = { connectionId: string; deviceId: string; propertyId
   kind: (typeof simulationKinds)[number];
   value: BindingRuntimeValue;
 };
+export type SequenceStep = {
+  duration: number;
+  inputs: ScenarioInput[];
+  after?: string;
+  relation?: "same" | "start" | "finish";
+  delay?: number;
+};
 export type ScenarioFrame = { at: number; inputs: readonly ScenarioInput[] };
 export type SimulationScenario = { name: string; frames: readonly ScenarioFrame[] };
 
@@ -50,6 +57,29 @@ function validInputs(inputs: unknown) {
         ? typeof value === kind
         : value === null;
     })
+  );
+}
+export function validSequenceStep(value: unknown): value is SequenceStep {
+  if (!record(value, ["inputs", "duration", "after", "delay", "relation"])) return false;
+  const { duration, inputs, after, delay, relation } = value;
+  if (
+    typeof duration !== "number" ||
+    !Number.isSafeInteger(duration) ||
+    duration <= 0 ||
+    !Array.isArray(inputs) ||
+    !inputs.length ||
+    !validInputs(inputs)
+  )
+    return false;
+  if (after === undefined) return relation === undefined && delay === undefined;
+  return (
+    identifier(after) &&
+    (relation === "same" || relation === "start" || relation === "finish") &&
+    (delay === undefined ||
+      (relation !== "same" &&
+        typeof delay === "number" &&
+        Number.isSafeInteger(delay) &&
+        delay >= 0))
   );
 }
 export function validScenarios(list: unknown): list is SimulationScenario[] {

@@ -10,6 +10,8 @@ import {
 } from "@ek-aiot/2d-editor-core";
 import {
   restoreScenarioRows,
+  attachSequenceEditor,
+  sequenceStatus,
   createScenarioPlayer,
   emptyScenario,
   type ScenarioState,
@@ -532,6 +534,20 @@ function saveScenario() {
   );
 }
 const sim = computed(() => simulationLabels[props.locale]);
+const sequenceHost = ref<HTMLElement>();
+const sequence = computed(() => sequenceStatus(store.document, sim.value));
+watch([sequenceHost, sim], ([host, labels], _, cleanup) => {
+  if (host)
+    cleanup(
+      attachSequenceEditor(
+        host,
+        store.document,
+        labels,
+        () => rows.value ?? [],
+        (id, step) => edit((actions) => actions.setSequenceStep(id, step)),
+      ),
+    );
+});
 const canSimulate = computed(
   () =>
     props.allowSimulation &&
@@ -1330,6 +1346,32 @@ defineExpose({
                 {{ rows ? sim.stop : sim.start }}
               </button>
               <div v-if="rows" class="mt-2 flex max-w-md flex-wrap items-center gap-2">
+                <fieldset class="flex w-full flex-wrap items-center gap-2 rounded border p-2">
+                  <legend>{{ sim.sequence }} · {{ sequence.text }}</legend>
+                  <div
+                    v-if="editable"
+                    ref="sequenceHost"
+                    class="flex flex-wrap items-center gap-2"
+                  ></div>
+                  <button
+                    v-if="scenario.outcome === 'playing'"
+                    type="button"
+                    name="stopSequence"
+                    @click="player.stopSequence()"
+                  >
+                    {{ sim.stopSequence }}
+                  </button>
+                  <button
+                    v-else
+                    type="button"
+                    name="playSequence"
+                    :disabled="!sequence.ready"
+                    @click="player.playSequence(store.document)"
+                  >
+                    {{ sim.play }} · {{ sim.sequence }}
+                  </button>
+                  <span v-if="scenario.outcome" role="status">{{ sim[scenario.outcome] }}</span>
+                </fieldset>
                 <select
                   name="loadScenario"
                   :aria-label="sim.load"

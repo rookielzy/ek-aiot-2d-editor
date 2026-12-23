@@ -5,6 +5,7 @@ import {
   eventDocument,
   verifyPipePlayback,
   verifyRotation,
+  verifySequence,
   verifyScenario,
   verifyMotionManager,
   feedbackFixture,
@@ -250,6 +251,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
   it.each([
     ["authors and plays an illustrative rotation", verifyRotation],
     ["saves and seeks a simulation scenario", verifyScenario],
+    ["authors and stops a sequence", verifySequence],
   ] as const)("%s", async (_, verify) => {
     stubCanvas();
     const core =

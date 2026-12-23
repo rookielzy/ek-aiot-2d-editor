@@ -6,6 +6,7 @@ import type { ExportPngOptions, StageHandle } from "../stage/createStage/publicT
 import { captureScenarioFrame, projectScenarioInputs, type SimulationRow } from "./simulation";
 import { validScenarios } from "../types/scenario";
 
+import { planSequence, sequenceFrames } from "./sequence";
 type StillSource =
   | { source: "current" | "design" }
   | { source: "simulation"; scenario: SimulationScenario; at: number };
@@ -57,6 +58,7 @@ export const emptyScenario = {
   frames: [],
   time: 0,
   position: 0,
+  outcome: "" as "" | "playing" | "completed" | "interrupted" | "stopped",
   playing: false,
   rate: 1,
   duration: 0,
@@ -70,6 +72,7 @@ export function createScenarioPlayer(
   let state: ScenarioState = emptyScenario;
   let projected: Parameters<StageHandle["seekSimulation"]>[0] = [];
   let frameIndex = -1;
+  let sequence: { frames: typeof projected; duration: number; position: number } | undefined;
   function show(position: number, force = false) {
     stage()?.seekSimulation(projected, position);
     const before = frameIndex;
@@ -82,6 +85,18 @@ export function createScenarioPlayer(
     }
   }
   const clock = createPlaybackClock((seconds) => {
+    if (sequence) {
+      sequence.position = Math.min(sequence.duration, sequence.position + seconds * 1000);
+      try {
+        const handle = stage();
+        if (!handle) return stopSequence("interrupted");
+        handle.seekSimulation(sequence.frames, sequence.position);
+      } catch {
+        return stopSequence("interrupted");
+      }
+      if (sequence && sequence.position >= sequence.duration) stopSequence("completed");
+      return;
+    }
     const position = Math.min(state.duration, state.position + seconds * 1000 * state.rate);
     show(position);
     const playing = position < state.duration;
@@ -92,7 +107,29 @@ export function createScenarioPlayer(
     state = { ...state, ...patch };
     notify(state);
   }
+  function stopSequence(outcome: "stopped" | "completed" | "interrupted" = "stopped") {
+    clock.setRunning(false);
+    sequence = undefined;
+    update({ outcome });
+    stage()?.setMotionSimulation(null);
+  }
+  function playSequence(doc: DeepReadonly<EditorDocument>) {
+    pause();
+    const plan = planSequence(doc);
+    if (plan.error || !plan.duration) return stopSequence("interrupted");
+    try {
+      sequence = { frames: sequenceFrames(doc, plan.starts), duration: plan.duration, position: 0 };
+      const handle = stage();
+      if (!handle) return stopSequence("interrupted");
+      handle.seekSimulation(sequence.frames, 0);
+      update({ outcome: "playing" });
+      clock.setRunning(true);
+    } catch {
+      stopSequence("interrupted");
+    }
+  }
   function stopClock() {
+    if (state.outcome === "playing") return stopSequence();
     clock.setRunning(false);
     if (state.playing) update({ playing: false });
   }
@@ -140,6 +177,10 @@ export function createScenarioPlayer(
     load(snapshot: Parameters<typeof projectScenarioInputs>[0], scenario?: SimulationScenario) {
       prepare(snapshot, scenario);
       if (scenario) seek(0);
+    },
+    playSequence,
+    stopSequence: () => {
+      if (sequence) stopSequence();
     },
     record,
     play,

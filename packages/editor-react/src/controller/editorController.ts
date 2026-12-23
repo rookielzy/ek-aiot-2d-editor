@@ -31,6 +31,7 @@ import {
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
   createSetCanvasUnderlayCommand,
+  createSetSequenceStepCommand,
   createSaveScenarioCommand,
   type SimulationScenario,
   createSetCanvasPurposeCommand,
@@ -241,6 +242,7 @@ export type EditorControllerActions = {
   setCanvasSizeMode: (mode: CanvasSizeMode) => CommandResult;
   setCanvasFixedSize: (width: number, height: number) => CommandResult;
   setCanvasBackgroundColor: (color: string) => CommandResult;
+  setSequenceStep: (id: string, step: NodeInstance["sequence"] | null) => CommandResult;
   saveScenario: (scenario: SimulationScenario) => CommandResult;
   setCanvasPurpose: (purpose: CanvasPurpose) => CommandResult;
   setStyleRules: (id: string, rules: StyleRule[]) => CommandResult;
@@ -918,6 +920,8 @@ export function createEditorController(
       executeCreatedCommand(() => createSetCanvasFixedSizeCommand(width, height)),
     setCanvasBackgroundColor: (color) =>
       executeCreatedCommand(() => createSetCanvasBackgroundColorCommand(color)),
+    setSequenceStep: (id: string, step: NodeInstance["sequence"] | null) =>
+      executeCreatedCommand(() => createSetSequenceStepCommand(id, step)),
     saveScenario: (scenario: SimulationScenario) =>
       executeCreatedCommand(() => createSaveScenarioCommand(scenario)),
     setCanvasPurpose: (purpose) =>

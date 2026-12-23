@@ -1,4 +1,5 @@
 export * from "../commands";
+export { planSequence, sequenceFrames } from "../runtime/sequence";
 export {
   connectionPortAngleToOutward,
   connectionPortOutwardToAngle,

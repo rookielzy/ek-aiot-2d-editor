@@ -1336,6 +1336,43 @@ export async function verifyMultipleDevices(
   expect(result("1.1")).toMatch(/采样 命中|Sample Match/);
 }
 
+export async function verifySequence(
+  ...[container, , run, , read, setMode]: Parameters<typeof verifyRotation>
+) {
+  const { click, set, findControl } = rotationControls(container, run);
+  await click("simulateInputs");
+  await set("simulationValue-0", "42");
+  await click("saveStep");
+  expect(read().nodes[0]?.sequence?.inputs[0]?.value).toBe(42);
+  await click("simulateInputs");
+  await set("sequenceTarget", "measured");
+  await set("sequenceAfter", "device");
+  await set("sequenceRelation", "start");
+  await set("sequenceDelay", "500");
+  await click("saveStep");
+  expect(read().nodes[1]?.sequence).toMatchObject({
+    after: "device",
+    relation: "start",
+    delay: 500,
+  });
+  await click("simulateInputs");
+  const { frame } = manualFrames();
+  await click("playSequence");
+  await run(() => {
+    frame(0);
+    frame(499);
+  });
+  expect(findControl("stopSequence")).not.toBeNull();
+  await click("stopSequence");
+  expect(container.textContent).toMatch(/已停止|Stopped/);
+  await setMode("preview");
+  await click("simulateInputs");
+  expect(findControl("saveStep")).toBeNull();
+  await click("playSequence");
+  await setMode("display");
+  expect(findControl("playSequence")).toBeNull();
+  expect(findControl("stopSequence")).toBeNull();
+}
 export async function verifyScenario(
   ...[container, , run, history, read]: Parameters<typeof verifyRotation>
 ) {

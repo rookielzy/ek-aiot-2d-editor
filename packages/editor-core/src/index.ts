@@ -511,6 +511,8 @@ export { allowsIllustration } from "./types/schema";
 
 export type { SimulationScenario, ScenarioFrame, ScenarioInput } from "./types/scenario";
 export * from "./runtime/scenarioPlayer";
+export * from "./runtime/sequence";
+export * from "./runtime/sequenceEditor";
 
 export { type CustomEffect } from "./runtime/customEffect";
 
