@@ -1,0 +1,96 @@
+import type { ExportPngOptions } from "../stage/createStage/publicTypes";
+type Simulation = Extract<ExportPngOptions, { source: "simulation" }>;
+export type FrameSettings = { format: "zip" | "gif"; end: number; fps: number; loops: number };
+export async function exportFrames(
+  request: Simulation,
+  settings: FrameSettings,
+  capture: (request: Simulation) => Promise<Blob>,
+  progress?: (done: number, total: number) => void,
+) {
+  const { end, fps, loops } = settings;
+  const start = request.at;
+  const count = Math.ceil(((end - start) * fps) / 1000);
+
+  if (
+    request.source !== "simulation" ||
+    !request.frames.length ||
+    ![start, end, fps, loops].every(Number.isSafeInteger) ||
+    start < 0 ||
+    end <= start ||
+    end > 86400000 ||
+    fps < 1 ||
+    fps > 50 ||
+    loops < 1 ||
+    loops > 65535 ||
+    count > 600 ||
+    ![1, 2, 3].includes(request.pixelRatio)
+  )
+    throw new RangeError("0–86400000 ms · 1–50 fps · 1–65535 loops · ≤600 frames");
+  const { signal } = request;
+  signal?.throwIfAborted();
+  if (settings.format !== "zip" && settings.format !== "gif") throw new RangeError("PNG ZIP / GIF");
+  const codec = settings.format === "gif" ? await import("gifenc") : null;
+  const gif = codec?.GIFEncoder();
+  let size = "";
+  let bytes = 0;
+  const files: Record<string, Uint8Array> = {};
+  for (let i = 0; i < count; i++) {
+    signal?.throwIfAborted();
+    const blob = await capture({
+      ...request,
+      transparent: gif ? false : request.transparent,
+      maxPixels: 8_000_000,
+      at: start + (i * 1000) / fps,
+    });
+    signal?.throwIfAborted();
+    bytes += blob.size;
+    if (!blob.size || bytes > 128 * 1024 * 1024) throw new RangeError("PNG · 0–128 MiB");
+
+    if (codec && gif) {
+      const bitmap = await createImageBitmap(blob);
+      const canvas = document.createElement("canvas");
+      try {
+        signal?.throwIfAborted();
+        const { width, height } = bitmap;
+        const dimensions = width + "x" + height;
+        if (size && size !== dimensions) throw Error("GIF size changed");
+        size = dimensions;
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw Error("GIF · Canvas 2D");
+        ctx.drawImage(bitmap, 0, 0);
+        const data = ctx.getImageData(0, 0, width, height).data;
+        const palette = codec.quantize(data, 256);
+        // Round cumulative boundaries to centiseconds to avoid timing drift.
+        const until = Math.min(end - start, ((i + 1) * 1000) / fps);
+        const delay = 10 * Math.max(1, Math.round(until / 10) - Math.round((i * 100) / fps));
+        gif.writeFrame(codec.applyPalette(data, palette), width, height, {
+          palette,
+          delay,
+          repeat: loops === 1 ? -1 : loops - 1,
+        });
+        if (gif.bytesView().length > 128 * 1024 * 1024) throw new RangeError("GIF · 128 MiB");
+      } finally {
+        bitmap.close();
+        canvas.width = canvas.height = 0;
+      }
+    } else
+      files[String(i + 1).padStart(6, "0") + ".png"] = new Uint8Array(await blob.arrayBuffer());
+    signal?.throwIfAborted();
+    progress?.(i + 1, count);
+  }
+  signal?.throwIfAborted();
+  if (gif) {
+    gif.finish();
+    return new Blob([new Uint8Array(gif.bytesView())], { type: "image/gif" });
+  }
+  files["animation.json"] = new Uint8Array(
+    new TextEncoder().encode(JSON.stringify({ start, end, fps, loops })),
+  );
+  const { zipSync } = await import("fflate");
+  signal?.throwIfAborted();
+  return new Blob([new Uint8Array(zipSync(files, { level: 0, mtime: new Date(2000, 0, 1) }))], {
+    type: "application/zip",
+  });
+}

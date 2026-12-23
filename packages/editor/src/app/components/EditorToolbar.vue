@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  exportFrames,
   parseStillSource,
   stillPngFilename,
   stillPngOptions,
@@ -9,7 +10,7 @@ import {
   importProjectFile,
   type MaterialItem,
 } from "@ek-aiot/2d-editor-core";
-import { computed, ref } from "vue";
+import { computed, ref, onBeforeUnmount, watch } from "vue";
 
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
 import {
@@ -69,6 +70,15 @@ const scenarios = computed(() =>
     : [],
 );
 const choice = computed(() => parseStillSource(pngSource.value, pngTime.value, scenarios.value));
+
+const format = ref("png");
+const animation = computed(() => choice.value?.source === "simulation" && format.value !== "png");
+const end = ref(1000),
+  fps = ref(10),
+  loops = ref(1),
+  progress = ref("");
+onBeforeUnmount(cancelPng);
+watch(() => [props.mode, props.allowSimulation], cancelPng);
 function cancelPng() {
   job.value?.abort();
   job.value = undefined;
@@ -276,13 +286,36 @@ async function onExportPng(): Promise<void> {
       pngPixelRatio.value,
       controller.signal,
     );
-    const blob = await props.getPngBlob(pngPixelRatio.value, request);
+
+    progress.value = "";
+    const blob =
+      animation.value && request.source === "simulation"
+        ? await exportFrames(
+            request,
+            {
+              format: format.value === "zip" ? "zip" : "gif",
+              end: end.value,
+              fps: fps.value,
+              loops: loops.value,
+            },
+            (frame) => props.getPngBlob(pngPixelRatio.value, frame),
+            (done, total) => {
+              progress.value = done + "/" + total;
+            },
+          )
+        : await props.getPngBlob(pngPixelRatio.value, request);
     if (controller.signal.aborted) return;
-    downloadBlob(stillPngFilename(buildPngFilename(), request), blob);
+    downloadBlob(
+      animation.value
+        ? "simulation." + format.value
+        : stillPngFilename(buildPngFilename(), request),
+      blob,
+    );
     setIoMessage({
       kind: "success",
-      text:
-        request.source === "current"
+      text: animation.value
+        ? toolbarMessages.value.frameSaved
+        : request.source === "current"
           ? feedbackMessages.value.exportPngSuccess
           : toolbarMessages.value.pngSaved,
     });
@@ -554,11 +587,51 @@ function onZoomOut(): void {
           {{ toolbarMessages.pngSimulation }} · {{ s.name }}
         </option>
       </select>
+
+      <template v-if="pngSource.startsWith('simulation:')">
+        <select v-model="format" :aria-label="toolbarMessages.frameFormat" :disabled="exportingPng">
+          <option value="png">PNG</option>
+          <option value="zip">PNG ZIP</option>
+          <option value="gif">GIF</option>
+        </select>
+        <div v-if="format !== 'png'" class="flex flex-wrap items-center gap-2">
+          <label
+            >{{ toolbarMessages.frameEnd
+            }}<input
+              v-model.number="end"
+              class="w-24"
+              type="number"
+              min="1"
+              :disabled="exportingPng"
+          /></label>
+          <label
+            >FPS<input
+              v-model.number="fps"
+              class="w-14"
+              type="number"
+              min="1"
+              max="50"
+              :disabled="exportingPng"
+          /></label>
+          <label
+            >{{ toolbarMessages.frameLoops
+            }}<input
+              v-model.number="loops"
+              class="w-16"
+              type="number"
+              min="1"
+              max="65535"
+              :disabled="exportingPng"
+          /></label>
+          <span>{{ toolbarMessages.frameHint }}</span
+          ><output v-if="exportingPng">{{ progress }}</output>
+        </div>
+      </template>
       <label v-if="pngSource.startsWith('simulation:')"
-        >{{ toolbarMessages.pngTime }}
+        >{{ format === "png" ? toolbarMessages.pngTime : toolbarMessages.frameStart }}
         <input v-model.number="pngTime" type="number" min="0" class="w-24" :disabled="exportingPng"
       /></label>
-      <label class="inline-flex items-center gap-1"
+      <label v-if="!animation || format !== 'gif'" class="inline-flex items-center gap-1"
         ><input
           v-model="transparent"
           type="checkbox"
@@ -582,7 +655,7 @@ function onZoomOut(): void {
         :aria-description="pngSource === 'current' ? toolbarMessages.pngFrameHint : undefined"
         @click="onExportPng"
       >
-        {{ toolbarMessages.exportPng }}
+        {{ animation ? toolbarMessages.frameExport : toolbarMessages.exportPng }}
       </button>
       <slot />
       <div

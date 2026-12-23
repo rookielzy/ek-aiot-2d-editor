@@ -88,6 +88,7 @@ export interface ConnectionRouteWaypointsCommitPayload {
 export type ConnectionRerouteRequestPayload = ConnectionRouteWaypointsCommitPayload;
 
 export type ExportPngOptions = {
+  maxPixels?: number;
   pixelRatio: number;
   transparent?: boolean;
   signal?: AbortSignal;

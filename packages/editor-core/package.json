@@ -30,6 +30,8 @@
   "devDependencies": {
     "@ek-aiot/uuid": "workspace:*",
     "@types/node": "^24.10.1",
+    "fflate": "0.8.2",
+    "gifenc": "1.0.3",
     "jsdom": "^29.0.2",
     "konva": "^10.2.0",
     "typescript": "~5.9.3",

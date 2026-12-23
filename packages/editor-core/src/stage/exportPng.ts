@@ -133,6 +133,11 @@ export function createPngExporter(params: {
       messages,
     );
 
+    if (
+      options.maxPixels !== undefined &&
+      exportWidth * exportHeight * pixelRatio ** 2 > options.maxPixels
+    )
+      throw new RangeError(messages.canvasTooLarge);
     const preparedResult = params.prepareUnderlayExport?.({
       pixelRatio,
       maxExportCanvasSize: MAX_EXPORT_CANVAS_SIZE,

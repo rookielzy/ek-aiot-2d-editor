@@ -202,6 +202,19 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
       expect.stringContaining("simulation-0ms.png"),
       expect.any(Blob),
     );
+    const format = container.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!;
+    await act(async () => {
+      format.value = "zip";
+      format.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click(buttonByText(container, "Export animation"));
+    await vi.waitFor(() =>
+      expect(downloadBlob).toHaveBeenCalledWith(expect.stringContaining(".zip"), expect.any(Blob)),
+    );
+    expect(stage.exportPng).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "simulation", at: 900 }),
+    );
+    expect(stage.seekSimulation).not.toHaveBeenCalled();
     await act(async () => root.unmount());
   });
   it("warns English viewers about live readings before and after exporting the frame", async () => {

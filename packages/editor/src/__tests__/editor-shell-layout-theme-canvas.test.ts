@@ -1714,6 +1714,15 @@ it("exports a saved scenario without seeking the active player", async () => {
       }),
     );
     expect(stage.seekSimulation).not.toHaveBeenCalled();
+    await ui.input("导出格式", "zip");
+    await ui.input("结束时间 (ms)", "1750");
+    vi.mocked(stage.exportPng).mockImplementationOnce(() => new Promise(() => {}));
+    await ui.click("导出动画");
+    const pending = vi.mocked(stage.exportPng).mock.calls.at(-1)![0];
+    expect(pending).toMatchObject({ source: "simulation", at: 1250 });
+    await ui.click("取消导出");
+    expect(pending.signal?.aborted).toBe(true);
+    expect(stage.seekSimulation).not.toHaveBeenCalled();
     ui.state.allowSimulation = false;
     await nextTick();
     expect(ui.button("导出 PNG").disabled).toBe(true);

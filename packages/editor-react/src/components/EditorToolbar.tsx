@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  exportFrames,
   parseStillSource,
   stillPngFilename,
   stillPngOptions,
@@ -10,7 +11,7 @@ import {
   type MaterialItem,
 } from "@ek-aiot/2d-editor-core";
 import { EditorMode, EditorTool, parseEditorDocumentJson } from "@ek-aiot/2d-editor-core";
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
 import { useEditorController, useEditorSnapshot } from "../hooks/useEditorController";
 import type { EditorController } from "../controller/editorController";
@@ -108,6 +109,17 @@ export function EditorToolbar({
       ? (snapshot.document.canvas.motion?.scenarios ?? [])
       : [];
   const choice = parseStillSource(pngSource, pngTime, scenarios);
+
+  const [format, setFormat] = useState("png");
+  const animation = choice?.source === "simulation" && format !== "png";
+  const [end, setEnd] = useState(1000),
+    [fps, setFps] = useState(10),
+    [loops, setLoops] = useState(1),
+    [progress, setProgress] = useState("");
+  useEffect(() => () => job?.abort(), [job]);
+  useEffect(() => {
+    setJob(undefined);
+  }, [snapshot.mode, allowSimulation]);
   const readonlyMode = snapshot.mode !== EditorMode.EDIT;
   const selectedCount = snapshot.selectedNodeIds.length;
   const activeTool = snapshot.session.activeTool;
@@ -274,13 +286,27 @@ export function EditorToolbar({
         pngPixelRatio,
         controller.signal,
       );
-      const blob = await getPngBlob(pngPixelRatio, request);
+
+      setProgress("");
+      const blob =
+        animation && request.source === "simulation"
+          ? await exportFrames(
+              request,
+              { format: format === "zip" ? "zip" : "gif", end, fps, loops },
+              (frame) => getPngBlob(pngPixelRatio, frame),
+              (done, total) => setProgress(done + "/" + total),
+            )
+          : await getPngBlob(pngPixelRatio, request);
       if (controller.signal.aborted) return;
-      downloadBlob(stillPngFilename(buildPngFilename(), request), blob);
+      downloadBlob(
+        animation ? "simulation." + format : stillPngFilename(buildPngFilename(), request),
+        blob,
+      );
       setIoMessage({
         kind: "success",
-        text:
-          request.source === "current"
+        text: animation
+          ? messages.toolbar.frameSaved
+          : request.source === "current"
             ? messages.feedback.exportPngSuccess
             : messages.toolbar.pngSaved,
       });
@@ -589,7 +615,7 @@ export function EditorToolbar({
         </select>
         {pngSource.startsWith("simulation:") && (
           <label>
-            {messages.toolbar.pngTime}{" "}
+            {format === "png" ? messages.toolbar.pngTime : messages.toolbar.frameStart}{" "}
             <input
               type="number"
               min="0"
@@ -600,16 +626,74 @@ export function EditorToolbar({
             />
           </label>
         )}
-        <label className="inline-flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={transparent}
-            onChange={(e) => setTransparent(e.target.checked)}
-            disabled={exportingPng}
-            aria-label={messages.toolbar.pngTransparent}
-          />
-          {messages.toolbar.pngTransparent}
-        </label>
+
+        {pngSource.startsWith("simulation:") && (
+          <>
+            <select
+              value={format}
+              onChange={(e) => setFormat(e.target.value)}
+              aria-label={messages.toolbar.frameFormat}
+              disabled={exportingPng}
+            >
+              <option value="png">PNG</option>
+              <option value="zip">PNG ZIP</option>
+              <option value="gif">GIF</option>
+            </select>
+            {format !== "png" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label>
+                  {messages.toolbar.frameEnd}
+                  <input
+                    value={Number.isFinite(end) ? end : ""}
+                    onChange={(e) => setEnd(e.target.valueAsNumber)}
+                    className="w-24"
+                    type="number"
+                    min="1"
+                    disabled={exportingPng}
+                  />
+                </label>
+                <label>
+                  FPS
+                  <input
+                    value={Number.isFinite(fps) ? fps : ""}
+                    onChange={(e) => setFps(e.target.valueAsNumber)}
+                    className="w-14"
+                    type="number"
+                    min="1"
+                    max="50"
+                    disabled={exportingPng}
+                  />
+                </label>
+                <label>
+                  {messages.toolbar.frameLoops}
+                  <input
+                    value={Number.isFinite(loops) ? loops : ""}
+                    onChange={(e) => setLoops(e.target.valueAsNumber)}
+                    className="w-16"
+                    type="number"
+                    min="1"
+                    max="65535"
+                    disabled={exportingPng}
+                  />
+                </label>
+                <span>{messages.toolbar.frameHint}</span>
+                {exportingPng && <output>{progress}</output>}
+              </div>
+            )}
+          </>
+        )}
+        {(!animation || format !== "gif") && (
+          <label className="inline-flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={transparent}
+              onChange={(e) => setTransparent(e.target.checked)}
+              disabled={exportingPng}
+              aria-label={messages.toolbar.pngTransparent}
+            />
+            {messages.toolbar.pngTransparent}
+          </label>
+        )}
         {job && (
           <button
             type="button"
@@ -632,7 +716,7 @@ export function EditorToolbar({
             void onExportPng();
           }}
         >
-          {messages.toolbar.exportPng}
+          {animation ? messages.toolbar.frameExport : messages.toolbar.exportPng}
         </button>
 
         {children}

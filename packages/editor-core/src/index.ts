@@ -548,3 +548,5 @@ export * from "./materials/projectPackage";
 export * from "./runtime/timeline";
 
 export { planProcessTrace } from "./runtime/processTrace";
+
+export * from "./runtime/frameExport";
