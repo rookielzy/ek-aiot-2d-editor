@@ -5291,6 +5291,8 @@ it("drives isolated Rive inputs on the stage clock and restores the node cover",
     expect(b.inputs.Running.value).toBe(false);
     expect(a.advanceAndDraw).toHaveBeenLastCalledWith(0.5);
     handle.setMotionViewer({ paused: true });
+    handle.setBindingValues({}, { device: { mode: null }, other: { mode: 0 } });
+    expect(image()[0]?.image()).toBe(a.canvas);
     handle.setBindingValues({}, { device: { mode: 0 }, other: { mode: 0 } });
     expect(a.inputs.Running.value).toBe(true);
     handle.setMotionViewer({});
@@ -5300,10 +5302,46 @@ it("drives isolated Rive inputs on the stage clock and restores the node cover",
     expect(a.dispose).toHaveBeenCalledOnce();
     expect(b.dispose).toHaveBeenCalledOnce();
     handle.setMotionViewer({});
-    handle.setNodes([node]);
+    handle.setNodes([{ ...node, name: "Replacement" }]);
     expect(create.mock.results[3]!.value.dispose).toHaveBeenCalledOnce();
-    handle.destroy();
     expect(create.mock.results[2]!.value.dispose).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledTimes(5);
+    handle.destroy();
+    expect(create.mock.results[4]!.value.dispose).toHaveBeenCalledOnce();
+  } finally {
+    off();
+  }
+});
+
+it("isolates Rive playback across stages with identical node IDs", () => {
+  const first = setup().handle;
+  const second = setup().handle;
+  const node = device();
+  node.motion = { custom: { id: "fan", version: "1", params: {} } };
+  const off = registerRiveEffect({
+    id: "fan",
+    version: "1",
+    label: "Fan",
+    targets: ["rect"],
+    fields: [],
+    create: () => ({
+      canvas: document.createElement("canvas"),
+      inputs: {},
+      advanceAndDraw: vi.fn(),
+      dispose: vi.fn(),
+    }),
+  });
+  try {
+    for (const stage of [first, second]) {
+      stage.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+      stage.setNodes([node]);
+      stage.setMode(EditorMode.DISPLAY);
+    }
+    const surface = () => second.stage.findOne<Konva.Image>(".custom-surface")!.image();
+    const canvas = surface();
+    expect(first.stage.findOne<Konva.Image>(".custom-surface")!.image()).not.toBe(canvas);
+    first.destroy();
+    expect(surface()).toBe(canvas);
   } finally {
     off();
   }

@@ -1,5 +1,10 @@
 import Konva from "konva";
-import { effectKey, resolveEffect, type MotionEffect } from "../../runtime/customEffect";
+import {
+  effectKey,
+  motionEffects,
+  resolveEffect,
+  type MotionEffect,
+} from "../../runtime/customEffect";
 import { motionInputs, motionIssueKey, type NodeInstance } from "../../types/schema";
 import type { BindingRuntimeValue, FeedbackIssues, NodeBindingValues } from "../../types/runtime";
 import type { NodeRenderRef, StageUiMessages } from "../types";
@@ -9,8 +14,7 @@ import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
 type Instance = {
   marker: Konva.Text;
   surface?: Konva.Image;
-  width: number;
-  height: number;
+  node: NodeInstance;
   owner: Konva.Group;
   key: string;
   seconds: number;
@@ -39,10 +43,10 @@ function release(item: Instance) {
     /* A failing host cleanup must not block the next instance. */
   }
 }
-function show(item: Instance, text: string) {
-  item.marker.getParent()?.show();
+function show(item: Instance, text: string, transform = { x: 0, y: 0, rotation: 0, opacity: 1 }) {
+  item.surface?.hide();
   item.marker.text(text);
-  item.marker.getParent()?.setAttrs({ x: 0, y: 0, rotation: 0, opacity: 1 });
+  item.marker.getParent()?.setAttrs({ ...transform, visible: true });
 }
 export function createCustomPlayback(
   rate: (id: string) => number,
@@ -68,22 +72,19 @@ export function createCustomPlayback(
           }
           item.surface.setAttrs({
             image: result.canvas,
-            width: item.width,
-            height: item.height,
+            width: item.node.visual.width,
+            height: item.node.visual.height,
             visible: true,
           });
         } else item.surface?.hide();
         return;
       }
-      item.surface?.hide();
       if (typeof result === "string") show(item, result);
       else {
         const { text, x = 0, y = 0, rotation = 0, opacity = 1 } = result;
         if (typeof text !== "string" || ![x, y, rotation, opacity].every(Number.isFinite))
           throw Error();
-        item.marker.getParent()?.show();
-        item.marker.text(text);
-        item.marker.getParent()?.setAttrs({ x, y, rotation, opacity });
+        show(item, text, { x, y, rotation, opacity });
       }
     } catch {
       release(item);
@@ -108,7 +109,11 @@ export function createCustomPlayback(
     labels = messages.rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
     if (!readingsOnly)
       for (const [id, item] of items)
-        if (!nodes.get(id)?.motion?.custom || renders.get(id)?.group !== item.owner)
+        if (
+          !nodes.get(id)?.motion?.custom ||
+          renders.get(id)?.group !== item.owner ||
+          (item.surface && nodes.get(id) !== item.node)
+        )
           remove(id, item);
     for (const id of (readingsOnly ? items : nodes).keys()) {
       const node = nodes.get(id);
@@ -123,8 +128,7 @@ export function createCustomPlayback(
         item = {
           marker: badge(owner, { x: 0, y: 0 }, "", "custom-effect"),
           owner,
-          width: node.visual.width,
-          height: node.visual.height,
+          node,
           key,
           seconds: 0,
           speed: 0,
@@ -138,6 +142,20 @@ export function createCustomPlayback(
           property: propertyId!,
           issueKey: motionIssueKey(id, { propertyId: propertyId! }),
         }));
+      item.node = node;
+      const isStatic = (!illustrations && !item.inputs.length) || staticMode(id);
+      // Freeze the displayed frame even if readings expire. Unregistration still takes priority.
+      if (
+        item.surface &&
+        !isStatic &&
+        !rate(id) &&
+        item.key === key &&
+        item.effect &&
+        motionEffects().includes(item.effect)
+      ) {
+        item.speed = 0;
+        continue;
+      }
       let changed = false;
       let problem: FeedbackIssues[string] | "empty" | "wrongType" | undefined;
       for (const input of item.inputs) {
@@ -159,8 +177,6 @@ export function createCustomPlayback(
         const v = values?.[id]?.[property];
         return typeof v === "number" ? v : undefined;
       });
-      item.width = node.visual.width;
-      item.height = node.visual.height;
       item.key = key;
       if (typeof result === "string" || problem) {
         release(item);
@@ -178,7 +194,6 @@ export function createCustomPlayback(
         item.seconds = 0;
         item.failed = false;
       }
-      const isStatic = (!illustrations && !item.inputs.length) || staticMode(id);
       if (item.isStatic !== isStatic) item.failed = false;
       item.isStatic = isStatic;
       if (item.failed) continue;
@@ -186,7 +201,6 @@ export function createCustomPlayback(
       if (isStatic) release(item);
       else {
         item.speed = rate(id);
-        if (!item.speed && item.surface) continue;
         try {
           item.player ??= result.effect.create({
             id,
