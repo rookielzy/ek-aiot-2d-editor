@@ -1,4 +1,5 @@
-import type { StageImage } from "./imageCache";
+import { ROTATION_FEEDBACK_LABELS } from "../runtime/rotation";
+import { CoverBudgetError, loadLayers, type StageImage } from "./imageCache";
 import { bitmapSources } from "../materials/bitmapLayers";
 import { RotorFace } from "./createStage/pumpImpeller";
 import Konva from "konva";
@@ -305,6 +306,21 @@ export function createNodeRenderer(params: {
         image.visible(!layered && state !== null);
         placeholder.fill(layered || current ? "rgba(0,0,0,0)" : uiTheme.placeholderFill);
       }
+      function warn(name: string, text: string) {
+        if (params.isStageDestroyed() || !image.getParent()) return;
+
+        group.add(
+          new Konva.Text({
+            name,
+            text,
+            width: image.width(),
+            fontSize: 12,
+            fill: uiTheme.warning,
+            listening: false,
+          }),
+        );
+        params.requestWorldDraw();
+      }
       const src = params.resolveSrcForNodeType(node.type);
       if (renderType === "image" && node.bitmapLayers) {
         const sources = bitmapSources(node.bitmapLayers, src, (type) =>
@@ -312,22 +328,14 @@ export function createNodeRenderer(params: {
             ? params.resolveSrcForNodeType(type)
             : null,
         );
-        function warn() {
-          if (params.isStageDestroyed() || !image.getParent()) return;
-          const messages = params.getUiMessages();
-          group.add(
-            new Konva.Text({
-              name: "bitmap-warning",
-              text: messages.rotationFeedback?.bitmapFailed ?? messages.materialWarning.title,
-              width: image.width(),
-              fontSize: 12,
-              fill: uiTheme.warning,
-              listening: false,
-            }),
+        function warnLayers(error?: Error) {
+          const labels = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
+          warn(
+            "bitmap-warning",
+            error instanceof CoverBudgetError ? labels.coverBudget : labels.bitmapFailed,
           );
-          params.requestWorldDraw();
         }
-        if (!sources) warn();
+        if (!sources) warnLayers();
         else {
           const face = new RotorFace({ listening: false, visible: false });
           group.add(face);
@@ -355,10 +363,7 @@ export function createNodeRenderer(params: {
             setStateImage(state);
             params.requestWorldDraw();
           }
-          const cached = sources.map((s) => params.getCachedImage(s, group));
-          if (cached.every((img) => img !== undefined)) show(cached);
-          else
-            void Promise.all(sources.map((s) => params.loadHtmlImage(s, group))).then(show, warn);
+          loadLayers(params, group, sources, show, warnLayers);
         }
       }
 
@@ -377,10 +382,12 @@ export function createNodeRenderer(params: {
               setStateImage(state);
               params.requestWorldDraw();
             })
-            .catch(() => {
-              if (params.isStageDestroyed()) return;
-              if (!image.getParent()) return;
-              params.requestWorldDraw();
+            .catch((error: unknown) => {
+              const labels = params.getUiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
+              warn(
+                "cover-warning",
+                error instanceof CoverBudgetError ? labels.coverBudget : labels.coverFailed,
+              );
             });
         }
       }

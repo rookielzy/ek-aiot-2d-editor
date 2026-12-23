@@ -4605,13 +4605,16 @@ it("freezes animated covers and releases sources on failure, page change and des
     images.push(img);
     return img;
   });
-  const { handle } = setup(true, (type) => ({
-    type,
-    name: type,
-    category: MaterialCategory.HVAC,
-    thumbnail: "",
-    defaultVisual: { renderType: "image", width: 100, height: 60, src: type },
-  }));
+  const create = () =>
+    setup(true, (type) => ({
+      type,
+      name: type,
+      category: MaterialCategory.HVAC,
+      thumbnail: "",
+      defaultVisual: { renderType: "image", width: 100, height: 60, src: type },
+    }));
+  const { handle } = create();
+  const other = create().handle;
   const open = (type: string) => {
     handle.setNodes([{ ...device(), type }]);
     return images.find((i) => i.getAttribute("src") === type)!;
@@ -4630,21 +4633,36 @@ it("freezes animated covers and releases sources on failure, page change and des
       handle.setMotionViewer({ mode });
       expect(shape.image()).toBe(cover);
     }
+    handle.setMotionPaused(true);
+    expect(shape.image()).toBe(cover);
+    handle.setMotionPaused(false);
     handle.setNodes([]);
     expect(cover.width).toBe(0);
   }
   const huge = open("large.webp");
   Object.defineProperties(huge, { naturalWidth: { value: 5000 }, naturalHeight: { value: 5000 } });
   huge.dispatchEvent(new Event("load"));
+  await Promise.resolve();
+  await Promise.resolve();
+  const warning = () => handle.stage.findOne<Konva.Text>(".cover-warning")?.text();
+  expect(warning()).toContain("64 MiB");
   expect(huge.getAttribute("src")).toBeNull();
   const broken = open("missing.gif");
   broken.dispatchEvent(new Event("error"));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(warning()).toContain("加载失败");
   expect(broken.getAttribute("src")).toBeNull();
   const pending = open("late.webp");
   handle.setNodes([]);
   expect(pending.onload).toBeNull();
   const last = open("last.gif");
+  other.setNodes([{ ...device(), type: "last.gif" }]);
+  const independent = images.find((i) => i !== last && i.getAttribute("src") === "last.gif")!;
   handle.destroy();
+  expect(independent.getAttribute("src")).toBe("last.gif");
+  other.destroy();
+  expect(independent.getAttribute("src")).toBeNull();
   expect(last.getAttribute("src")).toBeNull();
   vi.unstubAllGlobals();
 });

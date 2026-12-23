@@ -1,4 +1,4 @@
-import type { StageImage } from "../imageCache";
+import { CoverBudgetError, type StageImage } from "../imageCache";
 import Konva from "konva";
 import type { NodeInstance, StyleRule } from "../../types/schema";
 import type { BindingValues, FeedbackIssues } from "../../types/runtime";
@@ -96,10 +96,11 @@ export function mountDeviceStates(
     const visual = assets.resolveMaterialByType?.(source)?.defaultVisual;
     const src = hidePanel ? visual?.panelOffSrc : visual?.src;
     setImage(null);
-    const fail = () => {
+    const fail = (error?: Error) => {
+      const reason = error instanceof CoverBudgetError ? labels.coverBudget : labels.imageFailed;
       if (!overlay.getParent()) return;
       marker.text(
-        [text, labels.imageFailed + " · " + source + (hidePanel ? " · " + labels.panelVisible : "")]
+        [text, reason + " · " + source + (hidePanel ? " · " + labels.panelVisible : "")]
           .filter(Boolean)
           .join(" · "),
       );

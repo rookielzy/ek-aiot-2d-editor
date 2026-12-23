@@ -1,4 +1,4 @@
-import type { StageImage } from "../imageCache";
+import { loadLayers, type StageImage } from "../imageCache";
 import { svgLayers, SVG_DATA_PREFIX } from "../../materials/svgImport";
 import type { NodeRenderRef } from "../types";
 import type { ImageCacheHandle } from "../imageCache";
@@ -60,12 +60,9 @@ function mountSvgLayers(
     face.show();
     face.getLayer()?.batchDraw();
   }
-  const cached = sources.map((s) => cache.getCachedImage(s, render.group));
-  if (cached.every((img) => img !== undefined)) show(cached);
-  else
-    void Promise.all(sources.map((s) => cache.loadHtmlImage(s, render.group))).then(show, () => {
-      /* Keep the static image. */
-    });
+  loadLayers(cache, render.group, sources, show, () => {
+    /* Keep the static image. */
+  });
 
   return { face, rotor, pivot, restore: () => render.setStateImage?.() };
 }

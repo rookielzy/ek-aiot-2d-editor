@@ -8,6 +8,8 @@ type Entry = {
   cancel?: () => void;
 };
 
+export class CoverBudgetError extends Error {}
+
 const budget = 64 * 1024 * 1024;
 
 // Opaque URLs (including blob URLs) may also contain GIF or WebP.
@@ -44,12 +46,12 @@ export function createImageCache() {
         if (detach) img.removeAttribute("src");
         entry.cancel = undefined;
       }
-      function fail() {
+      function fail(reason = new Error("Image unavailable")) {
         finish(true);
         entries.delete(src);
-        reject(new Error("Image unavailable or cover budget exceeded"));
+        reject(reason);
       }
-      entry.cancel = img.onerror = fail;
+      entry.cancel = img.onerror = () => fail();
       img.onload = () => {
         if (!needsCover(src)) {
           finish(false);
@@ -60,7 +62,8 @@ export function createImageCache() {
         const w = img.naturalWidth,
           h = img.naturalHeight;
         const size = w * h * 4;
-        if (!size || bytes + size > budget) return fail();
+        if (!size) return fail();
+        if (bytes + size > budget) return fail(new CoverBudgetError());
         const cover = document.createElement("canvas");
         cover.width = w;
         cover.height = h;
@@ -94,4 +97,16 @@ export function createImageCache() {
     }
   }
   return { getCachedImage, loadHtmlImage, prune };
+}
+
+export function loadLayers(
+  cache: Pick<ImageCacheHandle, "getCachedImage" | "loadHtmlImage">,
+  owner: Konva.Group,
+  sources: readonly string[],
+  show: (images: StageImage[]) => void,
+  fail: (error: Error) => void,
+) {
+  const cached = sources.map((src) => cache.getCachedImage(src, owner));
+  if (cached.every((img) => img !== undefined)) show(cached);
+  else void Promise.all(sources.map((src) => cache.loadHtmlImage(src, owner))).then(show, fail);
 }
