@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  registerLottieEffect,
   registerRiveEffect,
   inspectSvg,
   preflightProjectMaterials,
@@ -204,6 +205,50 @@ it("reports a missing Rive version without packaging the host or losing bindings
     const reopened = openProjectPackage(file);
     expect(reopened.document).toEqual(doc);
     expect(reopened.issues).toEqual([node.id + "/pump@2"]);
+  } finally {
+    remove();
+  }
+});
+
+it("reopens Lottie bindings without the host resource and reports the exact missing version", async () => {
+  const { doc, catalog } = fixture();
+  const node = doc.nodes[0]!;
+  node.motion = {
+    custom: { id: "flow", version: "1", params: { progress: { propertyId: "level" } } },
+  };
+  const def = {
+    id: "flow",
+    version: "1",
+    label: "Flow",
+    targets: [node.type],
+    playback: "progress" as const,
+    json: JSON.stringify({
+      v: "5.7.1",
+      nm: "PrivateFlow",
+      w: 30,
+      h: 30,
+      ip: 0,
+      op: 30,
+      fr: 30,
+      layers: [{ ty: 4, shapes: [] }],
+    }),
+    create() {
+      throw Error("Unexpected player");
+    },
+  };
+  const off = registerLottieEffect(def);
+  let file: string;
+  try {
+    file = await exportProjectPackage(doc, catalog);
+    expect(file).not.toContain("PrivateFlow");
+    expect(openProjectPackage(file).issues).toEqual([]);
+  } finally {
+    off();
+  }
+  expect(openProjectPackage(file).document).toEqual(doc);
+  const remove = registerLottieEffect({ ...def, version: "2" });
+  try {
+    expect(openProjectPackage(file).issues).toEqual([node.id + "/flow@1"]);
   } finally {
     remove();
   }

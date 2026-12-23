@@ -79,3 +79,31 @@ export function installPump(openPump: RiveEffect["create"]) {
 ### 成本参考
 
 Windows、Node 22.20.0 下，单独用 TypeScript 转译 riveEffect.ts 为 ES2023 ESM，移除注释后 1666 字节，Node gzip 默认压缩后 623 字节。未新增包依赖。两个输入每帧变化、绘制函数为空时，预热一轮再计时五轮，每轮 10 万次 frame 调用，中位数 10.0 ms。此测量仅覆盖适配器。实际部署还需计入共享 Stage 的改动、宿主运行时、文件、WASM 和绘制成本。每个活跃实例各有一张画布，按 512 × 512 RGBA 估算，单份像素缓冲约 1 MiB。
+
+## 可选 Lottie 分段动画
+
+核心、Vue 和 React 都导出 `registerLottieEffect`。宿主提供本地 JSON 文本和可信的纯 Canvas 播放器。使用关闭表达式、外部加载和自动播放的实现。每个节点收到独立数据，播放器同步绘制指定帧，由 Stage 控制时间。例如已有支持 `goToAndStop` 的宿主播放器时，可以这样接入。
+
+```ts
+import { registerLottieEffect, type LottieEffect } from "@ek-aiot/2d-editor-core";
+
+export function installFlow(json: string, create: LottieEffect["create"]) {
+  return registerLottieEffect({
+    id: "plant.flow",
+    version: "1",
+    targets: ["rect"],
+    label: "流量",
+    json,
+    playback: "segment",
+    create,
+  });
+}
+```
+
+在 `create(target, animationData)` 内用通过检查的数据初始化播放器，返回 `{ canvas, seek: frame => player.goToAndStop(frame, true), dispose: () => player.destroy() }`。创建失败时宿主负责清理部分初始化的资源。示意动画使用工艺示意画布。静态模式释放播放器，显示原节点作为封面。卸载时调用注册返回的函数。
+
+- 默认 `segment` 使用自定义效果表单中的整数 `start` 和 `end`，从 0 起算，相对于入点，两端均包含，按资源帧率循环。10 fps 下 3 至 8 的片段在 500 ms 到达 8，600 ms 回到 3。
+- 另用独立标识注册 `progress`，将同名参数绑定到 0 至 1 的测点或填常量定位。1 对应出点前最后一帧。暂停冻结，恢复采用最新值。
+- 工程包只保存身份、版本和参数。接收方需注册同版本、同模式和相同资源。缺版按预检中的节点和效果版本修复。更换资源或模式时递增版本。
+
+注册入口接受受限的 Lottie 5.x.y 二维矢量 JSON，支持组、变换、椭圆、矩形、路径、填充和描边。仅接受白名单字段，导出时去掉额外元数据。拒绝表达式、外部资源、图片、文字、预合成、分包加载和非空标记。大小上限为 200 万 UTF-16 代码单元，最多 256 层、4096 × 4096、240 fps。注册错误指出版本、范围或不支持的字段。该检查不替代播放器的数据完整性校验。未注册无需安装播放器。

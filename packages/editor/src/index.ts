@@ -444,4 +444,5 @@ export type {
 } from "@ek-aiot/2d-editor-core";
 
 export { registerRiveEffect, type RiveEffect } from "@ek-aiot/2d-editor-core";
+export { registerLottieEffect, type LottieEffect } from "@ek-aiot/2d-editor-core";
 export { registerMotionEffect, type MotionEffect } from "@ek-aiot/2d-editor-core";

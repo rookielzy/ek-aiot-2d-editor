@@ -1,5 +1,6 @@
 import { processDocument } from "./pipePlaybackFixture";
 import {
+  registerLottieEffect,
   registerRiveEffect,
   createHeadlessEditor,
   inspectSvg,
@@ -5395,5 +5396,93 @@ it("keeps the Rive cover on resource failure and retries on exact registration",
     expect(handle.stage.find(".custom-surface")).toHaveLength(0);
   } finally {
     broken();
+  }
+});
+
+const lottie = {
+  id: "flow",
+  version: "1",
+  label: "Flow",
+  targets: ["rect"],
+  json: JSON.stringify({
+    v: "5.10.0",
+    ip: 10,
+    op: 60,
+    fr: 10,
+    w: 80,
+    h: 80,
+    layers: [{ ty: 4, shapes: [{ ty: "el", s: { a: 0, k: [10, 10] } }] }],
+  }),
+  create: () => ({ canvas: document.createElement("canvas"), seek: vi.fn(), dispose: vi.fn() }),
+};
+it("rejects unsafe or unsupported Lottie before creating a player", () => {
+  const create = vi.fn(lottie.create);
+  for (const [change, reason] of [
+    [{ v: undefined }, /version/],
+    [{ assets: [{ p: "https://example.org/a.png" }] }, /assets/],
+    [{ layers: [{ ty: 4, ks: { o: { x: "alert(1)" } } }] }, /layers.*x/],
+    [{ layers: [{ ty: 5 }] }, /layers.*ty/],
+    [{ segments: [{ time: 1 }] }, /segments/],
+  ] as const) {
+    expect(() =>
+      registerLottieEffect({
+        ...lottie,
+        create,
+        json: JSON.stringify({ ...JSON.parse(lottie.json), ...change }),
+      }),
+    ).toThrow(reason);
+  }
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("seeks Lottie progress and loops an independent segment on the stage clock", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  const bound = lottie.create(),
+    loop = lottie.create();
+  const off = registerLottieEffect({ ...lottie, playback: "progress", create: () => bound });
+  const stop = registerLottieEffect({ ...lottie, id: "loop", create: () => loop });
+  try {
+    const node = device();
+    node.motion = {
+      custom: { id: "flow", version: "1", params: { progress: { propertyId: "level" } } },
+    };
+    handle.setNodes([
+      node,
+      {
+        ...device(),
+        id: "other",
+        motion: { custom: { id: "loop", version: "1", params: { start: 3, end: 8 } } },
+      },
+    ]);
+    handle.setMode(EditorMode.DISPLAY);
+    handle.setBindingValues({}, { device: { level: 1 } });
+    frame(0);
+    expect(bound.seek).toHaveBeenLastCalledWith(49);
+    expect(loop.seek).toHaveBeenLastCalledWith(3);
+    frame(500);
+    expect(loop.seek).toHaveBeenLastCalledWith(8);
+    handle.setMotionViewer({ paused: true });
+    handle.setBindingValues({}, { device: { level: 0 } });
+    frame(1000);
+    expect(bound.seek).toHaveBeenLastCalledWith(49);
+    expect(loop.seek).toHaveBeenLastCalledWith(8);
+    handle.setMotionViewer({});
+    expect(bound.seek).toHaveBeenLastCalledWith(0);
+    frame(1100);
+    frame(1200);
+    expect(loop.seek).toHaveBeenLastCalledWith(3);
+    handle.setMotionViewer({ objects: { device: { mode: "static" } } });
+    expect(bound.dispose).toHaveBeenCalledOnce();
+    expect(handle.stage.find(".custom-surface")).toHaveLength(1);
+    handle.destroy();
+    expect(loop.dispose).toHaveBeenCalledOnce();
+    loop.seek.mockClear();
+    frame(1500);
+    expect(loop.seek).not.toHaveBeenCalled();
+  } finally {
+    off();
+    stop();
   }
 });
