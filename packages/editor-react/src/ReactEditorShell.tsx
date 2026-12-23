@@ -1199,6 +1199,7 @@ function ReactEditorShellContent({
                           editable: () => editableRef.current && !rotationEditor.getSnapshot(),
                           devices: (id, signal) =>
                             dataService.readDeviceEndpoint?.(id, "deviceList", signal),
+                          locale: locale ?? "zh-CN",
                           lookup: (c, d) => dataService.getDeviceRealtime(c, d).device,
                           copy: (command) => edit((actions) => actions.execute(command))?.status,
                           apply: (keys, action) =>

@@ -34,7 +34,7 @@ export function sequenceTargets(doc: ReadonlyEditorDocument, rows: SimulationRow
 
 type Labels = (typeof import("./simulation").simulationLabels)["en-US"];
 type Problem = {
-  error: "missing" | "time" | "input" | "cycle" | "unreachable";
+  error: "missing" | "time" | "input" | "cycle" | "unreachable" | "timeoutStop";
   id: string;
   after?: string;
 };
@@ -81,6 +81,7 @@ export function planSequence(doc: ReadonlyEditorDocument, signals?: Signals) {
   const starts = new Map<string, number>();
   const visited = new Set<string>();
   const waiting = new Map<string, number>();
+  let guaranteedStop = Infinity;
   let duration = 0,
     stopAt = Infinity,
     nextDeadline = Infinity;
@@ -145,8 +146,14 @@ export function planSequence(doc: ReadonlyEditorDocument, signals?: Signals) {
             issues.push({ error: "time", id });
             continue;
           }
-          if (step.onTimeout === "stop") stopAt = Math.min(stopAt, deadline);
-          else if (!step.signal || deadline <= (signals?.position ?? 0)) wait = timeout;
+          if (step.onTimeout === "stop") {
+            stopAt = Math.min(stopAt, deadline);
+            if (!step.signal) {
+              guaranteedStop = Math.min(guaranteedStop, deadline);
+              issues.push({ error: "timeoutStop", id, after });
+              continue;
+            }
+          } else if (!step.signal || deadline <= (signals?.position ?? 0)) wait = timeout;
           else nextDeadline = Math.min(nextDeadline, deadline);
         }
         if (wait === Infinity) {
@@ -165,7 +172,12 @@ export function planSequence(doc: ReadonlyEditorDocument, signals?: Signals) {
       duration = step.cycles === 0 ? Infinity : Math.max(duration, end);
     }
   }
-  if (issues.length) return { ...issues[0]!, issues };
+  const blocking = issues.find((i) => i.error !== "timeoutStop");
+  if (blocking) return { ...blocking, issues };
+  if (guaranteedStop !== Infinity) {
+    duration = Math.min(duration, guaranteedStop);
+    for (const [id, at] of starts) if (at >= guaranteedStop) starts.delete(id);
+  }
   return { error: undefined, duration, starts, issues, waiting, stopAt, nextDeadline };
 }
 

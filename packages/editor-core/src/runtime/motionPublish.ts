@@ -72,7 +72,7 @@ export function checkMotionPublish(
   const doc = checked.value;
   for (const { error, id, after } of planSequence(doc).issues)
     issues.push({
-      severity: "error",
+      severity: error === "timeoutStop" ? "warning" : "error",
       code: "sequence",
       nodeId: id,
       sequence: { error, id, after },

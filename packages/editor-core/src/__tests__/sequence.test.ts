@@ -282,3 +282,19 @@ it("latches a condition on a fractional animation frame and resets on replay", (
     vi.unstubAllGlobals();
   }
 });
+
+it("reports a guaranteed stop before completion without scheduling that step", () => {
+  const doc = demo();
+  const step = doc.nodes[1]!.sequence!;
+  Object.assign(step, { relation: "finish", delay: 0, timeoutMs: 300, onTimeout: "stop" });
+  const plan = planSequence(doc);
+  expect(plan.duration).toBe(300);
+  expect(plan.starts?.has("measured")).toBe(false);
+  expect(checkMotionPublish(doc).issues).toContainEqual(
+    expect.objectContaining({
+      code: "sequence",
+      nodeId: "measured",
+      detail: "timeoutStop · device",
+    }),
+  );
+});

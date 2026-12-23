@@ -868,6 +868,7 @@ function manageMotion(event: MouseEvent) {
       editable: () => editable.value && !rotationEditor.getSnapshot(),
       devices: (id, signal) =>
         dataSourcesRuntime.service.readDeviceEndpoint?.(id, "deviceList", signal),
+      locale: props.locale,
       lookup: (c, d) => dataSourcesRuntime.service.getDeviceRealtime(c, d).device,
       copy: (command) => edit((actions) => actions.copyMotion(command))?.status,
       apply: (keys, action) => edit((actions) => actions.manageMotion(keys, action)),

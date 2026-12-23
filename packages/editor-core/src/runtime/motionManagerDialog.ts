@@ -1,6 +1,6 @@
 import { attachSequenceEditor } from "./sequenceEditor";
 import { simulationLabels } from "./simulation";
-import { sequenceReason } from "./sequence";
+import { planSequence, sequenceReason } from "./sequence";
 import { createSetSequenceStepCommand } from "../commands/motionCommands";
 import { motionInputs } from "../types/schema";
 import { checkMotionPublish } from "./motionPublish";
@@ -21,6 +21,7 @@ import {
 import type { DocumentCommand, DocumentCommandExecutionResult } from "../commands/types";
 type Args = Parameters<typeof listMotionRules>;
 type Host = {
+  locale?: keyof typeof simulationLabels;
   devices?: (
     id: string,
     signal: AbortSignal,
@@ -275,7 +276,7 @@ export function showMotionManager(
     parent.append(el);
     return el;
   }
-  const sim = simulationLabels[messages.check === chinese.check ? "zh-CN" : "en-US"];
+  const sim = simulationLabels[host.locale ?? "en-US"];
   function repair(parent: HTMLElement, id: string) {
     if (!host.editable()) return;
     button(parent, "repairSequence", messages.repair, () => {
@@ -402,6 +403,7 @@ export function showMotionManager(
     revision = 0;
   let nodes = new Map<string, Args[0]["nodes"][number]>();
   const paths = new Map<string, string>();
+  let steps: { id: string; label: string; fields: string[]; broken: boolean }[] = [];
   function reload() {
     report.replaceChildren();
     const state = host.read();
@@ -412,9 +414,42 @@ export function showMotionManager(
     for (const row of rows)
       for (const parts of [...row.devices, ...row.fields])
         paths.set(JSON.stringify(parts), path(parts));
+    const problems = new Map(planSequence(state.doc).issues.map((i) => [i.id, i]));
+    steps = state.doc.nodes.flatMap((node) => {
+      const step = node.sequence;
+      if (!step) return [];
+      const problem = problems.get(node.id);
+      const inputs = step.inputs.map((i) => [i.connectionId, i.deviceId, i.propertyId]);
+      const label = [
+        sim.sequence,
+        step.after && nodes.get(step.after)?.name,
+        step.after,
+        step.after ? "→" : sim.root,
+        node.name,
+        node.id,
+        step.relation === "start" ? sim.afterStart : step.relation && sim[step.relation],
+        step.signal,
+        ...inputs.map(path),
+        problem && sequenceReason(problem, sim),
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const fields = inputs.map((parts) => {
+        const key = JSON.stringify(parts);
+        paths.set(key, path(parts));
+        return key;
+      });
+      return [{ id: node.id, label, fields, broken: !!problem }];
+    });
     for (const [el, values] of [
-      [kind, rows.map((r) => r.kind)],
-      [field, rows.flatMap((r) => r.fields.map((parts) => JSON.stringify(parts)))],
+      [kind, [...rows.map((r) => r.kind), ...(steps.length ? ["sequence"] : [])]],
+      [
+        field,
+        [
+          ...rows.flatMap((r) => r.fields.map((parts) => JSON.stringify(parts))),
+          ...steps.flatMap((s) => s.fields),
+        ],
+      ],
     ] as const) {
       const old = el.value,
         previous = el.selectedOptions[0]?.text;
@@ -422,7 +457,12 @@ export function showMotionManager(
       const options = new Set(values);
       if (old && !options.has(old)) el.add(new Option(previous + " —", old));
       for (const value of options)
-        el.add(new Option(el === field ? paths.get(value) : t(value), value));
+        el.add(
+          new Option(
+            el === field ? paths.get(value) : value === "sequence" ? sim.sequence : t(value),
+            value,
+          ),
+        );
       el.value = old;
     }
     render();
@@ -791,30 +831,17 @@ export function showMotionManager(
     clearActions();
     list.replaceChildren();
     const q = search.value.trim().toLowerCase();
-    if (!kind.value && !status.value)
-      for (const node of nodes.values()) {
-        const step = node.sequence;
-        if (!step) continue;
-        const parent = step.after ? nodes.get(step.after) : undefined;
-        const inputs = step.inputs.map((i) => [i.connectionId, i.deviceId, i.propertyId]);
-        if (field.value && !inputs.some((i) => JSON.stringify(i) === field.value)) continue;
-        const label = [
-          sim.sequence,
-          parent?.name,
-          step.after,
-          step.after ? "→" : sim.root,
-          node.name,
-          node.id,
-          step.relation === "start" ? sim.afterStart : step.relation && sim[step.relation],
-          step.signal,
-          ...inputs.map(path),
-        ]
-          .filter(Boolean)
-          .join(" ");
-        if (!label.toLowerCase().includes(q)) continue;
-        const line = element(list, "div", label, bar);
-        repair(line, node.id);
-      }
+    const matching = steps.filter(
+      (step) =>
+        (!kind.value || kind.value === "sequence") &&
+        (!status.value || (status.value === "error" && step.broken)) &&
+        (!field.value || step.fields.includes(field.value)) &&
+        step.label.toLowerCase().includes(q),
+    );
+    for (const step of matching) {
+      const line = element(list, "div", step.label, bar);
+      repair(line, step.id);
+    }
     const visible = rows.filter(
       (r) =>
         (!kind.value || kind.value === r.kind) &&
@@ -834,10 +861,12 @@ export function showMotionManager(
     );
     const count = (s: string) => visible.filter((r) => r.status === s).length;
     summary.textContent = [
-      messages.results + visible.length + " / " + rows.length,
+      messages.results + (visible.length + matching.length) + " / " + (rows.length + steps.length),
       t("enabled") + " " + visible.filter((r) => r.enabled).length,
       t("active") + " " + count("active"),
-      t("error") + " " + (count("pending") + count("error")),
+      t("error") +
+        " " +
+        (count("pending") + count("error") + matching.filter((s) => s.broken).length),
     ].join(" · ");
     if (host.editable())
       for (const action of ["enable", "disable", "delete"] as const) {

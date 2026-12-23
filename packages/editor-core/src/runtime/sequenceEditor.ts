@@ -1,5 +1,5 @@
 import type { ReadonlyEditorDocument } from "../commands/types";
-import type { SequenceStep } from "../types/scenario";
+import { sequenceRelations, type SequenceStep } from "../types/scenario";
 import { sequenceTargets } from "./sequence";
 import { simulationLabels, type SimulationRow } from "./simulation";
 
@@ -65,15 +65,7 @@ export function attachSequenceEditor(
   action.add(new Option(labels.continue, "continue"));
   for (const item of targets)
     target.add(new Option((item.step ? "✓ " : "") + item.name + " · " + item.id, item.id));
-  for (const key of [
-    "same",
-    "start",
-    "finish",
-    "progress",
-    "cycles",
-    "condition",
-    "event",
-  ] as const)
+  for (const { name: key } of sequenceRelations)
     relation.add(new Option(labels[key === "start" ? "afterStart" : key], key));
   const message = owner.createElement("span");
   message.role = "status";
@@ -97,7 +89,7 @@ export function attachSequenceEditor(
     if (repeats.valueAsNumber !== 1) step.cycles = repeats.valueAsNumber;
     if (after.value) {
       step.after = after.value;
-      step.relation = relation.value as SequenceStep["relation"];
+      step.relation = sequenceRelations.find((m) => m.name === relation.value)?.name;
       if (!progress.disabled) step.threshold = progress.valueAsNumber;
       if (!cycles.disabled) step.threshold = cycles.valueAsNumber;
       if (!signal.disabled) step.signal = signal.value.trim();
@@ -125,8 +117,9 @@ export function attachSequenceEditor(
     const mode = after.value ? relation.value : "";
     show(progress, mode === "progress");
     show(cycles, mode === "cycles");
-    show(signal, mode === "condition" || mode === "event");
-    show(timeout, !!mode && mode !== "same" && mode !== "start");
+    const config = sequenceRelations.find((m) => m.name === mode);
+    show(signal, config?.field === "signal");
+    show(timeout, !!config?.timeout);
     show(action, !timeout.disabled && timeout.valueAsNumber > 0);
     relation.disabled = !after.value;
     delay.disabled = !after.value || relation.value === "same";

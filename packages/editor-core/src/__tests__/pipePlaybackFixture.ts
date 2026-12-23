@@ -1397,6 +1397,8 @@ export async function verifySequence(
   await click("retimeStep");
   await click("manageMotion");
   await set("motionSearch", "device");
+  await set("motionStatus", "error");
+  expect(container.querySelectorAll('[name="repairSequence"]')).toHaveLength(1);
   expect(container.querySelector("dialog")?.textContent).toContain("measured");
   await click("checkMotion");
   await click("repairSequence");

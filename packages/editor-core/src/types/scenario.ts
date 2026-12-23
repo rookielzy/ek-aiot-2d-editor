@@ -14,12 +14,21 @@ export type ScenarioInput = { connectionId: string; deviceId: string; propertyId
   kind: (typeof simulationKinds)[number];
   value: BindingRuntimeValue;
 };
+export const sequenceRelations = [
+  { name: "same", timeout: false, field: null },
+  { name: "start", timeout: false, field: null },
+  { name: "finish", timeout: true, field: null },
+  { name: "progress", timeout: true, field: "threshold" },
+  { name: "cycles", timeout: true, field: "threshold" },
+  { name: "condition", timeout: true, field: "signal" },
+  { name: "event", timeout: true, field: "signal" },
+] as const;
 export type SequenceStep = {
   duration: number;
   inputs: ScenarioInput[];
   after?: string;
   cycles?: number;
-  relation?: "same" | "start" | "finish" | "progress" | "cycles" | "condition" | "event";
+  relation?: (typeof sequenceRelations)[number]["name"];
   threshold?: number;
   signal?: string;
   timeoutMs?: number;
@@ -101,7 +110,8 @@ export function validSequenceStep(value: unknown): value is SequenceStep {
     (typeof cycles !== "number" || !Number.isSafeInteger(cycles) || cycles < 0)
   )
     return false;
-  if (relation === "progress" || relation === "cycles") {
+  const mode = sequenceRelations.find((m) => m.name === relation);
+  if (mode?.field === "threshold") {
     if (
       typeof threshold !== "number" ||
       !Number.isSafeInteger(threshold) ||
@@ -110,14 +120,12 @@ export function validSequenceStep(value: unknown): value is SequenceStep {
     )
       return false;
   } else if (threshold !== undefined) return false;
-  if (relation === "condition" || relation === "event") {
+  if (mode?.field === "signal") {
     if (!identifier(signal)) return false;
   } else if (signal !== undefined) return false;
   if (timeoutMs !== undefined) {
     if (
-      !relation ||
-      relation === "same" ||
-      relation === "start" ||
+      !mode?.timeout ||
       typeof timeoutMs !== "number" ||
       !Number.isSafeInteger(timeoutMs) ||
       timeoutMs <= 0 ||
@@ -128,13 +136,7 @@ export function validSequenceStep(value: unknown): value is SequenceStep {
   if (after === undefined) return relation === undefined && delay === undefined;
   return (
     identifier(after) &&
-    (relation === "same" ||
-      relation === "start" ||
-      relation === "finish" ||
-      relation === "cycles" ||
-      relation === "progress" ||
-      relation === "condition" ||
-      relation === "event") &&
+    !!mode &&
     (delay === undefined ||
       (relation !== "same" &&
         typeof delay === "number" &&
