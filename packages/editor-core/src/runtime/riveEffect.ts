@@ -36,7 +36,7 @@ export function registerRiveEffect({ fields, create, ...identity }: RiveEffect) 
             const slot = machine.inputs[input];
             const value = equals === undefined ? params[key]! : params[key] === equals;
             if (
-              !Object.hasOwn(machine.inputs, input) ||
+              !Object.prototype.hasOwnProperty.call(machine.inputs, input) ||
               !slot ||
               typeof slot.value !== typeof value
             )

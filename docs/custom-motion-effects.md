@@ -78,4 +78,4 @@ export function installPump(openPump: RiveEffect["create"]) {
 
 ### 成本参考
 
-Windows、Node 22.20.0 下，单独用 TypeScript 转译 riveEffect.ts 为 ES2023 ESM，移除注释后 1643 字节，Node gzip 默认压缩后 607 字节。未新增包依赖。两个输入每帧变化、绘制函数为空时，预热一轮再计时五轮，每轮 10 万次 frame 调用，中位数 10.4 ms。此测量仅覆盖适配器。实际部署还需计入共享 Stage 的改动、宿主运行时、文件、WASM 和绘制成本。每个活跃实例各有一张画布，按 512 × 512 RGBA 估算，单份像素缓冲约 1 MiB。
+Windows、Node 22.20.0 下，单独用 TypeScript 转译 riveEffect.ts 为 ES2023 ESM，移除注释后 1666 字节，Node gzip 默认压缩后 623 字节。未新增包依赖。两个输入每帧变化、绘制函数为空时，预热一轮再计时五轮，每轮 10 万次 frame 调用，中位数 10.0 ms。此测量仅覆盖适配器。实际部署还需计入共享 Stage 的改动、宿主运行时、文件、WASM 和绘制成本。每个活跃实例各有一张画布，按 512 × 512 RGBA 估算，单份像素缓冲约 1 MiB。
