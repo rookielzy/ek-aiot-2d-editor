@@ -313,6 +313,7 @@ async function setupCreateStageModule(): Promise<{
   }));
   vi.doMock("../stage/createStage/runtimeDisplay", () => ({
     createRuntimeDisplay: () => ({
+      setProcessTrace: vi.fn(),
       setBindingValues: spies.setBindingValues,
       clearStyles: vi.fn(),
       syncMotionState: vi.fn(),

@@ -818,8 +818,8 @@ export function createStage(
     setCanvasConfig,
     setSnappingConfig,
     setNodes: (nodes) => {
-      runtimeDisplay.setProcessTrace(null);
       if (stageDestroyed) return;
+      runtimeDisplay.setProcessTrace(null);
       lifecycleGeneration += 1;
       runtimeDisplay.clearStyles();
       connectionRouteCrossings.sync(nodes, topologicalConnections);
@@ -844,8 +844,8 @@ export function createStage(
       if (modeTool.getTool() === EditorTool.CONNECT_TOPOLOGY) topologyConnectionDraft.activate();
     },
     setTopologicalConnections: (connections) => {
-      runtimeDisplay.setProcessTrace(null);
       if (stageDestroyed) return;
+      runtimeDisplay.setProcessTrace(null);
       topologicalConnections = connections.map((connection) => ({
         ...connection,
         source: { ...connection.source },

@@ -1,21 +1,9 @@
 import { mockMotionEvents } from "../../../editor-core/src/__tests__/mockMotionEvents";
 import {
   stubCanvas,
-  playbackDocument,
+  motionPlaybackCases,
   eventDocument,
   verifyPipePlayback,
-  verifyRotation,
-  verifyTimeline,
-  verifyKeyframes,
-  verifyScene,
-  verifyProcessTrace,
-  processDocument,
-  verifyTravel,
-  travelDocument,
-  verifySequence,
-  verifySequenceRepair,
-  sequenceRepairDocument,
-  verifyScenario,
   verifyMotionManager,
   feedbackFixture,
   verifyIndependent,
@@ -257,29 +245,13 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     },
   );
 
-  it.each([
-    ["authors and plays an illustrative rotation", verifyRotation],
-    ["saves and seeks a simulation scenario", verifyScenario],
-    ["edits the timeline", verifyTimeline],
-    ["edits numeric keyframes", verifyKeyframes],
-    ["authors scene motion", verifyScene],
-    ["traces a process branch", verifyProcessTrace],
-    ["repairs path travel", verifyTravel],
-    ["authors and stops a sequence", verifySequence],
-    ["removes an unbound sequence", verifySequenceRepair],
-  ] as const)("%s", async (_, verify) => {
+  it.each(motionPlaybackCases)("%s", async (_, verify, makeDocument) => {
     stubCanvas();
     const core =
       await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
     vi.mocked(createStage).mockImplementation(core.createStage);
     const controller = createEditorController({
-      initialDocument: (verify === verifyProcessTrace
-        ? processDocument
-        : verify === verifyTravel
-          ? travelDocument
-          : verify === verifySequenceRepair
-            ? sequenceRepairDocument
-            : playbackDocument)(createDoc()),
+      initialDocument: makeDocument(createDoc()),
     });
     controller.actions.setSelectedNodeIds(["device"]);
     const { root, container } = await render(

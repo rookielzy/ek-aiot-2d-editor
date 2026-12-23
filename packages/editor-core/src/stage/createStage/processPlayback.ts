@@ -1,5 +1,5 @@
 import Konva from "konva";
-import { planProcessTrace } from "../../runtime/processTrace";
+import { planProcessTrace, traceLimits } from "../../runtime/processTrace";
 import type { createRuntimeDisplay } from "./runtimeDisplay";
 
 export function createProcessPlayback(
@@ -7,16 +7,16 @@ export function createProcessPlayback(
   simplified: (id: string) => boolean,
   syncClock: () => void,
 ) {
-  let lines: Konva.Line[] = [];
+  const lines = new Map<string, Konva.Line>();
   let routes: string[] = [];
   let elapsed = 0;
-  let dwell = 1000;
+  let dwell: number = traceLimits.defaultMs;
   let moving = false;
   let finish: (() => void) | undefined;
   function stop() {
-    if (!lines.length) return;
-    for (const line of lines) line.destroy();
-    lines = [];
+    if (!lines.size) return;
+    for (const line of lines.values()) line.destroy();
+    lines.clear();
     routes = [];
     moving = false;
     params.worldLayer.batchDraw();
@@ -26,19 +26,23 @@ export function createProcessPlayback(
     callback?.();
   }
   function refresh() {
-    if (!lines.length) return;
+    if (!lines.size) return;
     moving = !routes.some(simplified);
     const index = Math.floor(elapsed / dwell);
-    lines.forEach((line, i) => {
-      line.visible(!moving || i === index);
+    lines.forEach((line, id) => {
+      line.visible(!moving || id === routes[index]);
       line.dashEnabled(moving);
     });
     params.worldLayer.batchDraw();
   }
-  function set(ids: readonly string[] | null, ms = 1000, onEnd?: () => void) {
+  function set(
+    ids: readonly string[] | null,
+    ms: number = traceLimits.defaultMs,
+    onEnd?: () => void,
+  ) {
     stop();
     if (!ids) return true;
-    if (!Number.isFinite(ms) || ms < 100 || ms > 60000) return false;
+    if (!Number.isInteger(ms) || ms < traceLimits.minMs || ms > traceLimits.maxMs) return false;
     const plan = planProcessTrace(
       {
         nodes: [...params.nodeIdToNode.values()],
@@ -47,7 +51,7 @@ export function createProcessPlayback(
       ids,
     );
     if ("brokenAt" in plan) return false;
-    for (const id of plan.routes) {
+    for (const id of new Set(plan.routes)) {
       const render = params.nodeIdToRender.get(id);
       const shape = render?.primaryShape;
       if (!render || !(shape instanceof Konva.Line)) {
@@ -64,7 +68,7 @@ export function createProcessPlayback(
         opacity: 0.85,
       });
       render.group.add(line);
-      lines.push(line);
+      lines.set(id, line);
     }
     routes = plan.routes;
     elapsed = 0;
@@ -77,14 +81,15 @@ export function createProcessPlayback(
   function advance(ms: number) {
     if (!moving) return;
     const previous = Math.floor(elapsed / dwell);
-    elapsed += ms;
+    // A delayed frame must not skip a selected branch.
+    elapsed = Math.min(elapsed + ms, (previous + 1) * dwell);
     const index = Math.floor(elapsed / dwell);
-    if (index >= lines.length) return stop();
+    if (index >= routes.length) return stop();
     if (previous !== index) {
-      lines[previous]!.hide();
-      lines[index]!.show();
+      lines.get(routes[previous]!)!.hide();
+      lines.get(routes[index]!)!.show();
     }
-    lines[index]!.dashOffset(-(elapsed * 0.06) % 24);
+    lines.get(routes[index]!)!.dashOffset(-(elapsed * 0.06) % 24);
   }
   return { set, stop, refresh, advance, active: () => moving };
 }

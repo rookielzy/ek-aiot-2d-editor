@@ -9,3 +9,11 @@ it("follows only explicit connected steps, rejecting crossings and missing route
   doc.nodes.pop();
   expect(planProcessTrace(doc, ["xy"])).toEqual({ brokenAt: 0 });
 });
+
+it("reports the limit for a repeated circuit before allocating overlays", () => {
+  const doc = processDocument(createHeadlessEditor().exportDocument());
+  doc.topologicalConnections[1]!.target.nodeId = "a";
+  const circuit = Array.from({ length: 128 }, () => ["ab", "bc"]).flat();
+  expect(planProcessTrace(doc, circuit)).toHaveProperty("routes.length", 256);
+  expect(planProcessTrace(doc, [...circuit, "ab"])).toEqual({ brokenAt: 256, reason: "limit" });
+});

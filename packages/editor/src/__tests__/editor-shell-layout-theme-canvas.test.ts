@@ -1,21 +1,9 @@
 import { mockMotionEvents } from "../../../editor-core/src/__tests__/mockMotionEvents";
 import {
   stubCanvas,
-  playbackDocument,
+  motionPlaybackCases,
   eventDocument,
   verifyPipePlayback,
-  verifyRotation,
-  verifyTimeline,
-  verifyKeyframes,
-  verifyScene,
-  verifyProcessTrace,
-  processDocument,
-  verifyTravel,
-  travelDocument,
-  verifySequence,
-  verifySequenceRepair,
-  sequenceRepairDocument,
-  verifyScenario,
   verifyMotionManager,
   feedbackFixture,
   verifyIndependent,
@@ -1652,31 +1640,12 @@ it.each([
   },
 );
 
-it.each([
-  ["authors and plays an illustrative rotation", verifyRotation],
-  ["saves and seeks a simulation scenario", verifyScenario],
-  ["edits the timeline", verifyTimeline],
-  ["edits numeric keyframes", verifyKeyframes],
-  ["authors scene motion", verifyScene],
-  ["traces a process branch", verifyProcessTrace],
-  ["repairs path travel", verifyTravel],
-  ["authors and stops a sequence", verifySequence],
-  ["removes an unbound sequence", verifySequenceRepair],
-] as const)("%s", async (_, verify) => {
+it.each(motionPlaybackCases)("%s", async (_, verify, makeDocument) => {
   stubCanvas();
   createStageMock.mockImplementationOnce(createStage);
   const ui = await mountDatasetShell();
   try {
-    ui.store.resetDocument(
-      (verify === verifyProcessTrace
-        ? processDocument
-        : verify === verifyTravel
-          ? travelDocument
-          : verify === verifySequenceRepair
-            ? sequenceRepairDocument
-            : playbackDocument)(createDocument()),
-      "test",
-    );
+    ui.store.resetDocument(makeDocument(createDocument()), "test");
     ui.store.setSelectedNodeIds(["device"]);
     await nextTick();
     await verify(

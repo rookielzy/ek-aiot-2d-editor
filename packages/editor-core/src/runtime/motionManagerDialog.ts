@@ -1,4 +1,4 @@
-import { planProcessTrace } from "./processTrace";
+import { planProcessTrace, traceLimits } from "./processTrace";
 import { attachTravelEditor } from "./travelEditor";
 import { createSetTravelCommand } from "../commands/motionCommands";
 import { attachSceneEditor } from "./sceneEditor";
@@ -400,9 +400,7 @@ export function showMotionManager(
         update();
         choice.focus();
       });
-      choice.onchange = () => {
-        append.disabled = !choice.value;
-      };
+      choice.onchange = update;
       const undo = button(actions, "undoTrace", zh ? "移除末步" : "Remove last", () => {
         chosen.pop();
         update();
@@ -415,9 +413,9 @@ export function showMotionManager(
       );
       dwell.type = "number";
       dwell.name = "traceDwell";
-      dwell.min = "100";
-      dwell.max = "60000";
-      dwell.value = "1000";
+      dwell.min = String(traceLimits.minMs);
+      dwell.max = String(traceLimits.maxMs);
+      dwell.value = String(traceLimits.defaultMs);
       dwell.oninput = () => update();
       const path = element(actions, "ol", "", "w-full");
       const status = element(actions, "span", "", "ek-manager-alert");
@@ -450,7 +448,11 @@ export function showMotionManager(
               ? "断路，检查第 " + (result.brokenAt + 1) + " 步"
               : "Disconnected at step " + (result.brokenAt + 1)
             : "";
-        append.disabled = !choice.value;
+        if (chosen.length === traceLimits.steps && "routes" in result)
+          status.textContent = zh
+            ? "已达到追踪上限 " + traceLimits.steps + " 步"
+            : "Trace limit reached (" + traceLimits.steps + " steps)";
+        append.disabled = !choice.value || chosen.length >= traceLimits.steps;
         undo.disabled = !chosen.length;
         play.disabled = "brokenAt" in result || !dwell.value || !dwell.validity.valid;
       }

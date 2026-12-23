@@ -5196,3 +5196,44 @@ it("steps through the selected process branch and cancels static and moving over
   expect(shown()).toEqual([]);
   expect(JSON.stringify(doc)).toBe(before);
 });
+
+it("keeps each process step visible after a slow frame and clears on topology change", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const doc = processDocument(createHeadlessEditor().exportDocument());
+  handle.setNodes(doc.nodes);
+  handle.setTopologicalConnections(doc.topologicalConnections);
+  const play = handle.setProcessTrace!;
+  expect(play(["ab", "bc"], 100)).toBe(true);
+  frame(0);
+  frame(250);
+  expect(
+    handle.stage.findOne<Konva.Group>("#bc-route")!.findOne(".process-trace")?.isVisible(),
+  ).toBe(true);
+  handle.setTopologicalConnections([]);
+  expect(handle.stage.find(".process-trace")).toHaveLength(0);
+  expect(pending.size).toBe(0);
+});
+
+it("shares static highlights on a circuit and isolates trace lifetimes by stage", () => {
+  const first = setup().handle;
+  const second = setup().handle;
+  const { pending } = manualFrames();
+  const doc = processDocument(createHeadlessEditor().exportDocument());
+  doc.topologicalConnections[1]!.target.nodeId = "a";
+  for (const handle of [first, second]) {
+    handle.setNodes(doc.nodes);
+    handle.setTopologicalConnections(doc.topologicalConnections);
+    handle.setMode(EditorMode.DISPLAY);
+    handle.setProcessTrace!(["ab", "bc", "ab"]);
+  }
+  expect(pending.size).toBe(2);
+  first.setMotionViewer({ mode: "static" });
+  expect(first.stage.find(".process-trace")).toHaveLength(2);
+  expect(pending.size).toBe(1);
+  second.destroy();
+  expect(pending.size).toBe(0);
+  expect(first.stage.find(".process-trace")).toHaveLength(2);
+  first.setMode(EditorMode.EDIT);
+  expect(first.stage.find(".process-trace")).toHaveLength(0);
+});

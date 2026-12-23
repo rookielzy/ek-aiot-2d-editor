@@ -1951,3 +1951,15 @@ export async function verifyProcessTrace(
   expect(stage.find(".process-trace")).toHaveLength(0);
   expect(JSON.stringify(read())).toBe(before);
 }
+
+export const motionPlaybackCases = [
+  ["authors and plays an illustrative rotation", verifyRotation, playbackDocument],
+  ["saves and seeks a simulation scenario", verifyScenario, playbackDocument],
+  ["edits the timeline", verifyTimeline, playbackDocument],
+  ["edits numeric keyframes", verifyKeyframes, playbackDocument],
+  ["authors scene motion", verifyScene, playbackDocument],
+  ["traces a process branch", verifyProcessTrace, processDocument],
+  ["repairs path travel", verifyTravel, travelDocument],
+  ["authors and stops a sequence", verifySequence, playbackDocument],
+  ["removes an unbound sequence", verifySequenceRepair, sequenceRepairDocument],
+] as const;
