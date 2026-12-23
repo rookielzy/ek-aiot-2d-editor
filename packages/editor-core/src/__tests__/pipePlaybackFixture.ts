@@ -1336,6 +1336,30 @@ export async function verifyMultipleDevices(
   expect(result("1.1")).toMatch(/采样 命中|Sample Match/);
 }
 
+export function sequenceRepairDocument(doc: EditorDocument) {
+  const result = playbackDocument(doc);
+  result.nodes = [device()];
+  result.dataSources.bindings = {};
+  result.nodes[0]!.sequence = {
+    duration: 1000,
+    inputs: [
+      { connectionId: "station", deviceId: "pump", propertyId: "t", kind: "number", value: 1 },
+    ],
+  };
+  return result;
+}
+export async function verifySequenceRepair(
+  ...[container, , run, history, read]: Parameters<typeof verifyRotation>
+) {
+  const { click, control } = rotationControls(container, run);
+  await click("simulateInputs");
+  expect(control("playSequence").disabled).toBe(true);
+  expect(container.textContent).toMatch(/输入已失效|Invalid inputs/);
+  await click("removeStep");
+  expect(read().nodes[0]?.sequence).toBeUndefined();
+  await run(() => history.undo());
+  expect(read().nodes[0]?.sequence?.duration).toBe(1000);
+}
 export async function verifySequence(
   ...[container, , run, , read, setMode]: Parameters<typeof verifyRotation>
 ) {

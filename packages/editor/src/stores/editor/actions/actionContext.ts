@@ -29,6 +29,7 @@ import {
   createSetCanvasFixedSizeCommand,
   createSetCanvasSizeModeCommand,
   createSetCanvasUnderlayCommand,
+  type SequenceStep,
   createSetSequenceStepCommand,
   createSaveScenarioCommand,
   type SimulationScenario,
@@ -171,7 +172,7 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetCanvasFixedSizeCommand(width, height)),
     setCanvasBackgroundColor: (color: string) =>
       execute(context, () => createSetCanvasBackgroundColorCommand(color)),
-    setSequenceStep: (id: string, step: NodeInstance["sequence"] | null) =>
+    setSequenceStep: (id: string, step: SequenceStep | null) =>
       execute(context, () => createSetSequenceStepCommand(id, step)),
     saveScenario: (scenario: SimulationScenario) =>
       execute(context, () => createSaveScenarioCommand(scenario)),

@@ -2,7 +2,7 @@ import { validFrameAsset, MAX_FRAMES } from "../materials/frameAsset";
 import { validSvgPart } from "../materials/svgPart";
 import { copyCustom, validCustomEffect } from "../runtime/customEffect";
 import { flowKeys } from "../types/schema";
-import { validSequenceStep, validScenarios } from "../types/scenario";
+import { cloneSequenceStep, validSequenceStep, validScenarios } from "../types/scenario";
 import { calculate, symbols, type CalculationFailure } from "../runtime/calculation";
 import {
   MAX_DEPTH,
@@ -2243,7 +2243,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const sequence = hasMotion && isJsonObject(node) ? getField(node, "sequence") : undefined;
       if (sequence !== undefined) {
         if (!validSequenceStep(sequence)) invalidValue(pathKey(path, "sequence"), "sequence step");
-        result.sequence = { ...sequence, inputs: sequence.inputs.map((i) => ({ ...i })) };
+        result.sequence = cloneSequenceStep(sequence);
       }
       const part = hasMotion && isJsonObject(node) ? getField(node, "svgPart") : undefined;
       if (part !== undefined) {

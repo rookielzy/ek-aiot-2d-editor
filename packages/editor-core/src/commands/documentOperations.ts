@@ -1,3 +1,4 @@
+import { cloneSequenceStep } from "../types/scenario";
 import { copyFrameAsset } from "../materials/frameAsset";
 import { cloneSvgPart } from "../materials/svgPart";
 import { copyCustom } from "../runtime/customEffect";
@@ -535,8 +536,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
   if (node.frameAsset) next.frameAsset = copyFrameAsset(node.frameAsset);
   if (node.bitmapLayers) next.bitmapLayers = node.bitmapLayers.map((layer) => ({ ...layer }));
   if (node.svgPart !== undefined) next.svgPart = node.svgPart ? cloneSvgPart(node.svgPart) : null;
-  if (node.sequence)
-    next.sequence = { ...node.sequence, inputs: node.sequence.inputs.map((i) => ({ ...i })) };
+  if (node.sequence) next.sequence = cloneSequenceStep(node.sequence);
   if (node.motionTemplate) next.motionTemplate = { ...node.motionTemplate };
   if (node.motion)
     next.motion = {

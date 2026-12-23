@@ -21,6 +21,11 @@ export type SequenceStep = {
   relation?: "same" | "start" | "finish";
   delay?: number;
 };
+export function cloneSequenceStep(
+  step: import("../commands/types").DeepReadonly<SequenceStep>,
+): SequenceStep {
+  return { ...step, inputs: step.inputs.map((input) => ({ ...input })) };
+}
 export type ScenarioFrame = { at: number; inputs: readonly ScenarioInput[] };
 export type SimulationScenario = { name: string; frames: readonly ScenarioFrame[] };
 

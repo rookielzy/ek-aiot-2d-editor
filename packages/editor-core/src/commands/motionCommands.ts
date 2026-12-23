@@ -2,7 +2,7 @@ import { copyFrameAsset, type FrameAsset } from "../materials/frameAsset";
 import { cloneSvgPart, pendingRotation, type SvgPartChange } from "../materials/svgPart";
 import { type CustomEffect, copyCustom } from "../runtime/customEffect";
 import { canEnableMotion, motionKey, listMotionRules } from "../runtime/motionManager";
-import { validScenarios } from "../types/scenario";
+import { cloneSequenceStep, validScenarios } from "../types/scenario";
 import { copyRotation } from "../runtime/conditions";
 import type {
   StyleRule,
@@ -214,7 +214,7 @@ export function createSetMotionEventsCommand(
 
 export function createSetSequenceStepCommand(
   nodeId: string,
-  step: NodeInstance["sequence"] | null,
+  step: NonNullable<NodeInstance["sequence"]> | null,
 ): DocumentCommand {
   return issueDocumentCommand(
     { type: "node.motion.sequence" },
@@ -222,8 +222,7 @@ export function createSetSequenceStepCommand(
     (draft, intent) => {
       const node = draft.nodes.find((n) => n.id === intent.nodeId);
       if (node) {
-        if (intent.step)
-          node.sequence = { ...intent.step, inputs: intent.step.inputs.map((i) => ({ ...i })) };
+        if (intent.step) node.sequence = cloneSequenceStep(intent.step);
         else delete node.sequence;
       }
       return {};

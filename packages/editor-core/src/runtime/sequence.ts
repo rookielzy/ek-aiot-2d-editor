@@ -1,8 +1,12 @@
 import type { ReadonlyEditorDocument } from "../commands/types";
 import { collectRequiredBindingSources } from "./requiredBindingKeys";
 import { projectScenarioInputs, captureScenarioFrame, type SimulationRow } from "./simulation";
+import { validSequenceStep } from "../types/scenario";
 import type { BindingSource } from "../types/runtime";
 
+export function hasSimulationContent(doc: ReadonlyEditorDocument) {
+  return doc.nodes.some((node) => node.sequence) || collectRequiredBindingSources(doc).length > 0;
+}
 function key(s: BindingSource) {
   return JSON.stringify([s.connectionId, s.deviceId, s.propertyId]);
 }
@@ -48,7 +52,7 @@ export function planSequence(doc: ReadonlyEditorDocument) {
   for (const node of nodes) {
     const step = node.sequence!;
     const fields = sources(doc, node);
-    if (!step.inputs.length || step.inputs.some((i) => !fields.has(key(i))))
+    if (!validSequenceStep(step) || step.inputs.some((i) => !fields.has(key(i))))
       return { error: "input", id: node.id } as const;
     if (!step.after) starts.set(node.id, 0);
     else {

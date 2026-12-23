@@ -6,6 +6,8 @@ import {
   verifyPipePlayback,
   verifyRotation,
   verifySequence,
+  verifySequenceRepair,
+  sequenceRepairDocument,
   verifyScenario,
   verifyMotionManager,
   feedbackFixture,
@@ -252,12 +254,17 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     ["authors and plays an illustrative rotation", verifyRotation],
     ["saves and seeks a simulation scenario", verifyScenario],
     ["authors and stops a sequence", verifySequence],
+    ["removes an unbound sequence", verifySequenceRepair],
   ] as const)("%s", async (_, verify) => {
     stubCanvas();
     const core =
       await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
     vi.mocked(createStage).mockImplementation(core.createStage);
-    const controller = createEditorController({ initialDocument: playbackDocument(createDoc()) });
+    const controller = createEditorController({
+      initialDocument: (verify === verifySequenceRepair
+        ? sequenceRepairDocument
+        : playbackDocument)(createDoc()),
+    });
     controller.actions.setSelectedNodeIds(["device"]);
     const { root, container } = await render(
       <ReactEditorShell controller={controller} locale="en-US" />,

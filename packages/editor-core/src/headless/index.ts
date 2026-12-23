@@ -1,4 +1,5 @@
 export * from "../commands";
+export type { SequenceStep } from "../types/scenario";
 export { planSequence, sequenceFrames } from "../runtime/sequence";
 export {
   connectionPortAngleToOutward,

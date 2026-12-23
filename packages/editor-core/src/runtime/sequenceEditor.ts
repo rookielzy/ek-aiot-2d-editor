@@ -32,6 +32,7 @@ export function attachSequenceEditor(
     const el = field(owner.createElement("input"), name, label);
     el.type = "number";
     el.min = String(min);
+    el.max = String(Number.MAX_SAFE_INTEGER);
     el.required = true;
     return el;
   }

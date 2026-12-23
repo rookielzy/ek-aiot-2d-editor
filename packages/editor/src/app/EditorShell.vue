@@ -23,7 +23,7 @@ import {
   simulationSelection,
   simulationKinds,
   type SimulationRow,
-  collectRequiredBindingSources,
+  hasSimulationContent,
   VIEWER_LABELS,
   MOTION_QUALITIES,
   formatMotionMetrics,
@@ -552,7 +552,7 @@ const canSimulate = computed(
   () =>
     props.allowSimulation &&
     props.mode !== EditorMode.DISPLAY &&
-    collectRequiredBindingSources(store.document).length > 0,
+    hasSimulationContent(store.document),
 );
 function applyRows(next: SimulationRow[] | null) {
   if (next) player.stopClock();

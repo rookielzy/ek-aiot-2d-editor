@@ -28,7 +28,7 @@ import {
   simulationSelection,
   simulationKinds,
   type SimulationRow,
-  collectRequiredBindingSources,
+  hasSimulationContent,
   VIEWER_LABELS,
   MOTION_QUALITIES,
   formatMotionMetrics,
@@ -874,7 +874,7 @@ function ReactEditorShellContent({
     () =>
       allowSimulation &&
       shellMode !== EditorMode.DISPLAY &&
-      collectRequiredBindingSources(snapshot.document).length > 0,
+      hasSimulationContent(snapshot.document),
     [allowSimulation, shellMode, snapshot.document],
   );
   useLayoutEffect(() => {

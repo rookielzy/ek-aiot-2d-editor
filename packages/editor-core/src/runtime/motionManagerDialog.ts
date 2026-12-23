@@ -226,7 +226,7 @@ export function selectionMotionNotice(
 ) {
   if (!selection.length) return "";
   const ids = new Set(selection);
-  const selected = doc.nodes.filter((node) => ids.has(node.id) && node.motion);
+  const selected = doc.nodes.filter((node) => ids.has(node.id) && (node.motion || node.sequence));
   const sources = externalMotionSources(selected, ids);
   const missing = new Set(sources);
   for (const node of doc.nodes) missing.delete(node.id);
