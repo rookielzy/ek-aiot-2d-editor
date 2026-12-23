@@ -298,3 +298,18 @@ it("reports a guaranteed stop before completion without scheduling that step", (
     }),
   );
 });
+
+it("moves the first clip and its dependents through save, reopen and undo", () => {
+  const doc = demo();
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  editor.execute(
+    createSetSequenceStepCommand("device", { ...doc.nodes[0]!.sequence!, delay: 200 }),
+  );
+  const reopened = createHeadlessEditor({ initialDocument: editor.exportDocument() });
+  expect([...planSequence(reopened.exportDocument()).starts!]).toEqual([
+    ["device", 200],
+    ["measured", 700],
+  ]);
+  editor.undo();
+  expect(planSequence(editor.exportDocument()).starts?.get("device")).toBe(0);
+});

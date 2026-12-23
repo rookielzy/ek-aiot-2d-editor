@@ -133,16 +133,12 @@ export function validSequenceStep(value: unknown): value is SequenceStep {
     )
       return false;
   } else if (onTimeout !== undefined) return false;
-  if (after === undefined) return relation === undefined && delay === undefined;
-  return (
-    identifier(after) &&
-    !!mode &&
-    (delay === undefined ||
-      (relation !== "same" &&
-        typeof delay === "number" &&
-        Number.isSafeInteger(delay) &&
-        delay >= 0))
-  );
+  if (
+    delay !== undefined &&
+    (typeof delay !== "number" || !Number.isSafeInteger(delay) || delay < 0 || relation === "same")
+  )
+    return false;
+  return after === undefined ? relation === undefined : identifier(after) && !!mode;
 }
 export function validScenarios(list: unknown): list is SimulationScenario[] {
   const names = new Set<string>();

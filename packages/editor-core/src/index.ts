@@ -542,3 +542,4 @@ export { mountSvgImport } from "./runtime/svgImportForm";
 
 export { mountBitmapEditor } from "./runtime/bitmapEditor";
 export * from "./materials/projectPackage";
+export * from "./runtime/timeline";

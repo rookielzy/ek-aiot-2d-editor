@@ -15,6 +15,8 @@ import {
 import {
   usesLiveInput,
   restoreScenarioRows,
+  attachTimeline,
+  simulationPanelClass,
   attachSequenceEditor,
   sequenceStatus,
   createScenarioPlayer,
@@ -349,7 +351,10 @@ function ReactEditorShellContent({
   }, [metricsStage, shellMode]);
   const [rotationEditor] = useState(() =>
     createRotationEditor((preview, action) => {
-      if (preview) setRows(null);
+      if (preview) {
+        setRows(null);
+        setTimelineOpen(false);
+      }
       stageRef.current?.setMotionPreview(preview, action);
     }),
   );
@@ -853,6 +858,41 @@ function ReactEditorShellContent({
   useLayoutEffect(() => () => player.stopClock(), [player]);
   const scenarios = snapshot.document.canvas.motion?.scenarios ?? [];
   const sim = simulationLabels[locale ?? "zh-CN"];
+
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const canSimulate = useMemo(
+    () =>
+      allowSimulation &&
+      shellMode !== EditorMode.DISPLAY &&
+      hasSimulationContent(snapshot.document),
+    [allowSimulation, shellMode, snapshot.document],
+  );
+  const canShowTimeline = timelineOpen && canSimulate;
+  const timelineHost = useRef<HTMLDivElement>(null);
+  const timelineButton = useRef<HTMLButtonElement>(null);
+  const timeline = useRef<ReturnType<typeof attachTimeline> | null>(null);
+  useLayoutEffect(
+    () => setTimelineOpen(false),
+    [shellMode, allowSimulation, effectiveViewer.previewSource],
+  );
+  useLayoutEffect(() => {
+    const host = timelineHost.current;
+    if (!host || !canShowTimeline) return;
+    const session = attachTimeline(
+      host,
+      locale ?? "zh-CN",
+      () => stageRef.current,
+      editable ? (id, step) => edit((a) => a.setSequenceStep(id, step)) : undefined,
+    );
+    timeline.current = session;
+    return () => {
+      session.destroy();
+      timeline.current = null;
+    };
+  }, [canShowTimeline, editable, locale, edit]);
+  useLayoutEffect(() => {
+    timeline.current?.render(snapshot.document);
+  }, [canShowTimeline, editable, locale, edit, snapshot.documentRevision]);
   const sequenceHost = useRef<HTMLDivElement>(null);
   const sequenceRows = useRef(rows);
   useLayoutEffect(() => {
@@ -870,13 +910,7 @@ function ReactEditorShellContent({
         (id, step) => edit((actions) => actions.setSequenceStep(id, step)),
       );
   }, [!!rows, editable, sim, snapshot.documentRevision, edit]);
-  const canSimulate = useMemo(
-    () =>
-      allowSimulation &&
-      shellMode !== EditorMode.DISPLAY &&
-      hasSimulationContent(snapshot.document),
-    [allowSimulation, shellMode, snapshot.document],
-  );
+
   useLayoutEffect(() => {
     if (rows) applyRows(null);
   }, [allowSimulation, shellMode, snapshot.documentRevision, effectiveViewer.previewSource]);
@@ -1473,15 +1507,22 @@ function ReactEditorShellContent({
                 />
                 {canSimulate && (
                   <section
-                    className="absolute bottom-3 left-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
+                    style={timelineOpen ? { width: "100%", maxHeight: "42%" } : undefined}
+                    className={simulationPanelClass}
                     onKeyDown={(e) => {
                       e.stopPropagation();
-                      if (e.key === "Escape") applyRows(null);
+                      if (e.key === "Escape") {
+                        if (timelineOpen) {
+                          setTimelineOpen(false);
+                          timelineButton.current?.focus();
+                        } else applyRows(null);
+                      }
                     }}
                   >
                     <button
                       type="button"
                       className="font-medium text-blue-700"
+                      hidden={timelineOpen}
                       name="simulateInputs"
                       aria-expanded={!!rows}
                       onClick={toggleSimulation}
@@ -1489,6 +1530,19 @@ function ReactEditorShellContent({
                       {sim[snapshot.document.canvas.motion?.purpose ?? "monitoring"]} ·{" "}
                       {rows ? sim.stop : sim.start}
                     </button>
+                    {!rows && (timelineOpen || snapshot.document.nodes.some((n) => n.sequence)) && (
+                      <button
+                        ref={timelineButton}
+                        className="ml-2 font-medium text-blue-700"
+                        type="button"
+                        name="timeline"
+                        aria-expanded={timelineOpen}
+                        onClick={() => setTimelineOpen(!timelineOpen)}
+                      >
+                        {locale === "en-US" ? "Timeline" : "时间轴"} {timelineOpen ? "−" : "+"}
+                      </button>
+                    )}
+                    {timelineOpen && <div ref={timelineHost} className="overflow-auto" />}
                     {rows && (
                       <div className="mt-2 flex max-w-md flex-wrap items-center gap-2">
                         <fieldset className="flex w-full flex-wrap items-center gap-2 rounded border p-2">

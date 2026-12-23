@@ -1,3 +1,4 @@
+@source "../editor-core/src/runtime/timeline.ts";
 @config "./tailwind.config.js";
 @source "./src/**/*.{ts,tsx,vue}";
 

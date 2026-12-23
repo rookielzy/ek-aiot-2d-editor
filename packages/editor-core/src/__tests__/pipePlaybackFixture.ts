@@ -1602,3 +1602,83 @@ export async function verifyCustomEffect(
     await run(off);
   }
 }
+
+export async function verifyTimeline(
+  ...[container, , run, history, read, setMode]: Parameters<typeof verifyRotation>
+) {
+  const { click, set, control, findControl } = rotationControls(container, run);
+  await click("simulateInputs");
+  await set("simulationValue-0", "42");
+  await click("saveStep");
+  await click("simulateInputs");
+  await set("sequenceTarget", "measured");
+  await click("saveStep");
+  const point = () =>
+    Konva.stages
+      .find((s) => container.contains(s.container()))!
+      .findOne<Konva.Group>("#device")!
+      .findOne<Konva.Text>("Text")!
+      .text();
+  await click("timeline");
+  const pointer = (type: string, x: number) =>
+    control("move-device").dispatchEvent(new MouseEvent(type, { clientX: x, bubbles: true }));
+  const escape = () =>
+    control("move-device").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  await run(() => {
+    pointer("pointerdown", 0);
+    pointer("pointermove", 30);
+    escape();
+    pointer("pointerup", 30);
+  });
+  expect(read().nodes[0]?.sequence?.delay).toBeUndefined();
+  await run(() => {
+    pointer("pointerdown", 0);
+    pointer("pointermove", 20);
+    pointer("pointermove", 40);
+    pointer("pointerup", 40);
+  });
+  expect(read().nodes[0]?.sequence?.delay).toBe(400);
+  await run(() => history.undo());
+  expect(read().nodes[0]?.sequence?.delay).toBeUndefined();
+  await run(() => history.redo());
+  await run(() =>
+    control("end-device").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+    ),
+  );
+  expect(read().nodes[0]?.sequence?.duration).toBe(900);
+  await set("timelineSeek", "700");
+  await click("marker");
+  await set("timelineSeek", "0");
+  await click("marker-700");
+  expect(control("timelineSeek").value).toBe("700");
+  expect(point()).toContain("42.0");
+  await click("solo-measured");
+  expect(point()).not.toContain("42.0");
+  await click("solo-measured");
+  await click("mute-device");
+  expect(point()).not.toContain("42.0");
+  await click("mute-device");
+  expect(point()).toContain("42.0");
+  await click("loopEnd");
+  await set("timelineSeek", "200");
+  await click("loopStart");
+  await click("loop");
+  const { frame } = manualFrames();
+  await click("timelinePlay");
+  await run(() => {
+    frame(0);
+    frame(550);
+  });
+  expect(control("timelineSeek").value).toBe("250");
+  expect(point()).not.toContain("42.0");
+  await run(escape);
+  expect(findControl("timelineSeek")).toBeNull();
+  await setMode("preview");
+  await click("timeline");
+  expect(control("move-device").disabled).toBe(true);
+  await setMode("display");
+  expect(findControl("timeline")).toBeNull();
+}

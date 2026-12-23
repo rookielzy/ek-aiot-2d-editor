@@ -5,6 +5,7 @@ import {
   eventDocument,
   verifyPipePlayback,
   verifyRotation,
+  verifyTimeline,
   verifySequence,
   verifySequenceRepair,
   sequenceRepairDocument,
@@ -253,6 +254,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
   it.each([
     ["authors and plays an illustrative rotation", verifyRotation],
     ["saves and seeks a simulation scenario", verifyScenario],
+    ["edits the timeline", verifyTimeline],
     ["authors and stops a sequence", verifySequence],
     ["removes an unbound sequence", verifySequenceRepair],
   ] as const)("%s", async (_, verify) => {

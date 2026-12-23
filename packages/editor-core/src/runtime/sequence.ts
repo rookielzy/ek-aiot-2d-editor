@@ -107,7 +107,7 @@ export function planSequence(doc: ReadonlyEditorDocument, signals?: Signals) {
         issues.push({ error: "input", id });
         continue;
       }
-      let at = 0;
+      let at = step.delay ?? 0;
       const { after, relation } = step;
       if (after) {
         const parent = byId.get(after);

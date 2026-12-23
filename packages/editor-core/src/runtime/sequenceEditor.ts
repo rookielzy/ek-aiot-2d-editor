@@ -97,8 +97,8 @@ export function attachSequenceEditor(
         step.timeoutMs = timeout.valueAsNumber;
         step.onTimeout = action.value === "stop" ? "stop" : "continue";
       }
-      if (step.relation !== "same") step.delay = delay.valueAsNumber;
     }
+    if (!delay.disabled && delay.valueAsNumber) step.delay = delay.valueAsNumber;
     save(target.value, step);
   }
   if (repairId) {
@@ -122,7 +122,7 @@ export function attachSequenceEditor(
     show(timeout, !!config?.timeout);
     show(action, !timeout.disabled && timeout.valueAsNumber > 0);
     relation.disabled = !after.value;
-    delay.disabled = !after.value || relation.value === "same";
+    delay.disabled = !!after.value && relation.value === "same";
   }
   function load() {
     const step = targets.find((t) => t.id === target.value)?.step;

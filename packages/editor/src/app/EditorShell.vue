@@ -10,6 +10,8 @@ import {
 } from "@ek-aiot/2d-editor-core";
 import {
   restoreScenarioRows,
+  attachTimeline,
+  simulationPanelClass,
   attachSequenceEditor,
   sequenceStatus,
   createScenarioPlayer,
@@ -229,7 +231,10 @@ const emit = defineEmits<{
 
 const stageHandle = ref<StageHandle | null>(null);
 const rotationEditor = createRotationEditor((preview, action) => {
-  if (preview) rows.value = null;
+  if (preview) {
+    rows.value = null;
+    timelineOpen.value = false;
+  }
   stageHandle.value?.setMotionPreview(preview, action);
 });
 provide(rotationEditorKey, rotationEditor);
@@ -534,6 +539,40 @@ function saveScenario() {
   );
 }
 const sim = computed(() => simulationLabels[props.locale]);
+
+const timelineOpen = ref(false);
+const timelineHost = ref<HTMLElement>();
+const timelineButton = ref<HTMLButtonElement>();
+function closeTimeline() {
+  timelineOpen.value = false;
+  timelineButton.value?.focus();
+}
+watch(
+  [timelineHost, editable, sim],
+  ([host, write], _, cleanup) => {
+    if (!host) return;
+    const timeline = attachTimeline(
+      host,
+      props.locale,
+      () => stageHandle.value,
+      write ? (id, step) => edit((a) => a.setSequenceStep(id, step)) : undefined,
+    );
+    const stop = watch(
+      () => store.documentRevision,
+      () => timeline.render(store.document),
+      { immediate: true, flush: "post" },
+    );
+    cleanup(() => {
+      stop();
+      timeline.destroy();
+    });
+  },
+  { flush: "post" },
+);
+watch(
+  [() => props.mode, () => props.allowSimulation, () => effectiveViewer.value.previewSource],
+  () => (timelineOpen.value = false),
+);
 const sequenceHost = ref<HTMLElement>();
 const sequence = computed(() => sequenceStatus(store.document, sim.value));
 watch([sequenceHost, sim], ([host, labels], _, cleanup) => {
@@ -1332,11 +1371,13 @@ defineExpose({
             />
             <section
               v-if="canSimulate"
-              class="absolute bottom-3 left-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
+              :class="simulationPanelClass"
+              :style="timelineOpen ? { width: '100%', maxHeight: '42%' } : undefined"
               @keydown.stop
-              @keydown.esc="applyRows(null)"
+              @keydown.esc="timelineOpen ? closeTimeline() : applyRows(null)"
             >
               <button
+                v-if="!timelineOpen"
                 type="button"
                 class="font-medium text-blue-700"
                 name="simulateInputs"
@@ -1346,6 +1387,19 @@ defineExpose({
                 {{ sim[store.canvas.motion?.purpose ?? "monitoring"] }} ·
                 {{ rows ? sim.stop : sim.start }}
               </button>
+              <button
+                v-if="!rows && (timelineOpen || store.document.nodes.some((n) => n.sequence))"
+                ref="timelineButton"
+                class="ml-2 font-medium text-blue-700"
+                type="button"
+                name="timeline"
+                :aria-expanded="timelineOpen"
+                @click="timelineOpen = !timelineOpen"
+              >
+                {{ props.locale === "zh-CN" ? "时间轴" : "Timeline" }}
+                {{ timelineOpen ? "−" : "+" }}
+              </button>
+              <div v-if="timelineOpen" ref="timelineHost" class="overflow-auto"></div>
               <div v-if="rows" class="mt-2 flex max-w-md flex-wrap items-center gap-2">
                 <fieldset class="flex w-full flex-wrap items-center gap-2 rounded border p-2">
                   <legend>{{ sim.sequence }} · {{ sequence.text }}</legend>
