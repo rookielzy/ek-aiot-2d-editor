@@ -9,6 +9,8 @@ export type FrameAsset = {
   stop: number | "hold";
 };
 export const MAX_FRAMES = 240;
+export const MIN_FPS = 0.01,
+  MAX_FPS = 120;
 function integer(n: unknown, min: number, max: number): n is number {
   return typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
 }
@@ -43,8 +45,8 @@ export function validFrameAsset(v: unknown): v is FrameAsset {
     integer(v.end, v.start, count - 1) &&
     integer(v.cycles, 0, 1000000) &&
     typeof v.fps === "number" &&
-    v.fps >= 0.01 &&
-    v.fps <= 120 &&
+    v.fps >= MIN_FPS &&
+    v.fps <= MAX_FPS &&
     (v.direction === "forward" || v.direction === "reverse" || v.direction === "alternate") &&
     (v.stop === "hold" || integer(v.stop, 0, count - 1))
   );

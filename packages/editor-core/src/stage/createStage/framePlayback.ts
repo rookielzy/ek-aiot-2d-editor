@@ -20,7 +20,8 @@ export function createFramePlayback(
     key: string,
     messages: StageUiMessages,
   ) {
-    const images: HTMLImageElement[] = [];
+    const images: HTMLCanvasElement[] = [];
+    let pending: HTMLImageElement | undefined;
     let used = 0,
       elapsed = 0,
       previous = -1,
@@ -30,24 +31,26 @@ export function createFramePlayback(
     let warning: ReturnType<typeof badge> | undefined;
     function release() {
       render.setFrame?.();
-      for (const img of images) {
-        img.onload = img.onerror = null;
-        img.removeAttribute("src");
+      if (pending) {
+        pending.onload = pending.onerror = null;
+        pending.removeAttribute("src");
+        pending = undefined;
       }
+      for (const image of images) image.width = 0;
       images.length = 0;
       bytes -= used;
       used = 0;
     }
     function fail(reason: string) {
       failed = true;
-      const index = images.length;
+      const index = images.length + 1;
       release();
       warning = badge(render.group, { x: 0, y: 0 }, reason + " · " + index, "frame-warning");
       draw();
       clock();
     }
-    function advance(seconds: number) {
-      if (failed || done) return;
+    function advance(seconds: number, seeking: boolean) {
+      if (failed || done || (!ready && !seeking)) return;
       elapsed += seconds * 1000;
       if (!ready) return;
       const sample = sampleFrame(asset, elapsed);
@@ -57,8 +60,8 @@ export function createFramePlayback(
       previous = i;
       const img = images[asset.grid ? 0 : i]!;
       const { columns, rows } = asset.grid ?? { columns: 1, rows: 1 };
-      const width = img.naturalWidth / columns,
-        height = img.naturalHeight / rows;
+      const width = img.width / columns,
+        height = img.height / rows;
       render.setFrame?.({
         image: img,
         crop: {
@@ -74,7 +77,7 @@ export function createFramePlayback(
     function next() {
       const src = sources[images.length];
       const img = new Image();
-      images.push(img);
+      pending = img;
       if (!src) return fail(labels.frameFailed);
       img.crossOrigin = "anonymous";
       img.onerror = () => fail(labels.frameFailed);
@@ -85,20 +88,33 @@ export function createFramePlayback(
         if (
           !w ||
           !h ||
-          w !== images[0]!.naturalWidth ||
-          h !== images[0]!.naturalHeight ||
+          (images.length > 0 && (w !== images[0]!.width || h !== images[0]!.height)) ||
           w % (asset.grid?.columns ?? 1) ||
           h % (asset.grid?.rows ?? 1)
         )
           return fail(labels.frameSize);
         const size = w * h * 4;
         if (bytes + size > budget) return fail(labels.frameBudget);
+        // Freeze the source once so browser image animation cannot move the playhead.
+        const snapshot = document.createElement("canvas");
+        snapshot.width = w;
+        snapshot.height = h;
+        try {
+          const ctx = snapshot.getContext("2d");
+          if (!ctx) return fail(labels.frameFailed);
+          ctx.drawImage(img, 0, 0);
+        } catch {
+          return fail(labels.frameFailed);
+        }
+        img.removeAttribute("src");
+        pending = undefined;
+        images.push(snapshot);
         used += size;
         bytes += size;
         if (images.length < sources.length) next();
         else {
           ready = true;
-          advance(0);
+          advance(0, false);
           clock();
         }
       };
@@ -109,7 +125,12 @@ export function createFramePlayback(
       render,
       key,
       advance,
-      active: () => !done && !failed,
+      active: () =>
+        ready &&
+        !done &&
+        !failed &&
+        (asset.start !== asset.end ||
+          (asset.cycles > 0 && asset.stop !== "hold" && asset.stop !== asset.start)),
       dispose() {
         warning?.getParent()?.destroy();
         release();
@@ -156,8 +177,8 @@ export function createFramePlayback(
     sync,
     count: () => items.size,
     active: () => [...items].some(([id, item]) => item.active() && rate(id) > 0),
-    advance(seconds: number) {
-      for (const [id, item] of items) item.advance(seconds * rate(id));
+    advance(seconds: number, seeking: boolean) {
+      for (const [id, item] of items) item.advance(seconds * rate(id), seeking);
     },
     clear() {
       for (const item of items.values()) item.dispose();

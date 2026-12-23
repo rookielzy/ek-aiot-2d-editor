@@ -4514,7 +4514,7 @@ it("seeks a sprite, restores its cover and releases pending frame loads", async 
           defaultVisual: { renderType: "image", width: 100, height: 60, src: type + ".png" },
         },
   );
-  const { frame } = manualFrames();
+  const { frame, pending } = manualFrames();
   const node = device();
   node.type = "fan";
 
@@ -4532,18 +4532,19 @@ it("seeks a sprite, restores its cover and releases pending frame loads", async 
   handle.setNodes([node]);
   handle.setMode(EditorMode.DISPLAY);
   const sheet = images.find((i) => i.src.endsWith("sheet.png"))!;
+  expect(pending.size).toBe(0);
   Object.defineProperties(sheet, { naturalWidth: { value: 100 }, naturalHeight: { value: 60 } });
   sheet.dispatchEvent(new Event("load"));
   frame(0);
   frame(500);
   const shape = handle.stage
     .find("Image")
-    .find((i) => (i as Konva.Image).image() === sheet) as Konva.Image;
+    .find((i) => (i as Konva.Image).image() instanceof HTMLCanvasElement) as Konva.Image;
   expect(shape.crop()).toEqual({ x: 0, y: 30, width: 50, height: 30 });
   frame(1000);
   expect(shape.crop().x).toBe(50);
   handle.setMotionViewer({ mode: "static" });
-  expect(shape.image()).not.toBe(sheet);
+  expect(shape.image()).not.toBeInstanceOf(HTMLCanvasElement);
   handle.setMotionViewer({});
   for (const [type, size] of [
     ["broken", 0],
@@ -4572,6 +4573,8 @@ it("seeks a sprite, restores its cover and releases pending frame loads", async 
       },
     },
   ]);
+  const snapshots = new Map<string, HTMLCanvasElement>();
+  const getContext = vi.mocked(HTMLCanvasElement.prototype.getContext);
   const timeline: Parameters<typeof handle.seekSimulation>[0] = [];
   for (const ms of [250, 0, 250]) {
     handle.seekSimulation(timeline, ms);
@@ -4579,9 +4582,13 @@ it("seeks a sprite, restores its cover and releases pending frame loads", async 
       const img = images.find((i) => i.onload && i.src.endsWith(type + ".png"));
       if (!img) continue;
       Object.defineProperties(img, { naturalWidth: { value: 20 }, naturalHeight: { value: 10 } });
+      const before = getContext.mock.contexts.length;
       img.dispatchEvent(new Event("load"));
+      const snapshot = getContext.mock.contexts[before];
+      expect(snapshot).toBeInstanceOf(HTMLCanvasElement);
+      snapshots.set(type, snapshot as HTMLCanvasElement);
     }
-    expect((shape.image() as HTMLImageElement).src).toContain(ms ? "two.png" : "one.png");
+    expect(shape.image()).toBe(snapshots.get(ms ? "two" : "one"));
   }
   handle.setNodes([{ ...node, frameAsset: { ...node.frameAsset, types: ["next"] } }]);
   const next = images.find((i) => i.src.endsWith("next.png"))!;

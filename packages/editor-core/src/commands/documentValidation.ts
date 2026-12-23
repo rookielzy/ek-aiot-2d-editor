@@ -1,4 +1,4 @@
-import { validFrameAsset } from "../materials/frameAsset";
+import { validFrameAsset, MAX_FRAMES } from "../materials/frameAsset";
 import { validSvgPart } from "../materials/svgPart";
 import { copyCustom, validCustomEffect } from "../runtime/customEffect";
 import { flowKeys } from "../types/schema";
@@ -2209,7 +2209,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const asset = hasMotion && isJsonObject(node) ? getField(node, "frameAsset") : undefined;
       if (asset !== undefined) {
         if (!validFrameAsset(asset))
-          invalidValue(pathKey(path, "frameAsset"), "frame sequence or grid (max 240)");
+          invalidValue(pathKey(path, "frameAsset"), `frame sequence or grid (max ${MAX_FRAMES})`);
         result.frameAsset = asset;
       }
       const layers = hasMotion && isJsonObject(node) ? getField(node, "bitmapLayers") : undefined;

@@ -1,4 +1,10 @@
-import { validFrameAsset, MAX_FRAMES, type FrameAsset } from "../materials/frameAsset";
+import {
+  validFrameAsset,
+  MIN_FPS,
+  MAX_FPS,
+  MAX_FRAMES,
+  type FrameAsset,
+} from "../materials/frameAsset";
 import type { DeepReadonly } from "../commands/types";
 import type { MaterialItem } from "../types/schema";
 
@@ -53,8 +59,9 @@ export function openFrameEditor(
   }
   const columns = number(t("列", "Columns"), asset?.grid?.columns ?? 1);
   const rows = number(t("行", "Rows"), asset?.grid?.rows ?? 1);
-  const fps = number(t("帧率", "FPS"), asset?.fps ?? 12, 0.01);
-  fps.step = "0.01";
+  const fps = number(t("帧率", "FPS"), asset?.fps ?? 12, MIN_FPS);
+  fps.step = "any";
+  fps.max = String(MAX_FPS);
   const start = number(t("起始帧", "First frame"), (asset?.start ?? 0) + 1);
   const end = number(t("结束帧", "Last frame"), (asset?.end ?? 0) + 1);
   const cycles = number(t("次数（0 无限）", "Cycles (0 forever)"), asset?.cycles ?? 0, 0);
@@ -101,8 +108,8 @@ export function openFrameEditor(
       !validFrameAsset(read()) || types.some((type) => !options.some((o) => o.type === type));
     error.textContent = apply.disabled
       ? t(
-          "检查图片、帧区间、帧率 (0.01–120) 和网格，最多 240 帧。",
-          "Check images, range, FPS (0.01–120) and grid. Max 240 frames.",
+          `检查图片、帧区间、帧率 (${MIN_FPS}–${MAX_FPS}) 和网格，最多 ${MAX_FRAMES} 帧。`,
+          `Check images, range, FPS (${MIN_FPS}–${MAX_FPS}) and grid. Max ${MAX_FRAMES} frames.`,
         )
       : "";
   }

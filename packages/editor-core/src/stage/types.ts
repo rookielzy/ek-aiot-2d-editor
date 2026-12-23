@@ -67,11 +67,11 @@ export interface NodeRenderRef {
   bindingTextRefs: BindingTextRenderRef[];
   bitmap?: { face: Konva.Group; rotor: Konva.Image };
   imageShape?: Konva.Image;
-  /** null shows the placeholder, undefined restores the latest original. */
   setFrame?: (frame?: {
-    image: HTMLImageElement;
+    image: HTMLCanvasElement;
     crop: { x: number; y: number; width: number; height: number };
   }) => void;
+  /** null shows the placeholder, undefined restores the latest original. */
   setStateImage?: (image?: HTMLImageElement | null) => void;
   placeholderShape?: Konva.Rect;
   materialWarningFrame?: Konva.Rect;

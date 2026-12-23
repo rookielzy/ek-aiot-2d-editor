@@ -314,9 +314,9 @@ export function createRuntimeDisplay(params: {
     traces.advance(seconds);
     const active = fills.active() || rolls.active();
     fills.advance(seconds);
-    if (sequences.active()) {
-      sequences.advance(seconds);
-      if (!sequences.active()) syncClock();
+    if (replay || sequences.active()) {
+      sequences.advance(seconds, !!replay);
+      if (!replay && !sequences.active()) syncClock();
     }
     if (custom.advance(seconds)) syncClock();
     mechanical.advance(seconds);
