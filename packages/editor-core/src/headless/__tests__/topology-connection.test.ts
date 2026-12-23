@@ -2,6 +2,7 @@ import { playbackDocument } from "../../__tests__/pipePlaybackFixture";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createReuseSequenceCommand,
   createDeleteNodesCommand,
   createUpdatePipeStyleCommand,
   collectRequiredBindingSources,
@@ -217,6 +218,43 @@ function addReconnectTarget(document: EditorDocument): void {
 }
 
 describe("topology connection through HeadlessEditor", () => {
+  it.each([true, false])(
+    "reuses only grouped steps with complete topology (route member %s)",
+    (includeRoute) => {
+      const doc = buildMultiConnectedDocument();
+      const { source, target, routeNodeId } = doc.topologicalConnections[0]!;
+      const members = [source.nodeId, includeRoute ? routeNodeId : target.nodeId];
+      for (const node of doc.nodes) {
+        if (![source.nodeId, target.nodeId, routeNodeId].includes(node.id)) continue;
+        node.sequence = {
+          groups: [members.includes(node.id) ? "demo" : "other"],
+          duration: 100,
+          inputs: [
+            {
+              connectionId: "station",
+              deviceId: "pump",
+              propertyId: "t",
+              kind: "number",
+              value: 1,
+            },
+          ],
+        };
+      }
+      const external = includeRoute ? target.nodeId : routeNodeId;
+      Object.assign(doc.nodes.find((n) => n.id === source.nodeId)!.sequence!, {
+        after: external,
+        relation: "finish",
+      });
+      const editor = createHeadlessEditor({ initialDocument: doc });
+      editor.execute(createReuseSequenceCommand(doc, "demo"));
+      const saved = editor.exportDocument();
+      const copies = saved.nodes.filter((n) => !doc.nodes.some((orig) => orig.id === n.id));
+      expect(copies).toHaveLength(3);
+      expect(copies.some((n) => n.sequence?.after === external)).toBe(true);
+      expect(copies.filter((n) => n.sequence)).toHaveLength(2);
+      expect(!!copies.find((n) => n.type === "connection_route")?.sequence).toBe(includeRoute);
+    },
+  );
   it("cascades route and endpoint deletion with complete affected IDs through history", () => {
     const connected = buildMultiConnectedDocument();
     const [firstConnection, secondConnection] = connected.topologicalConnections;

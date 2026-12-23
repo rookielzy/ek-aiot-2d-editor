@@ -556,7 +556,7 @@ watch(
       props.locale,
       () => stageHandle.value,
       write ? (id, step) => edit((a) => a.setSequenceStep(id, step)) : undefined,
-      write ? (command) => edit((a) => a.copyMotion(command)) : undefined,
+      write ? (command) => edit((a) => a.executeMotionCommand(command)) : undefined,
     );
     const stop = watch(
       () => store.documentRevision,

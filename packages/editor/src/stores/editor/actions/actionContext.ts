@@ -165,6 +165,7 @@ function selectedIds(context: EditorActionContext): string[] {
 }
 
 export function createEditorActions(context: EditorActionContext) {
+  const executeMotionCommand = (command: DocumentCommand) => execute(context, () => command);
   return {
     setCanvasSizeMode: (mode: EditorDocument["canvas"]["sizeMode"]) =>
       execute(context, () => createSetCanvasSizeModeCommand(mode)),
@@ -195,7 +196,8 @@ export function createEditorActions(context: EditorActionContext) {
       execute(context, () => createSetBodyTransformCommand(id, rule)),
     setMotionEvents: (id: string, events: readonly MotionEventRule[]) =>
       execute(context, () => createSetMotionEventsCommand(id, events)),
-    copyMotion: (command: DocumentCommand) => execute(context, () => command),
+    executeMotionCommand,
+    copyMotion: executeMotionCommand,
     manageMotion: (keys: string[], action: MotionBatchAction) =>
       execute(context, () => createManageMotionCommand(keys, action)),
     setFrameAsset: (id: string, asset: FrameAsset | null) =>

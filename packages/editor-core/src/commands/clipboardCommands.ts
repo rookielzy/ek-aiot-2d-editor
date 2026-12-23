@@ -51,6 +51,7 @@ type PasteDataBindingIntentValue = JsonIntentProjection<NodeDeviceBinding>;
 export interface PasteNodesCommandInput {
   readonly materials?: readonly DeepReadonly<MaterialItem>[];
   readonly independentMotion?: boolean;
+  readonly sequenceGroupId?: string;
   readonly nodes: readonly DeepReadonly<NodeInstance>[];
   readonly topologicalConnections?: readonly DeepReadonly<TopologicalConnection>[];
   readonly dataSources?: DeepReadonly<EditorDataSources>;
@@ -196,10 +197,23 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
 
   const groupIds = new Map<string, string>();
   const copiedIds = new Set(canonical.nodes.map((node) => node.id));
+  const group = input.sequenceGroupId;
+  const stepIds =
+    group === undefined
+      ? copiedIds
+      : new Set(
+          canonical.nodes.filter((n) => n.sequence?.groups?.includes(group)).map((n) => n.id),
+        );
   const clones = canonical.nodes.map((sourceNode) => {
     const clone = cloneNodeInstance(sourceNode);
     if (input.independentMotion) delete clone.motionTemplate;
     clone.id = remapIdentity(sourceNode.id, "Pasted node ID");
+    // Topology may add support nodes outside the reused group.
+    if (group !== undefined) {
+      if (!stepIds.has(sourceNode.id)) delete clone.sequence;
+      else if (clone.sequence?.groups)
+        clone.sequence.groups = clone.sequence.groups.slice(clone.sequence.groups.indexOf(group));
+    }
     if (clone.sequence?.groups)
       clone.sequence.groups = clone.sequence.groups.map((id) => {
         let next = groupIds.get(id);
@@ -209,7 +223,7 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
         }
         return next;
       });
-    if (clone.sequence?.after && copiedIds.has(clone.sequence.after))
+    if (clone.sequence?.after && stepIds.has(clone.sequence.after))
       clone.sequence.after = remapIdentity(clone.sequence.after, "Pasted node ID");
     // Event IDs are local to their owner, including lifecycle sourceRuleId.
     for (const event of clone.motion?.events ?? [])

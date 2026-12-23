@@ -79,14 +79,17 @@ export function selectClipboardSubgraph(
 }
 
 export function createReuseSequenceCommand(document: ReadonlyEditorDocument, groupId: string) {
-  const ids = document.nodes.filter((n) => n.sequence?.groups?.includes(groupId)).map((n) => n.id);
-  const source = selectClipboardSubgraph(document, ids);
-  const nodes = source.nodes.map((node) => {
-    const path = node.sequence?.groups;
-    if (!path?.includes(groupId) || !node.sequence) return node;
-    return { ...node, sequence: { ...node.sequence, groups: path.slice(path.indexOf(groupId)) } };
-  });
-  return createPasteNodesCommand({ ...source, nodes, pasteCount: 0 });
+  const ids = new Set(
+    document.nodes.filter((n) => n.sequence?.groups?.includes(groupId)).map((n) => n.id),
+  );
+  // A route cannot be copied without both endpoints.
+  for (const { routeNodeId, source, target } of document.topologicalConnections) {
+    if (!ids.has(routeNodeId)) continue;
+    ids.add(source.nodeId);
+    ids.add(target.nodeId);
+  }
+  const source = selectClipboardSubgraph(document, [...ids]);
+  return createPasteNodesCommand({ ...source, sequenceGroupId: groupId, pasteCount: 0 });
 }
 
 export function copySelectedNodes(
