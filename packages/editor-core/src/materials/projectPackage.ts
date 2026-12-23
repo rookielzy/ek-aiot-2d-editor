@@ -12,6 +12,7 @@ import { hasMotionPart, inspectSvg, SVG_DATA_PREFIX } from "./svgImport";
 import { DEFAULT_MATERIAL_ICON_URLS } from "./builtin";
 import { validFrameAsset } from "./frameAsset";
 import { validSvgPart } from "./svgPart";
+import { effectKey, motionEffects } from "../runtime/customEffect";
 
 type Catalog = readonly DeepReadonly<MaterialItem>[];
 type Nodes = readonly DeepReadonly<NodeInstance>[];
@@ -61,7 +62,11 @@ export function preflightProjectMaterials(nodes: Nodes, catalog: Catalog, librar
       !visual || ((visual.renderType === "image" || visual.renderType === "svg") && !visual.src)
     );
   });
+  const registered = new Set(motionEffects().map(effectKey));
   for (const node of nodes) {
+    const custom = node.motion?.custom;
+    if (custom && !registered.has(effectKey(custom)))
+      issues.push(node.id + "/" + effectKey(custom));
     const target = node.motion?.rotation?.target;
     if (
       target &&

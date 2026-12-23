@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  registerRiveEffect,
   inspectSvg,
   preflightProjectMaterials,
   createPasteNodesCommand,
@@ -164,4 +165,46 @@ it("rejects PNGs without image data, pixel bombs and signed underlays", async ()
     visible: true,
   };
   await expect(exportProjectPackage(doc, catalog)).rejects.toThrow("underlay.src");
+});
+it("reports a missing Rive version without packaging the host or losing bindings", async () => {
+  const { doc, catalog } = fixture();
+  const node = doc.nodes[0]!;
+  node.motion = { custom: { id: "pump", version: "2", params: { speed: { propertyId: "rpm" } } } };
+  const def = {
+    id: "pump",
+    version: "2",
+    label: "PrivateRiveMachine",
+    targets: [node.type],
+    fields: [
+      {
+        key: "speed",
+        input: "PrivateRPM",
+        label: "RPM",
+        initial: 0,
+        min: 0,
+        max: 100,
+        bindable: true,
+      },
+    ],
+    create() {
+      throw Error("Unavailable");
+    },
+  };
+  const off = registerRiveEffect(def);
+  let file: string;
+  try {
+    file = await exportProjectPackage(doc, catalog);
+    expect(file).not.toMatch(/PrivateRiveMachine|PrivateRPM|Unavailable/);
+    expect(openProjectPackage(file).issues).toEqual([]);
+  } finally {
+    off();
+  }
+  const remove = registerRiveEffect({ ...def, version: "3" });
+  try {
+    const reopened = openProjectPackage(file);
+    expect(reopened.document).toEqual(doc);
+    expect(reopened.issues).toEqual([node.id + "/pump@2"]);
+  } finally {
+    remove();
+  }
 });

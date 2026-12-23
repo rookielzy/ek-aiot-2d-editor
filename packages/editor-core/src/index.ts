@@ -522,6 +522,7 @@ export * from "./runtime/sequenceEditor";
 
 export { type CustomEffect } from "./runtime/customEffect";
 
+export { registerRiveEffect, type RiveEffect } from "./runtime/riveEffect";
 export { registerMotionEffect, type MotionEffect } from "./runtime/customEffect";
 export {
   motionEffects,

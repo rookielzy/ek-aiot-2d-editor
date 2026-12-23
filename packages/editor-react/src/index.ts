@@ -443,4 +443,5 @@ export type {
   UpdateDataConnectionCommandInput,
 } from "@ek-aiot/2d-editor-core";
 
+export { registerRiveEffect, type RiveEffect } from "@ek-aiot/2d-editor-core";
 export { registerMotionEffect, type MotionEffect } from "@ek-aiot/2d-editor-core";

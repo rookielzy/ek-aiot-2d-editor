@@ -46,7 +46,11 @@ export type EffectField = {
   bindable?: boolean;
 };
 type Values = Readonly<Record<string, number>>;
-type Frame = string | { text: string; x?: number; y?: number; opacity?: number; rotation?: number };
+type Frame =
+  | null
+  | { canvas: HTMLCanvasElement }
+  | string
+  | { text: string; x?: number; y?: number; opacity?: number; rotation?: number };
 export interface MotionEffect {
   id: string;
   version: string;

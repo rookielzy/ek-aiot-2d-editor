@@ -1,5 +1,10 @@
 import { processDocument } from "./pipePlaybackFixture";
-import { createHeadlessEditor, inspectSvg, createRotationEditor } from "../index";
+import {
+  registerRiveEffect,
+  createHeadlessEditor,
+  inspectSvg,
+  createRotationEditor,
+} from "../index";
 import { motionFieldKey, motionIssueKey } from "../types/schema";
 import { registerMotionEffect } from "../runtime/customEffect";
 import { createScenarioPlayer } from "../runtime/scenarioPlayer";
@@ -5236,4 +5241,121 @@ it("shares static highlights on a circuit and isolates trace lifetimes by stage"
   expect(first.stage.find(".process-trace")).toHaveLength(2);
   first.setMode(EditorMode.EDIT);
   expect(first.stage.find(".process-trace")).toHaveLength(0);
+});
+
+it("drives isolated Rive inputs on the stage clock and restores the node cover", () => {
+  const { handle } = setup();
+  const { frame } = manualFrames();
+  const node = device();
+  node.motion = {
+    custom: { id: "pump", version: "2", params: { state: { propertyId: "mode" }, speed: 12 } },
+  };
+  handle.setNodes([node, { ...node, id: "other" }]);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setBindingValues({}, { device: { mode: 2 }, other: { mode: 0 } });
+  const image = () => handle.stage.find<Konva.Image>(".custom-surface");
+  expect(image()).toHaveLength(0);
+  const create = vi.fn(() => ({
+    canvas: document.createElement("canvas"),
+    inputs: { Running: { value: false }, RPM: { value: 0 } },
+    advanceAndDraw: vi.fn(),
+    dispose: vi.fn(),
+  }));
+  const off = registerRiveEffect({
+    id: "pump",
+    version: "2",
+    label: "Pump",
+    targets: ["rect"],
+    create,
+    fields: [
+      {
+        key: "state",
+        label: "State",
+        min: 0,
+        max: 2,
+        initial: 0,
+        bindable: true,
+        input: "Running",
+        equals: 2,
+      },
+      { key: "speed", label: "Speed", min: 0, max: 20, initial: 0, input: "RPM" },
+    ],
+  });
+  try {
+    frame(0);
+    frame(500);
+    const a = create.mock.results[0]!.value;
+    const b = create.mock.results[1]!.value;
+    expect(image().map((i) => i.image())).toEqual([a.canvas, b.canvas]);
+    expect(a.inputs).toEqual({ Running: { value: true }, RPM: { value: 12 } });
+    expect(b.inputs.Running.value).toBe(false);
+    expect(a.advanceAndDraw).toHaveBeenLastCalledWith(0.5);
+    handle.setMotionViewer({ paused: true });
+    handle.setBindingValues({}, { device: { mode: 0 }, other: { mode: 0 } });
+    expect(a.inputs.Running.value).toBe(true);
+    handle.setMotionViewer({});
+    expect(a.inputs.Running.value).toBe(false);
+    handle.setMotionViewer({ mode: "static" });
+    expect(image()).toHaveLength(0);
+    expect(a.dispose).toHaveBeenCalledOnce();
+    expect(b.dispose).toHaveBeenCalledOnce();
+    handle.setMotionViewer({});
+    handle.setNodes([node]);
+    expect(create.mock.results[3]!.value.dispose).toHaveBeenCalledOnce();
+    handle.destroy();
+    expect(create.mock.results[2]!.value.dispose).toHaveBeenCalledOnce();
+  } finally {
+    off();
+  }
+});
+it("keeps the Rive cover on resource failure and retries on exact registration", () => {
+  const { handle } = setup();
+  const node = device();
+  node.motion = { custom: { id: "pump", version: "1", params: { rpm: 25 } } };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.PREVIEW);
+  const def = {
+    id: "pump",
+    version: "1",
+    label: "Pump",
+    targets: ["rect"],
+    fields: [{ key: "rpm", input: "RPM", label: "Speed", min: 0, max: 50, initial: 0 }],
+  };
+  const dispose = vi.fn();
+  const broken = registerRiveEffect({
+    ...def,
+    create: () => ({
+      inputs: {},
+      canvas: document.createElement("canvas"),
+      advanceAndDraw: vi.fn(),
+      dispose,
+    }),
+  });
+  try {
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(handle.stage.find(".custom-surface")).toHaveLength(0);
+    expect(handle.stage.findOne<Konva.Text>(".custom-effect")?.text()).toContain("pump@1");
+    const rpm = { value: 0 };
+    const remove = registerRiveEffect({
+      ...def,
+      create: () => ({
+        inputs: { RPM: rpm },
+        canvas: document.createElement("canvas"),
+        advanceAndDraw: vi.fn(),
+        dispose,
+      }),
+    });
+    try {
+      broken();
+      expect(rpm.value).toBe(25);
+      expect(handle.stage.find(".custom-surface")).toHaveLength(1);
+    } finally {
+      remove();
+    }
+    expect(dispose).toHaveBeenCalledTimes(2);
+    expect(handle.stage.find(".custom-surface")).toHaveLength(0);
+  } finally {
+    broken();
+  }
 });

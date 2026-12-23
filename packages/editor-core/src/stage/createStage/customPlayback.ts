@@ -1,4 +1,4 @@
-import type Konva from "konva";
+import Konva from "konva";
 import { effectKey, resolveEffect, type MotionEffect } from "../../runtime/customEffect";
 import { motionInputs, motionIssueKey, type NodeInstance } from "../../types/schema";
 import type { BindingRuntimeValue, FeedbackIssues, NodeBindingValues } from "../../types/runtime";
@@ -8,6 +8,9 @@ import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
 
 type Instance = {
   marker: Konva.Text;
+  surface?: Konva.Image;
+  width: number;
+  height: number;
   owner: Konva.Group;
   key: string;
   seconds: number;
@@ -25,6 +28,8 @@ type Instance = {
   }[];
 };
 function release(item: Instance) {
+  item.surface?.destroy();
+  item.surface = undefined;
   const player = item.player;
   item.player = undefined;
   item.speed = 0;
@@ -35,6 +40,7 @@ function release(item: Instance) {
   }
 }
 function show(item: Instance, text: string) {
+  item.marker.getParent()?.show();
   item.marker.text(text);
   item.marker.getParent()?.setAttrs({ x: 0, y: 0, rotation: 0, opacity: 1 });
 }
@@ -49,11 +55,33 @@ export function createCustomPlayback(
       const result = item.player
         ? item.player.frame(item.seconds, item.values)
         : item.effect!.staticFrame(item.values);
+      if (result === null || (typeof result === "object" && "canvas" in result)) {
+        item.marker.getParent()?.hide();
+        if (result) {
+          if (!item.surface) {
+            item.surface = new Konva.Image({
+              name: "custom-surface",
+              listening: false,
+              image: result.canvas,
+            });
+            item.owner.add(item.surface);
+          }
+          item.surface.setAttrs({
+            image: result.canvas,
+            width: item.width,
+            height: item.height,
+            visible: true,
+          });
+        } else item.surface?.hide();
+        return;
+      }
+      item.surface?.hide();
       if (typeof result === "string") show(item, result);
       else {
         const { text, x = 0, y = 0, rotation = 0, opacity = 1 } = result;
         if (typeof text !== "string" || ![x, y, rotation, opacity].every(Number.isFinite))
           throw Error();
+        item.marker.getParent()?.show();
         item.marker.text(text);
         item.marker.getParent()?.setAttrs({ x, y, rotation, opacity });
       }
@@ -95,6 +123,8 @@ export function createCustomPlayback(
         item = {
           marker: badge(owner, { x: 0, y: 0 }, "", "custom-effect"),
           owner,
+          width: node.visual.width,
+          height: node.visual.height,
           key,
           seconds: 0,
           speed: 0,
@@ -129,6 +159,8 @@ export function createCustomPlayback(
         const v = values?.[id]?.[property];
         return typeof v === "number" ? v : undefined;
       });
+      item.width = node.visual.width;
+      item.height = node.visual.height;
       item.key = key;
       if (typeof result === "string" || problem) {
         release(item);
@@ -154,6 +186,7 @@ export function createCustomPlayback(
       if (isStatic) release(item);
       else {
         item.speed = rate(id);
+        if (!item.speed && item.surface) continue;
         try {
           item.player ??= result.effect.create({
             id,
