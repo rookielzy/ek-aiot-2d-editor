@@ -404,6 +404,7 @@ export function createStage(
   const runtimeDisplay = createRuntimeDisplay({
     worldGroup,
     routeCuts: connectionRouteCrossings.cuts,
+    getTraceConnections: () => topologicalConnections,
     imageCache,
     resolveMaterialByType: material.resolveMaterialForNodeType,
     onRotationEnd: options.onRotationEnd,
@@ -803,6 +804,7 @@ export function createStage(
   return {
     stage,
     setMode: (mode) => {
+      if (mode !== modeTool.getMode()) runtimeDisplay.setProcessTrace(null);
       modeTool.setMode(mode);
       if (mode !== EditorMode.EDIT) exitConnectionPortEdit("mode-change");
       connectionRouteEdit?.syncHandles();
@@ -816,6 +818,7 @@ export function createStage(
     setCanvasConfig,
     setSnappingConfig,
     setNodes: (nodes) => {
+      runtimeDisplay.setProcessTrace(null);
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       runtimeDisplay.clearStyles();
@@ -841,6 +844,7 @@ export function createStage(
       if (modeTool.getTool() === EditorTool.CONNECT_TOPOLOGY) topologyConnectionDraft.activate();
     },
     setTopologicalConnections: (connections) => {
+      runtimeDisplay.setProcessTrace(null);
       if (stageDestroyed) return;
       topologicalConnections = connections.map((connection) => ({
         ...connection,
@@ -888,6 +892,7 @@ export function createStage(
     setMotionSimulation: runtimeDisplay.setMotionSimulation,
     getMotionMetrics: runtimeDisplay.getMotionMetrics,
     observeMotionMetrics: runtimeDisplay.observeMotionMetrics,
+    setProcessTrace: runtimeDisplay.setProcessTrace,
     setMotionViewer: runtimeDisplay.setMotionViewer,
     setMotionPreview: runtimeDisplay.setMotionPreview,
     setBindingValues: runtimeDisplay.setBindingValues,

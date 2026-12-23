@@ -1,3 +1,4 @@
+import { planProcessTrace } from "./processTrace";
 import { attachTravelEditor } from "./travelEditor";
 import { createSetTravelCommand } from "../commands/motionCommands";
 import { attachSceneEditor } from "./sceneEditor";
@@ -38,6 +39,7 @@ type Host = {
     inspect: Args[2];
     revision: number;
   };
+  trace?: import("../stage/createStage/publicTypes").StageHandle["setProcessTrace"];
   editable: () => boolean;
   apply: (keys: string[], action: MotionBatchAction) => void;
   locate: (id: string) => void;
@@ -308,8 +310,13 @@ export function showMotionManager(
     return el;
   }
   let request: AbortController | undefined;
-  dialog.onclose = () => request?.abort();
+  let cancelTrace: (() => void) | undefined;
+  dialog.onclose = () => {
+    cancelTrace?.();
+    request?.abort();
+  };
   function close() {
+    cancelTrace?.();
     request?.abort();
     dialog.close?.();
     dialog.removeAttribute("open");
@@ -358,6 +365,98 @@ export function showMotionManager(
     );
   }
   if (host.editable()) button(header, "editTravel", t("travel"), () => editTravel());
+  const zh = host.locale === "zh-CN";
+  if (host.trace && host.read().doc.topologicalConnections.length)
+    button(header, "editProcessTrace", zh ? "工艺追踪" : "Process trace", () => {
+      clearActions();
+      const { doc } = host.read();
+      const trace = host.trace!;
+      const chosen: string[] = [];
+      const choice = element(actions, "select", "", control);
+      choice.name = "traceConnection";
+      const prompt = zh ? "选择下一条连接" : "Choose next connection";
+      choice.setAttribute("aria-label", prompt);
+      choice.add(new Option(prompt, ""));
+      const names = new Map(doc.nodes.map((n) => [n.id, n.name || n.id]));
+      const labels = new Map<string, string>();
+      for (const { id, source, target } of doc.topologicalConnections) {
+        const label =
+          names.get(source.nodeId) +
+          " (" +
+          source.portId +
+          ") → " +
+          names.get(target.nodeId) +
+          " (" +
+          target.portId +
+          ") · " +
+          id;
+        labels.set(id, label);
+        choice.add(new Option(label, id));
+      }
+      const append = button(actions, "appendTrace", zh ? "添加" : "Add", () => {
+        if (!choice.value) return;
+        chosen.push(choice.value);
+        choice.value = "";
+        update();
+        choice.focus();
+      });
+      choice.onchange = () => {
+        append.disabled = !choice.value;
+      };
+      const undo = button(actions, "undoTrace", zh ? "移除末步" : "Remove last", () => {
+        chosen.pop();
+        update();
+      });
+      const dwell = element(
+        element(actions, "label", zh ? "每步停留 (ms) " : "Dwell (ms) "),
+        "input",
+        "",
+        control,
+      );
+      dwell.type = "number";
+      dwell.name = "traceDwell";
+      dwell.min = "100";
+      dwell.max = "60000";
+      dwell.value = "1000";
+      dwell.oninput = () => update();
+      const path = element(actions, "ol", "", "w-full");
+      const status = element(actions, "span", "", "ek-manager-alert");
+      status.setAttribute("role", "status");
+      const play = button(actions, "playTrace", zh ? "播放追踪" : "Play trace", () => {
+        if (host.read().revision !== revision) return reload();
+        if (!trace(chosen, dwell.valueAsNumber, restore)) {
+          status.textContent = zh ? "断路，请重新选择" : "Disconnected. Check the selected routes.";
+          return;
+        }
+        cancelTrace = () => trace(null);
+        dialog.dataset.tracing = "true";
+        stop.focus();
+      });
+      const stop = button(actions, "stopTrace", zh ? "停止工艺追踪" : "Stop process trace", () =>
+        cancelTrace?.(),
+      );
+      function restore() {
+        delete dialog.dataset.tracing;
+        cancelTrace = undefined;
+        play.focus();
+      }
+      function update() {
+        path.replaceChildren();
+        chosen.forEach((id, i) => element(path, "li", i + 1 + ". " + labels.get(id)));
+        const result = planProcessTrace(doc, chosen);
+        status.textContent =
+          chosen.length && "brokenAt" in result
+            ? zh
+              ? "断路，检查第 " + (result.brokenAt + 1) + " 步"
+              : "Disconnected at step " + (result.brokenAt + 1)
+            : "";
+        append.disabled = !choice.value;
+        undo.disabled = !chosen.length;
+        play.disabled = "brokenAt" in result || !dwell.value || !dwell.validity.valid;
+      }
+      update();
+      choice.focus();
+    });
   button(header, "refreshMotion", messages.refresh, () => reload());
   button(header, "checkMotion", messages.check, () => {
     reload();
@@ -425,6 +524,7 @@ export function showMotionManager(
   summary.setAttribute("role", "status");
   const actions = element(dialog, "div", "", bar);
   function clearActions() {
+    cancelTrace?.();
     request?.abort();
     actions.replaceChildren();
   }

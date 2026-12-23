@@ -1870,3 +1870,84 @@ export async function verifyTravel(
   expect(control("travelMax").value).toBe("80");
   await click("closeMotion");
 }
+
+export function processDocument(doc: EditorDocument) {
+  const result = playbackDocument(doc);
+  result.dataSources.bindings = {};
+  result.nodes = ["a", "b", "c", "d", "x", "y"].map((id) => ({
+    ...device(),
+    id,
+    name: id,
+    businessData: { dataBindings: [] },
+    connectionPorts: ["in", "out", "branch"].map((port) => ({
+      id: port,
+      name: port,
+      role: port === "in" ? "inlet" : "outlet",
+      category: "process-piping",
+      medium: "water",
+      position: { x: port === "in" ? 0 : 1, y: 0.5 },
+      outward: { x: port === "in" ? -1 : 1, y: 0 },
+    })),
+  }));
+  for (const id of ["ab", "bc", "bd", "xy"]) {
+    result.topologicalConnections.push({
+      id,
+      routeNodeId: id + "-route",
+      source: { nodeId: id[0]!, portId: id === "bd" ? "branch" : "out" },
+      target: { nodeId: id[1]!, portId: "in" },
+    });
+    result.nodes.push({
+      ...pipe(id + "-route"),
+      type: "connection_route",
+      geometryData: {
+        kind: "connection_route",
+        connectionId: id,
+        mode: "orthogonal",
+        waypoints: [],
+        clearance: 8,
+        leadLength: 16,
+        points:
+          id === "xy"
+            ? [
+                { x: 50, y: 0 },
+                { x: 50, y: 100 },
+              ]
+            : [
+                { x: 0, y: 50 },
+                { x: 100, y: 50 },
+              ],
+      },
+    });
+  }
+  return result;
+}
+
+export async function verifyProcessTrace(
+  ...[container, , run, , read]: Parameters<typeof verifyRotation>
+) {
+  const { click, set, control } = rotationControls(container, run);
+  const before = JSON.stringify(read());
+  await click("manageMotion");
+  await click("editProcessTrace");
+  expect(control("playTrace").disabled).toBe(true);
+  await set("traceConnection", "ab");
+  await click("appendTrace");
+  await set("traceConnection", "xy");
+  await click("appendTrace");
+  expect(control("playTrace").disabled).toBe(true);
+  expect(container.textContent).toMatch(/断路|Disconnected/);
+  await click("undoTrace");
+  await set("traceConnection", "bd");
+  await click("appendTrace");
+  await set("traceDwell", "500");
+  await click("playTrace");
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(stage.find(".process-trace")).toHaveLength(2);
+  await run(() =>
+    control("stopTrace").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(stage.find(".process-trace")).toHaveLength(0);
+  expect(JSON.stringify(read())).toBe(before);
+}

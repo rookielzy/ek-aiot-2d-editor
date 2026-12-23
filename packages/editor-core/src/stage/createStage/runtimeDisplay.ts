@@ -1,3 +1,4 @@
+import { createProcessPlayback } from "./processPlayback";
 import { createFramePlayback } from "./framePlayback";
 import { createCustomPlayback } from "./customPlayback";
 import { observeMotionEffects } from "../../runtime/customEffect";
@@ -57,6 +58,7 @@ export interface RuntimeDisplayHandle {
   setMotionPreview: StageHandle["setMotionPreview"];
   seekSimulation: StageHandle["seekSimulation"];
   setMotionSimulation: StageHandle["setMotionSimulation"];
+  setProcessTrace: NonNullable<StageHandle["setProcessTrace"]>;
   setMotionViewer: StageHandle["setMotionViewer"];
   setMotionPaused: (paused: boolean) => void;
   setBindingValues: (
@@ -128,6 +130,7 @@ export function createRuntimeDisplay(params: {
   getUiMessages: () => StageUiMessages;
   getMode: () => EditorModeValue;
   getEditPreview?: () => EditBindingOverlaysPayload | null;
+  getTraceConnections?: () => readonly import("../../types/schema").TopologicalConnection[];
   routeCuts?: ConnectionRouteCrossingRendererHandle["cuts"];
 }): RuntimeDisplayHandle {
   let destroyed = false;
@@ -158,6 +161,7 @@ export function createRuntimeDisplay(params: {
           custom.count() +
           mechanical.count() +
           fills.count() +
+          Number(processTrace.active()) +
           Number(travel.active()) +
           traces.count() +
           transforms.count() +
@@ -337,6 +341,15 @@ export function createRuntimeDisplay(params: {
       params.worldLayer.batchDraw();
     },
   );
+  const processTrace = createProcessPlayback(
+    params,
+    (id) =>
+      motionMode(id) !== "full" ||
+      quality.level === "performance" ||
+      quality.level === "transitions" ||
+      !rate(id),
+    syncClock,
+  );
   const clock = createPlaybackClock(tick);
   function tick(delta: number) {
     if (!replay) quality.frame(delta * 1000);
@@ -346,6 +359,7 @@ export function createRuntimeDisplay(params: {
     styles.advance(seconds);
     transforms.advance(seconds);
     if (rotation.advance(seconds)) syncClock();
+    if (!replay) processTrace.advance(delta * 1000);
     traces.advance(seconds);
     if (travel.active()) {
       travel.advance(seconds);
@@ -408,6 +422,7 @@ export function createRuntimeDisplay(params: {
         custom.count() > 0 ||
         mechanical.active() ||
         fills.active() ||
+        processTrace.active() ||
         travel.active() ||
         traces.active() ||
         transforms.active() ||
@@ -495,6 +510,7 @@ export function createRuntimeDisplay(params: {
     }
   }
   function syncMotionState(): void {
+    processTrace.refresh();
     if (destroyed) return;
     if (mode !== params.getMode()) {
       clearPreview();
@@ -702,7 +718,9 @@ export function createRuntimeDisplay(params: {
       const factor = rate(id, measured);
       const labels = uiMessages().rotationFeedback ?? ROTATION_FEEDBACK_LABELS.zh;
       const reduced = motionMode(id) !== "full";
-      const showReading = !factor || reduced || !budget;
+      const kind = geometry.flowStyle?.kind;
+      const energy = signed && (kind === "glow" || kind === "particles" || kind === "pulse");
+      const showReading = energy || !factor || reduced || !budget;
       if (refreshIllustrations) {
         const [x = 0, y = 0] = overlay.points();
         illustrations.set(
@@ -875,6 +893,7 @@ export function createRuntimeDisplay(params: {
   function destroy(): void {
     diagnosticSources = {};
     destroyed = true;
+    processTrace.stop();
     unsubscribeEffects();
     quality.destroy();
     events.destroy();
@@ -954,6 +973,7 @@ export function createRuntimeDisplay(params: {
     setMotionPreview,
     seekSimulation,
     setMotionSimulation,
+    setProcessTrace: (...args) => !destroyed && processTrace.set(...args),
     setMotionViewer,
     setMotionPaused,
     setBindingValues,

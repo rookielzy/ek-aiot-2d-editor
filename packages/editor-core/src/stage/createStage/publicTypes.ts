@@ -230,6 +230,12 @@ export interface StageHandle {
       feedbackIssues: FeedbackIssues;
     } | null,
   ) => void;
+  /** Transient ordered connection IDs. Pass null to clear. */
+  setProcessTrace?: (
+    ids: readonly string[] | null,
+    dwellMs?: number,
+    onEnd?: () => void,
+  ) => boolean;
   /** Omit alarms to retain the last host snapshot, pass {} to clear it. */
   setMotionViewer: (viewer: MotionViewer, alarms?: HostAlarms) => void;
   stage: Konva.Stage;

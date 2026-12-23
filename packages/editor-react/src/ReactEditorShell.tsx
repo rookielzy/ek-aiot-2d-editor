@@ -1232,6 +1232,7 @@ function ReactEditorShellContent({
                               inspect: stageRef.current?.inspectMotion,
                             };
                           },
+                          trace: stageRef.current?.setProcessTrace,
                           editable: () => editableRef.current && !rotationEditor.getSnapshot(),
                           devices: (id, signal) =>
                             dataService.readDeviceEndpoint?.(id, "deviceList", signal),

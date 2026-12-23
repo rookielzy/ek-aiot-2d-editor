@@ -909,6 +909,7 @@ function manageMotion(event: MouseEvent) {
         revision: store.documentRevision,
         inspect: stageHandle.value?.inspectMotion,
       }),
+      trace: stageHandle.value?.setProcessTrace,
       editable: () => editable.value && !rotationEditor.getSnapshot(),
       devices: (id, signal) =>
         dataSourcesRuntime.service.readDeviceEndpoint?.(id, "deviceList", signal),

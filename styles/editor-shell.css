@@ -965,3 +965,15 @@ button.ek-manager-control:enabled:hover,
 .ek-manager-muted {
   color: var(--ek-text-muted, #64748b);
 }
+
+.ek-motion-manager:not([data-tracing]) [name="stopTrace"],
+.ek-motion-manager[data-tracing] > :not(:has([name="stopTrace"])),
+.ek-motion-manager[data-tracing] > .ek-manager-bar > :not([name="stopTrace"]) {
+  display: none;
+}
+.ek-motion-manager[data-tracing] {
+  @apply mt-auto mb-3 w-fit p-1;
+}
+.ek-motion-manager[data-tracing]::backdrop {
+  background: transparent;
+}

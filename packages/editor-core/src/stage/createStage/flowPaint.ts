@@ -77,23 +77,24 @@ function configureFlow(
           ctx.setAttr("fillStyle", gradient);
           ctx.fillRect(left - from, -width / 2, right - left, width);
         }
-      } else {
-        while (index < count && phase + index * step < to) {
-          const d = phase + index++ * step - from;
-          ctx.beginPath();
-          if (kind === "arrows") {
-            const size = Math.min(width * 1.6, step * 0.4);
-            ctx.moveTo(d + sign * size, 0);
-            ctx.lineTo(d - sign * size, -size * 0.75);
-            ctx.lineTo(d - sign * size * 0.35, 0);
-            ctx.lineTo(d - sign * size, size * 0.75);
-            ctx.closePath();
-          } else {
-            const scale = kind === "pulse" ? 1.4 + 0.8 * Math.sin((phase / step) * 2 * Math.PI) : 1;
-            ctx.arc(d, 0, (width * scale) / 2, 0, Math.PI * 2);
-          }
-          ctx.fill();
+        // Bright heads share the same capped slots as the trails, including at bends.
+        ctx.setAttr("fillStyle", color);
+      }
+      while (index < count && phase + index * step < to) {
+        const d = phase + index++ * step - from;
+        ctx.beginPath();
+        if (kind === "arrows") {
+          const size = Math.min(width * 1.6, step * 0.4);
+          ctx.moveTo(d + sign * size, 0);
+          ctx.lineTo(d - sign * size, -size * 0.75);
+          ctx.lineTo(d - sign * size * 0.35, 0);
+          ctx.lineTo(d - sign * size, size * 0.75);
+          ctx.closePath();
+        } else {
+          const scale = kind === "pulse" ? 1.4 + 0.8 * Math.sin((phase / step) * 2 * Math.PI) : 1;
+          ctx.arc(d, 0, (width * scale) / 2, 0, Math.PI * 2);
         }
+        ctx.fill();
       }
       ctx.restore();
     }

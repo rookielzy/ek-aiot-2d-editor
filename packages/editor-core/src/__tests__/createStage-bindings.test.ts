@@ -1,4 +1,5 @@
-import { inspectSvg, createRotationEditor } from "../index";
+import { processDocument } from "./pipePlaybackFixture";
+import { createHeadlessEditor, inspectSvg, createRotationEditor } from "../index";
 import { motionFieldKey, motionIssueKey } from "../types/schema";
 import { registerMotionEffect } from "../runtime/customEffect";
 import { createScenarioPlayer } from "../runtime/scenarioPlayer";
@@ -5116,4 +5117,82 @@ it("path travel takes the outgoing tangent at a fractional bend", () => {
     .getAbsoluteTransform(handle.stage.findOne("#device")!.getParent()!);
   expect(matrix.point({ x: 50, y: 30 }).x).toBeCloseTo(24);
   expect(matrix.point({ x: 51, y: 30 }).y).toBeCloseTo(2);
+});
+
+it("keeps signed power and direction visible across capped energy effects", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  handle.setMode(EditorMode.DISPLAY);
+  for (const kind of ["glow", "particles", "pulse"] as const) {
+    handle.setNodes([
+      pipe("power", {
+        points: [
+          { x: 0, y: 0 },
+          { x: 6400, y: 0 },
+        ],
+        flowSpeedMode: "signed",
+        flowSpeed: 100,
+        flowSpeedBinding: { connectionId: "station", deviceId: "pump", propertyId: "kw" },
+        flowStyle: { kind, width: 4, spacing: 4, color: "#ffeedd" },
+      }),
+    ]);
+    handle.setMotionViewer({ mode: "full" });
+    handle.setBindingValues({ "pump:kw": 50 });
+    const line = overlay(handle.stage, "power");
+    expect(line.dash()).toEqual([50, 50]);
+    const layer = line.getLayer()!;
+    const arc = vi.spyOn(layer.getContext(), "arc");
+    line.drawScene();
+    expect(arc).toHaveBeenCalledTimes(64);
+    arc.mockRestore();
+    const label = handle.stage.findOne<Konva.Text>(".pipe-state")!;
+    expect(label.isVisible()).toBe(true);
+    expect(label.text()).toContain("50");
+    frame(0);
+    frame(100);
+    expect(line.dashOffset()).toBeCloseTo(95);
+    handle.setBindingValues({ "pump:kw": -50 });
+    frame(200);
+    expect(line.dashOffset()).toBeCloseTo(0);
+    handle.setMotionViewer({ mode: "static" });
+    expect(handle.stage.findOne<Konva.Text>(".pipe-state")!.text()).toContain("-50");
+    expect(handle.stage.findOne<Konva.Arrow>(".pipe-runtime-arrow")!.visible()).toBe(true);
+    expect(pending.size).toBe(0);
+    handle.setBindingValues({});
+    expect(handle.stage.findOne<Konva.Text>(".pipe-state")!.text()).not.toContain("50");
+  }
+});
+
+it("steps through the selected process branch and cancels static and moving overlays", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  const doc = processDocument(createHeadlessEditor().exportDocument());
+  const before = JSON.stringify(doc);
+  handle.setNodes(doc.nodes);
+  handle.setTopologicalConnections(doc.topologicalConnections);
+  handle.setMode(EditorMode.DISPLAY);
+  const shown = () =>
+    handle.stage
+      .find(".process-trace")
+      .filter((n) => n.isVisible())
+      .map((n) => n.getParent()?.id());
+  expect(handle.setProcessTrace!(["ab", "xy"], 500)).toBe(false);
+  expect(shown()).toEqual([]);
+  for (let i = 0; i < 5; i++) expect(handle.setProcessTrace!(["ab", "bd"], 500)).toBe(true);
+  expect(shown()).toEqual(["ab-route"]);
+  frame(0);
+  frame(499);
+  expect(shown()).toEqual(["ab-route"]);
+  frame(500);
+  expect(shown()).toEqual(["bd-route"]);
+  frame(1000);
+  expect(handle.stage.find(".process-trace")).toHaveLength(0);
+  expect(pending.size).toBe(0);
+  handle.setProcessTrace!(["ab", "bd"], 500);
+  handle.setMotionViewer({ quality: "performance" });
+  expect(shown()).toEqual(["ab-route", "bd-route"]);
+  expect(pending.size).toBe(0);
+  handle.setProcessTrace!(null);
+  expect(shown()).toEqual([]);
+  expect(JSON.stringify(doc)).toBe(before);
 });

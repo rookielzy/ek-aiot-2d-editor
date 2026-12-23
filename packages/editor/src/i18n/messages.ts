@@ -698,7 +698,7 @@ export const ZH_CN_MESSAGES = {
     speedModeFixed: "固定速度",
     speedModeValue: "跟随数据项",
     signedFlow: {
-      mode: "有符号流量",
+      mode: "有符号流量 / 功率",
       fullScale: "满量程",
       start: "启动阈值",
       stop: "停止阈值",
@@ -1488,7 +1488,7 @@ export const EN_US_MESSAGES = {
     speedModeFixed: "Fixed speed",
     speedModeValue: "Follow data item",
     signedFlow: {
-      mode: "Signed flow",
+      mode: "Signed flow / power",
       fullScale: "Full scale",
       start: "Start threshold",
       stop: "Stop threshold",

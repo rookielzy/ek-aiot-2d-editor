@@ -8,6 +8,8 @@ import {
   verifyTimeline,
   verifyKeyframes,
   verifyScene,
+  verifyProcessTrace,
+  processDocument,
   verifyTravel,
   travelDocument,
   verifySequence,
@@ -1656,6 +1658,7 @@ it.each([
   ["edits the timeline", verifyTimeline],
   ["edits numeric keyframes", verifyKeyframes],
   ["authors scene motion", verifyScene],
+  ["traces a process branch", verifyProcessTrace],
   ["repairs path travel", verifyTravel],
   ["authors and stops a sequence", verifySequence],
   ["removes an unbound sequence", verifySequenceRepair],
@@ -1665,11 +1668,13 @@ it.each([
   const ui = await mountDatasetShell();
   try {
     ui.store.resetDocument(
-      (verify === verifyTravel
-        ? travelDocument
-        : verify === verifySequenceRepair
-          ? sequenceRepairDocument
-          : playbackDocument)(createDocument()),
+      (verify === verifyProcessTrace
+        ? processDocument
+        : verify === verifyTravel
+          ? travelDocument
+          : verify === verifySequenceRepair
+            ? sequenceRepairDocument
+            : playbackDocument)(createDocument()),
       "test",
     );
     ui.store.setSelectedNodeIds(["device"]);
