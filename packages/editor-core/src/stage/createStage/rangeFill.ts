@@ -11,30 +11,95 @@ import { evaluateRangeFill } from "../../runtime/rangeFill";
 import { ROTATION_FEEDBACK_LABELS } from "../../runtime/rotation";
 import { badge } from "./rotationPlayback";
 
-function liquid(group: Konva.Group, w: number, h: number, ratio: number, reverse = false) {
+import { SVGPathData } from "svg-pathdata";
+import { coordinates, curves, liquidPartIds } from "../../runtime/liquidParts";
+import type { LiquidParts, LiquidPart } from "../../types/schema";
+
+function liquid(
+  group: Konva.Group,
+  w: number,
+  h: number,
+  ratio: number,
+  reverse = false,
+  parts: LiquidParts = {},
+) {
   const wave = new Konva.Line({
     name: "liquid-wave",
     closed: true,
     fill: "#0891b2",
     opacity: 0.83,
   });
-  group.add(wave);
-  for (let i = 1; i < 10; i++) {
-    group.add(
+  const ticks = Array.from({ length: 9 }, (_, index) => {
+    const i = index + 1;
+    return [w * 0.42, (h * i) / 10, w * (i === 5 ? 0.58 : 0.5), (h * i) / 10] as const;
+  });
+  const glass = { x: w * 0.29, width: w * 0.07, height: h };
+  function target(id: LiquidPart) {
+    let parent = group;
+    let part = parts[id];
+    if (part?.hidden) {
+      parent = new Konva.Group({ visible: false });
+      group.add(parent);
+    }
+    // A referenced part contributes its silhouette and its own mask, even when hidden.
+    for (let depth = 0; part && part.kind !== "none" && depth < liquidPartIds.length; depth++) {
+      const { kind, data } = part;
+      const source = kind === "part" ? liquidPartIds.find((key) => key === data) : undefined;
+      const path = kind === "path" ? curves(data) : [];
+      const points = coordinates(data).map((n, i) => (n * (i % 2 ? h : w)) / 100);
+      const [x = 0, y = 0, width = 0, height = 0] = points;
+      const mask = new Konva.Group({
+        clipFunc(ctx) {
+          if (kind === "rect") ctx.rect(x, y, width, height);
+          else if (kind === "circle") ctx.arc(x, y, (width * Math.min(w, h)) / w, 0, Math.PI * 2);
+          else if (kind === "path") {
+            for (const c of path) {
+              if (c.type === SVGPathData.MOVE_TO) ctx.moveTo((c.x * w) / 100, (c.y * h) / 100);
+              else if (c.type === SVGPathData.LINE_TO) ctx.lineTo((c.x * w) / 100, (c.y * h) / 100);
+              else if (c.type === SVGPathData.CURVE_TO)
+                ctx.bezierCurveTo(
+                  (c.x1 * w) / 100,
+                  (c.y1 * h) / 100,
+                  (c.x2 * w) / 100,
+                  (c.y2 * h) / 100,
+                  (c.x * w) / 100,
+                  (c.y * h) / 100,
+                );
+              else ctx.closePath();
+            }
+          } else if (source === "glass") ctx.rect(glass.x, 0, glass.width, h);
+          else if (source === "ticks")
+            for (const [a, b, c] of ticks) ctx.rect(a, b - 0.5, c - a, 1);
+          else {
+            const p = source === "wave" ? wave.points() : points;
+            ctx.moveTo(p[0]!, p[1]!);
+            for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i]!, p[i + 1]!);
+            ctx.closePath();
+          }
+        },
+      });
+      parent.add(mask);
+      parent = mask;
+      part = source ? parts[source] : undefined;
+    }
+    return parent;
+  }
+  target("wave").add(wave);
+  const scale = target("ticks");
+  for (const tick of ticks) {
+    scale.add(
       new Konva.Line({
         name: "liquid-tick",
-        points: [w * 0.42, (h * i) / 10, w * (i === 5 ? 0.58 : 0.5), (h * i) / 10],
+        points: [...tick],
         stroke: "#164e63",
         strokeWidth: 1,
       }),
     );
   }
-  group.add(
+  target("glass").add(
     new Konva.Rect({
       name: "liquid-glass",
-      x: w * 0.29,
-      width: w * 0.07,
-      height: h,
+      ...glass,
       fill: "#ffffff",
       opacity: 0.3,
     }),
@@ -194,7 +259,7 @@ export function createFillPlayback(
         );
         continue;
       }
-      const paint = liquid(group, w, h, ratio, rule.reverse);
+      const paint = liquid(group, w, h, ratio, rule.reverse, rule.parts);
       const amplitude = Math.min(rule.amplitude / 100, ratio, 1 - ratio);
       const speed = fallback?.held ? 0 : rate(id) * rule.speed;
       paint(phases.get(id) ?? 0, rule.speed && !still(id) ? amplitude : 0);

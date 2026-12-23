@@ -121,6 +121,8 @@ export type {
   PathTrace,
   MeterRule,
   Mechanical,
+  LiquidPart,
+  LiquidParts,
   RangeFill,
   RotationRule,
   RotationTiming,
@@ -488,6 +490,7 @@ export {
 
 export * from "./runtime/pathEffects";
 export * from "./runtime/rangeFill";
+export { liquidEditor } from "./runtime/liquidParts";
 export * from "./runtime/mechanical";
 export type { MotionSources, MotionReport } from "./runtime/motionDiagnostics";
 export {

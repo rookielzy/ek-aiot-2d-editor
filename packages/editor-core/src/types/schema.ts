@@ -121,11 +121,23 @@ export type Mechanical = { device?: MotionDevice; enabled: boolean; propertyId: 
   | { kind: "compressor"; loadPropertyId: string }
   | { kind: "dryer"; faultPropertyId: string }
 );
+export type LiquidPart = "wave" | "glass" | "ticks";
+export type LiquidParts = Partial<
+  Record<
+    LiquidPart,
+    {
+      kind: "none" | "rect" | "circle" | "polygon" | "path" | "part";
+      data: string;
+      hidden?: boolean;
+    }
+  >
+>;
 export type RangeFill =
   | MeterRule
   | {
       device?: MotionDevice;
       fallback?: InputFallback;
+      parts?: LiquidParts;
       reverse?: boolean;
       kind: "level" | "volume" | "horizontal" | "vertical" | "ring" | "segmented" | "pressure";
       enabled: boolean;

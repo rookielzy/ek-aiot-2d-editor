@@ -14,6 +14,7 @@ import {
   type ConditionLeaf,
 } from "../runtime/conditions";
 import { isMechanical } from "../runtime/mechanical";
+import { liquidPartsError } from "../runtime/liquidParts";
 import { isRangeFill } from "../runtime/rangeFill";
 import { validMotionEvents } from "../runtime/motionEvents";
 import { isEmphasis } from "../runtime/emphasis";
@@ -2050,6 +2051,10 @@ function parseNodeMotion(motion: JsonValue | undefined, path: string, type: stri
       const rest = { ...obj };
       delete rest.device;
       delete rest.fallback;
+      if (rest.parts !== undefined) {
+        const error = liquidPartsError(rest.parts);
+        if (error) invalidValue(pathKey(field, "rangeFill.parts"), error);
+      }
       if (!isRangeFill(result.type, rest))
         invalidValue(pathKey(field, "rangeFill"), "valid range and compatible shape");
       result.motion.rangeFill = {

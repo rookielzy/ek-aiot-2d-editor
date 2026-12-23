@@ -3,6 +3,7 @@ import { updatePolicy, numericPolicy } from "@ek-aiot/2d-editor-core";
 import { SourcePicker, DataFieldPicker } from "./DataFieldPicker";
 import { useState, useContext, useEffect } from "react";
 import {
+  liquidEditor,
   fillDraft,
   meterPointInputs,
   fillKinds,
@@ -11,7 +12,7 @@ import {
   getNodeDeviceBinding,
 } from "@ek-aiot/2d-editor-core";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
-import { RotationEditorContext } from "../../RotationDrawer";
+import { MotionNavigation, RotationEditorContext } from "../../RotationDrawer";
 import { Button } from "../../ui/button";
 import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
 export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelProps) {
@@ -20,6 +21,7 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
   const editor = useContext(RotationEditorContext)!;
   const labels = messages.sidebar.rotationFeedback;
   const [draft, setDraft] = useState(() => fillDraft(node.type, node.motion?.rangeFill));
+  const masks = liquidEditor(draft.parts, !!useContext(MotionNavigation)?.english);
   const rule = decodeFill(node.type, draft);
   const missing =
     !!draft.pointId && !node.businessData.dataBindings.some((b) => b.id === draft.pointId);
@@ -69,6 +71,66 @@ export function RangeFillPanel({ node, editable, messages }: NodeIdentityPanelPr
             onChange={(e) => setDraft({ ...draft, reverse: e.target.checked })}
           />
         </label>
+      )}
+      {(draft.kind === "level" || draft.kind === "volume") && (
+        <details className="min-w-0">
+          <summary className="cursor-pointer">{masks.title}</summary>
+          {masks.rows.map((row) => (
+            <div key={row.id} className="grid min-w-0 gap-1 py-1">
+              <label className="ek-editor-react__field">
+                {masks.names[row.id]}
+                <select
+                  className="ek-editor-react__select"
+                  name={"clip-" + row.id}
+                  value={row.kind}
+                  onChange={(e) => setDraft({ ...draft, parts: row.select(e.target.value) })}
+                >
+                  {Object.entries(masks.kinds).map(([key, name]) => (
+                    <option key={key} value={key}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {row.hint && (
+                <label className="ek-editor-react__field">
+                  {row.hint}
+                  {row.kind === "part" ? (
+                    <select
+                      className="ek-editor-react__select"
+                      name={"clipData-" + row.id}
+                      value={row.data}
+                      onChange={(e) => setDraft({ ...draft, parts: row.change(e.target.value) })}
+                    >
+                      {Object.entries(masks.names).map(([key, name]) => (
+                        <option key={key} value={key} disabled={key === row.id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      className="ek-editor-react__input"
+                      name={"clipData-" + row.id}
+                      value={row.data}
+                      onChange={(e) => setDraft({ ...draft, parts: row.change(e.target.value) })}
+                    />
+                  )}
+                </label>
+              )}
+              <label>
+                <input
+                  type="checkbox"
+                  name={"hide-" + row.id}
+                  checked={!!row.hidden}
+                  onChange={() => setDraft({ ...draft, parts: row.toggle() })}
+                />{" "}
+                {masks.hide} · {masks.names[row.id]}
+              </label>
+            </div>
+          ))}
+          {masks.error && <p role="alert">{masks.error}</p>}
+        </details>
       )}
       <PolicyFields
         prefix="fill"

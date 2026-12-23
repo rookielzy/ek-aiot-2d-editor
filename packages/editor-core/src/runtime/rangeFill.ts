@@ -1,5 +1,6 @@
+import { liquidPartsError } from "./liquidParts";
 import { policyDraft, numericPolicy } from "./policyForm";
-import type { RangeFill } from "../types/schema";
+import { supportsBodyTransform, type RangeFill } from "../types/schema";
 import { isPlainRecord } from "../data-sources/json";
 export function fillKinds(type: string): RangeFill["kind"][] {
   if (["flow_meter", "pressure_sensor", "thermo_hygrometer", "electricity_meter"].includes(type))
@@ -7,7 +8,22 @@ export function fillKinds(type: string): RangeFill["kind"][] {
   if (type === "air_receiver_tank") return ["pressure"];
   return type === "rect" || type === "circle"
     ? ["level", "volume", "horizontal", "vertical", "ring", "segmented"]
-    : [];
+    : supportsBodyTransform(type) &&
+        ![
+          "text_single",
+          "text_multi",
+          "chiller",
+          "pump",
+          "cooling_tower",
+          "plate_heat_exchanger",
+          "air_compressor",
+          "air_dryer",
+          "valve",
+          "power_cabinet",
+          "group_control_cabinet",
+        ].includes(type)
+      ? ["level", "volume"]
+      : [];
 }
 const meterKeys = [
   "kind",
@@ -84,7 +100,9 @@ export function isRangeFill(type: string, v: unknown): v is RangeFill {
         typeof v.durationMs === "number" &&
         v.durationMs >= 0 &&
         v.durationMs <= 10000
-      : Object.keys(v).length === (v.reverse === undefined ? 8 : 9) &&
+      : Object.keys(v).filter((k) => k !== "parts").length === (v.reverse === undefined ? 8 : 9) &&
+        (v.parts === undefined ||
+          ((v.kind === "level" || v.kind === "volume") && !liquidPartsError(v.parts))) &&
         (v.reverse === undefined ||
           ((v.kind === "level" || v.kind === "volume") && typeof v.reverse === "boolean")) &&
         typeof v.amplitude === "number" &&
@@ -121,6 +139,7 @@ export function fillDraft(type: string, saved?: RangeFill) {
             ? "MPa"
             : "%";
   return {
+    parts: fill?.parts ?? {},
     pointColor: meter?.pointColor ?? "",
     pointPrefix: meter?.pointPrefix ?? "",
     pointSize: String(meter?.pointSize ?? ""),
@@ -177,6 +196,7 @@ export function decodeFill(type: string, d: Draft) {
   const liquid = d.kind === "level" || d.kind === "volume";
   const rule = {
     kind: d.kind,
+    ...(liquid && Object.keys(d.parts).length ? { parts: d.parts } : {}),
     ...(liquid && d.reverse ? { reverse: true } : {}),
     enabled: true,
     propertyId: d.propertyId.trim() || "preview",

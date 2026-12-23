@@ -2387,6 +2387,58 @@ it("keeps a rotating contour on its body and renders the static arrow above a wi
   );
 });
 
+it.each(["rect", "circle", "polygon", "path"] as const)(
+  "clips only liquid in mirrored local coordinates with %s",
+  (kind) => {
+    const { handle } = setup();
+    const node = device();
+    node.visual.scaleX = -2;
+    const data = {
+      rect: "10 10 80 80",
+      circle: "50 50 40",
+      polygon: "10 10 90 10 50 90",
+      path: "M10 10 H90 Q50 90 10 10 Z",
+    }[kind];
+    handle.setNodes([
+      {
+        ...node,
+        motion: {
+          rangeFill: {
+            kind: "level",
+            enabled: true,
+            propertyId: "v",
+            unit: "%",
+            min: 0,
+            max: 100,
+            amplitude: 3,
+            speed: 1,
+            parts: { wave: { kind, data }, ticks: { kind: "part", data: "wave", hidden: true } },
+          },
+        },
+      },
+    ]);
+    handle.setMode(EditorMode.DISPLAY);
+    for (const v of [5, 50, 95]) {
+      handle.setBindingValues({}, { device: { v } });
+      const wave = handle.stage.findOne<Konva.Line>(".liquid-wave")!;
+      const glass = handle.stage.findOne(".liquid-glass")!;
+      expect(wave.getParent()).not.toBe(glass.getParent());
+      expect(wave.getAbsoluteTransform().getMatrix()).toEqual(
+        glass.getParent()!.getAbsoluteTransform().getMatrix(),
+      );
+      expect(handle.stage.findOne(".liquid-tick")!.isVisible()).toBe(false);
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      const draw = vi.fn();
+      ctx[
+        ({ rect: "rect", circle: "arc", polygon: "moveTo", path: "bezierCurveTo" } as const)[kind]
+      ] = draw;
+      const parent = wave.getParent()!;
+      parent.clipFunc()(ctx, parent);
+      expect(draw).toHaveBeenCalled();
+      if (kind === "rect") expect(draw).toHaveBeenCalledWith(10, 6, 80, 48);
+    }
+  },
+);
 it("clips the wave to the local vessel and keeps static readings distinct from empty", () => {
   const { handle } = setup();
   const { frame, pending } = manualFrames();

@@ -4,6 +4,7 @@ import { updatePolicy, numericPolicy } from "@ek-aiot/2d-editor-core";
 import MotionFieldPicker from "./MotionFieldPicker.vue";
 import { computed, inject, reactive, onBeforeUnmount, watch } from "vue";
 import {
+  liquidEditor,
   fillDraft,
   meterPointInputs,
   fillKinds,
@@ -23,6 +24,7 @@ const runtime = useEditorUiRuntime();
 const labels = computed(() => runtime.messages.sidebar.rotationFeedback);
 const editor = inject(rotationEditorKey)!;
 const draft = reactive(fillDraft(props.node.type, props.node.motion?.rangeFill));
+const masks = computed(() => liquidEditor(draft.parts, runtime.locale === "en-US"));
 const rule = computed(() => decodeFill(props.node.type, draft));
 const missing = computed(
   () =>
@@ -61,6 +63,57 @@ function save(remove = false) {
     <label v-if="draft.kind === 'level' || draft.kind === 'volume'" :class="ui.rowCard"
       >{{ labels.flowReverse }}<input v-model="draft.reverse" type="checkbox"
     /></label>
+    <details v-if="draft.kind === 'level' || draft.kind === 'volume'" class="min-w-0">
+      <summary class="cursor-pointer">{{ masks.title }}</summary>
+      <div v-for="row in masks.rows" :key="row.id" class="grid min-w-0 gap-1 py-1">
+        <label :class="ui.fieldLabel"
+          >{{ masks.names[row.id] }}
+          <select
+            :class="ui.select"
+            :name="'clip-' + row.id"
+            :value="row.kind"
+            @change="draft.parts = row.select(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="(name, key) in masks.kinds" :key="key" :value="key">{{ name }}</option>
+          </select></label
+        >
+        <label v-if="row.hint" :class="ui.fieldLabel"
+          >{{ row.hint }}
+          <select
+            v-if="row.kind === 'part'"
+            :class="ui.select"
+            :name="'clipData-' + row.id"
+            :value="row.data"
+            @change="draft.parts = row.change(($event.target as HTMLSelectElement).value)"
+          >
+            <option
+              v-for="(name, key) in masks.names"
+              :key="key"
+              :value="key"
+              :disabled="key === row.id"
+            >
+              {{ name }}
+            </option>
+          </select>
+          <input
+            v-else
+            :class="ui.input"
+            :name="'clipData-' + row.id"
+            :value="row.data"
+            @input="draft.parts = row.change(($event.target as HTMLInputElement).value)"
+        /></label>
+        <label
+          ><input
+            type="checkbox"
+            :name="'hide-' + row.id"
+            :checked="!!row.hidden"
+            @change="draft.parts = row.toggle()"
+          />
+          {{ masks.hide }} · {{ masks.names[row.id] }}</label
+        >
+      </div>
+      <p v-if="masks.error" role="alert">{{ masks.error }}</p>
+    </details>
     <PolicyFields
       prefix="fill"
       :rows="numericPolicy(draft.policies, labels).rows"
