@@ -1463,7 +1463,7 @@ function ReactEditorShellContent({
                                 ))}
                               </div>
                             )}
-                            {canSimulate && !rows && (
+                            {canSimulate && !rows && !timelineOpen && (
                               <button
                                 type="button"
                                 className="text-blue-700"
@@ -1507,8 +1507,7 @@ function ReactEditorShellContent({
                 />
                 {canSimulate && (
                   <section
-                    style={timelineOpen ? { width: "100%", maxHeight: "42%" } : undefined}
-                    className={simulationPanelClass}
+                    className={simulationPanelClass(timelineOpen)}
                     onKeyDown={(e) => {
                       e.stopPropagation();
                       if (e.key === "Escape") {

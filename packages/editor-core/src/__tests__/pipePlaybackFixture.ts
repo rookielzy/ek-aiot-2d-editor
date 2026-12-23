@@ -1665,9 +1665,11 @@ export async function verifyTimeline(
   await click("loopEnd");
   await set("timelineSeek", "200");
   await click("loopStart");
-  await click("loop");
+  await set("timelineSeek", "0");
   const { frame } = manualFrames();
   await click("timelinePlay");
+  await click("loop");
+  expect(control("timelineSeek").value).toBe("200");
   await run(() => {
     frame(0);
     frame(550);

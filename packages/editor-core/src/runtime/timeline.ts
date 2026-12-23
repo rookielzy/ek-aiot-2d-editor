@@ -5,8 +5,12 @@ import { createPlaybackClock } from "../stage/createStage/playbackClock";
 import { planSequence, sequenceFrames } from "./sequence";
 import { simulationLabels } from "./simulation";
 
-export const simulationPanelClass =
-  "absolute bottom-3 left-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md";
+export function simulationPanelClass(open: boolean) {
+  return (
+    (open ? "w-full max-h-[42%] " : "max-h-[70%] ") +
+    "absolute bottom-3 left-3 z-20 max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
+  );
+}
 
 function layout(doc: ReadonlyEditorDocument) {
   const plan = planSequence(doc);
@@ -159,7 +163,11 @@ export function attachTimeline(
       "loop",
       zh ? "循环" : "Loop",
       () => loop,
-      (v) => (loop = v),
+      (v) => {
+        loop = v;
+        if (playing && loop && (position < from || position >= (to ?? current.duration)))
+          seek(from);
+      },
     );
     const left = button(bar, "loopStart", "", () => {
       if (Math.round(position) < (to ?? current.duration)) from = Math.round(position);
@@ -223,9 +231,9 @@ export function attachTimeline(
     let cancel: (() => void) | undefined;
     function handle(parent: HTMLElement, track: Track, kind: Handle, title: string) {
       const b = button(parent, kind + "-" + track.id, title, () => {});
-      b.className +=
-        " touch-none select-none overflow-hidden " +
-        (kind === "move" ? "flex-1 cursor-move" : "w-4 shrink-0 cursor-ew-resize");
+      b.className =
+        "min-w-0 border-0 bg-transparent p-0 touch-none select-none overflow-hidden disabled:opacity-50 " +
+        (kind === "move" ? "flex-1 cursor-move" : "w-1/4 max-w-4 shrink-0 cursor-ew-resize");
       b.ariaLabel =
         {
           start: zh ? "裁剪起点" : "Trim start",
@@ -323,12 +331,11 @@ export function attachTimeline(
           },
           header,
         );
-      const span = add(row, "div", "absolute h-8 rounded bg-blue-100 text-blue-900");
-      const clip = add(span, "div", "flex min-w-16 items-center h-full");
+      const clip = add(row, "div", "absolute flex h-8 rounded bg-blue-100 text-blue-900");
       handle(clip, track, "start", "[");
       handle(clip, track, "move", track.name || track.id);
       handle(clip, track, "end", "]");
-      return span;
+      return clip;
     });
     function paint() {
       const width = Math.max(300, current.duration * scale + 150);

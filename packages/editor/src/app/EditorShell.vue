@@ -1335,7 +1335,7 @@ defineExpose({
                     </button>
                   </div>
                   <button
-                    v-if="canSimulate && !rows"
+                    v-if="canSimulate && !rows && !timelineOpen"
                     type="button"
                     class="text-blue-700"
                     @click="toggleSimulation"
@@ -1371,8 +1371,7 @@ defineExpose({
             />
             <section
               v-if="canSimulate"
-              :class="simulationPanelClass"
-              :style="timelineOpen ? { width: '100%', maxHeight: '42%' } : undefined"
+              :class="simulationPanelClass(timelineOpen)"
               @keydown.stop
               @keydown.esc="timelineOpen ? closeTimeline() : applyRows(null)"
             >
