@@ -1822,6 +1822,7 @@ const motionKeys = [
   "rotation",
   "transform",
   "styles",
+  "travel",
   "trace",
   "emphasis",
   "mechanical",
@@ -2024,6 +2025,7 @@ function parseNodeMotion(motion: JsonValue | undefined, path: string, type: stri
         mechanical === undefined &&
         fill === undefined &&
         emphasis === undefined &&
+        getField(fields, "travel") === undefined &&
         trace === undefined &&
         transform === undefined &&
         getField(fields, "styles") === undefined) ||
@@ -2076,6 +2078,50 @@ function parseNodeMotion(motion: JsonValue | undefined, path: string, type: stri
       if (!supportsBodyTransform(result.type) || !isEmphasis(emphasis))
         invalidValue(pathKey(field, "emphasis"), "valid local emphasis");
       result.motion.emphasis = { ...emphasis };
+    }
+    const travel = getField(fields, "travel");
+    if (travel !== undefined) {
+      const p = pathKey(field, "travel");
+      const mode = getField(requireObject(travel, p), "mode");
+      if (!supportsBodyTransform(result.type) || (mode !== "demo" && mode !== "measured"))
+        invalidValue(p, "path travel mode and movable target");
+      const obj = motionObject(travel, p, [
+        "enabled",
+        "pathId",
+        "mode",
+        "follow",
+        "offset",
+        "end",
+        ...(mode === "demo" ? ["durationMs", "loop"] : ["device", "propertyId", "max"]),
+      ]);
+      const read = (key: string) => requireField(obj, key, p);
+      const common = {
+        enabled: requireBoolean(read("enabled"), p),
+        pathId: requireNonBlankString(read("pathId"), p),
+        follow: requireBoolean(read("follow"), p),
+        offset: requireNumberInRange(read("offset"), p, -100000, 100000),
+        end: requireNumberInRange(read("end"), p, 0, 100),
+      };
+      if (mode === "demo")
+        result.motion.travel = {
+          ...common,
+          mode,
+          loop: requireBoolean(read("loop"), p),
+          durationMs: requireNumberInRange(read("durationMs"), p, 100, 86400000),
+        };
+      else {
+        const { device } = parseMotionDevice(obj, p);
+        const propertyId = requireNonBlankString(read("propertyId"), p);
+        if (!device || hasControlChars(propertyId) || propertyId.includes(":"))
+          invalidValue(p, "mileage source");
+        result.motion.travel = {
+          ...common,
+          mode,
+          device,
+          propertyId,
+          max: requireNumberInRange(read("max"), p, Number.MIN_VALUE, Number.MAX_VALUE),
+        };
+      }
     }
     if (trace !== undefined) {
       if (!supportsTrace(result.type) || !isPathTrace(trace))

@@ -142,6 +142,11 @@ export function listMotionRules(
         add("transform", t.enabled, t.kind, [], String(i)),
       );
     if (m?.emphasis) add("emphasis", m.emphasis.enabled !== false, m.emphasis.kind);
+    if (m?.travel) {
+      const t = m.travel;
+      const path = nodes.get(t.pathId);
+      add("travel", t.enabled, t.pathId, t.mode === "measured" ? [t] : [], "", !path?.geometryData);
+    }
     if (m?.trace) add("trace", m.trace.enabled !== false);
     for (const e of m?.events ?? []) {
       const source = nodes.get(e.sourceId ?? n.id);

@@ -8,6 +8,8 @@ import {
   verifyTimeline,
   verifyKeyframes,
   verifyScene,
+  verifyTravel,
+  travelDocument,
   verifySequence,
   verifySequenceRepair,
   sequenceRepairDocument,
@@ -1654,6 +1656,7 @@ it.each([
   ["edits the timeline", verifyTimeline],
   ["edits numeric keyframes", verifyKeyframes],
   ["authors scene motion", verifyScene],
+  ["repairs path travel", verifyTravel],
   ["authors and stops a sequence", verifySequence],
   ["removes an unbound sequence", verifySequenceRepair],
 ] as const)("%s", async (_, verify) => {
@@ -1662,9 +1665,11 @@ it.each([
   const ui = await mountDatasetShell();
   try {
     ui.store.resetDocument(
-      (verify === verifySequenceRepair ? sequenceRepairDocument : playbackDocument)(
-        createDocument(),
-      ),
+      (verify === verifyTravel
+        ? travelDocument
+        : verify === verifySequenceRepair
+          ? sequenceRepairDocument
+          : playbackDocument)(createDocument()),
       "test",
     );
     ui.store.setSelectedNodeIds(["device"]);

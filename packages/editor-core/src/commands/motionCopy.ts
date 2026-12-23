@@ -72,7 +72,7 @@ function mergeMotion(
   issues: CopyIssue[],
 ) {
   if (merge === "overwrite") return m;
-  for (const k of ["rotation", "rangeFill", "trace", "emphasis", "mechanical"] as const)
+  for (const k of ["rotation", "rangeFill", "travel", "trace", "emphasis", "mechanical"] as const)
     if (m[k] && previous[k] && merge === "append") issues.push({ code: "conflict", detail: k });
   if (m.styles) m.styles = mergeRules(previous.styles ?? [], m.styles, merge === "replace");
   if (m.events) m.events = mergeRules(previous.events ?? [], m.events, merge === "replace");

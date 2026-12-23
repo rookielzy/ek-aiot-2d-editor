@@ -545,6 +545,7 @@ export function cloneNodeInstance(node: DeepReadonly<NodeInstance>): NodeInstanc
       ...(node.motion.rangeFill ? { rangeFill: { ...node.motion.rangeFill } } : {}),
       ...(node.motion.events ? { events: node.motion.events.map((rule) => ({ ...rule })) } : {}),
       ...(node.motion.emphasis ? { emphasis: { ...node.motion.emphasis } } : {}),
+      ...(node.motion.travel ? { travel: structuredClone(node.motion.travel) } : {}),
       ...(node.motion.trace ? { trace: { ...node.motion.trace } } : {}),
       ...(node.motion.styles ? { styles: node.motion.styles.map((rule) => ({ ...rule })) } : {}),
       ...(node.motion.rotation ? { rotation: copyRotation(node.motion.rotation) } : {}),

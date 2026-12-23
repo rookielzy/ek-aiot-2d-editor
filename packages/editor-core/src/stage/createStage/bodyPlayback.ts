@@ -15,7 +15,7 @@ interface Track {
 }
 
 // Wrap only painted shapes. The design group, selection and status markers stay fixed.
-function wrap(shape: Konva.Shape | Konva.Group) {
+export function wrap(shape: Konva.Shape | Konva.Group) {
   const index = shape.zIndex();
   const layer = new MotionLayer();
   shape.getParent()!.add(layer);

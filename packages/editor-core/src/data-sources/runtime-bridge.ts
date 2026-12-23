@@ -577,6 +577,11 @@ function projectSnapshot(
               ? nodeBindingValues[node.id]
               : {}),
           };
+          if (presentValue && input.slot === "travel") {
+            const packet = selected.get(fieldId({ ...source, propertyId: property }));
+            const time = packet?.sampledAt ?? packet?.receivedAt;
+            if (time !== undefined) defineSafeProperty(fields, "\0travel.time", time);
+          }
           if (presentValue && input.slot === "condition") {
             if (rotation?.trigger?.mode === "delta") {
               const packet = selected.get(fieldId({ ...source, propertyId: property }));
@@ -611,6 +616,7 @@ function projectSnapshot(
               input.slot === "direction" ||
                 input.slot === "condition" ||
                 input.slot === "style" ||
+                input.slot === "travel" ||
                 input.slot === "rangeFill" ||
                 input.slot === "custom" ||
                 input.slot === "mechanical"
@@ -646,7 +652,8 @@ function projectSnapshot(
         if (status !== "ok" && status !== "empty")
           defineSafeProperty(
             feedbackIssues,
-            visual ||
+            input.slot === "travel" ||
+              visual ||
               input.slot === "custom" ||
               input.slot === "direction" ||
               input.slot === "condition"

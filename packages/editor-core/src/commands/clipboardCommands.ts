@@ -225,6 +225,8 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
       });
     if (clone.sequence?.after && stepIds.has(clone.sequence.after))
       clone.sequence.after = remapIdentity(clone.sequence.after, "Pasted node ID");
+    if (clone.motion?.travel && copiedIds.has(clone.motion.travel.pathId))
+      clone.motion.travel.pathId = remapIdentity(clone.motion.travel.pathId, "Pasted node ID");
     // Event IDs are local to their owner, including lifecycle sourceRuleId.
     for (const event of clone.motion?.events ?? [])
       if (event.sourceId && copiedIds.has(event.sourceId))
@@ -478,6 +480,7 @@ export function createPasteNodesCommand(
           input.connectionId = remap(input).connectionId;
         for (const input of [
           ...(pastedNode.motion?.styles ?? []),
+          pastedNode.motion?.travel?.mode === "measured" ? pastedNode.motion.travel : undefined,
           pastedNode.motion?.rangeFill,
           pastedNode.motion?.mechanical,
         ])

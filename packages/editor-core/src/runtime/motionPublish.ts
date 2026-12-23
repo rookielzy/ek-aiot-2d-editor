@@ -205,7 +205,8 @@ export function checkMotionPublish(
       )
         add("staticAlternative", label, "warning");
     }
-    if (row.kind === "events" && row.status === "error") add("target", label);
+    if ((row.kind === "events" || row.kind === "travel") && row.status === "error")
+      add("target", label);
     if (row.kind === "rotation" && m?.rotation?.target && m.rotation.target.kind !== "marker") {
       const part = m.rotation.target;
       const material = options.materials?.find((x) => x.type === nodes.get(row.nodeId)?.type);

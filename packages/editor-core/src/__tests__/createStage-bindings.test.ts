@@ -1,5 +1,5 @@
 import { inspectSvg, createRotationEditor } from "../index";
-import { motionIssueKey } from "../types/schema";
+import { motionFieldKey, motionIssueKey } from "../types/schema";
 import { registerMotionEffect } from "../runtime/customEffect";
 import { createScenarioPlayer } from "../runtime/scenarioPlayer";
 import {
@@ -4947,4 +4947,106 @@ it("clears an angled sweep between passes and never starts it on monitoring data
   expect(band()).toBeFalsy();
   handle.setMotionViewer({});
   expect(band()).toBeFalsy();
+});
+
+function travelFixture() {
+  const target = device();
+  const path = (y: number) => ({
+    ...pipe("route"),
+    type: "connection_route",
+    visual: { ...target.visual, x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0 },
+    geometryData: {
+      kind: "connection_route" as const,
+      connectionId: "link",
+      mode: "free" as const,
+      waypoints: [],
+      clearance: 8,
+      leadLength: 16,
+      points: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y },
+      ],
+    },
+  });
+  const common = { pathId: "route", enabled: true, follow: true, offset: 5, end: 100 };
+  return { target, path, common };
+}
+it("path travel follows outgoing bends and retains expired mileage through reroutes", () => {
+  const { handle } = setup();
+  const { target, path, common } = travelFixture();
+  const travel = {
+    ...common,
+    mode: "measured" as const,
+    max: 20,
+    device: { connectionId: "station", deviceId: "pump" },
+    propertyId: "km",
+  };
+  target.motion = { travel };
+  const nodes = [target, path(100)];
+  const original = JSON.stringify(nodes);
+  handle.setNodes(nodes);
+  handle.setMode(EditorMode.DISPLAY);
+  handle.setMotionSources?.({
+    readings: [
+      {
+        ...travel.device,
+        propertyId: "km",
+        sampledAt: 1000,
+        origin: "host",
+        status: "ok",
+        freshness: "fresh",
+      },
+    ],
+  });
+  handle.setBindingValues({}, { device: { [motionFieldKey(travel)]: 10 } });
+  const center = () =>
+    handle.stage
+      .findOne(".path-travel")!
+      .getAbsoluteTransform(handle.stage.findOne("#device")!.getParent()!)
+      .point({ x: 50, y: 30 });
+  expect(center().x).toBeCloseTo(95);
+  expect(center().y).toBeCloseTo(0);
+  handle.setBindingValues({}, {}, undefined, undefined, {
+    [motionIssueKey("device", travel)]: "expired",
+  });
+  handle.setNodes([target, path(200)]);
+  expect(center().y).toBeCloseTo(50);
+  expect(handle.stage.findOne<Konva.Text>(".travel-status")!.text()).toContain(
+    "1970-01-01T00:00:01",
+  );
+  expect(JSON.stringify(nodes)).toBe(original);
+  handle.setNodes([target]);
+  expect(handle.stage.findOne(".path-travel")).toBeUndefined();
+  handle.destroy();
+});
+it("path travel needs an explicit demo on an illustrative canvas and stops at its endpoint", () => {
+  const { handle } = setup();
+  const { target, path, common } = travelFixture();
+  const { frame } = manualFrames();
+  target.motion = { travel: { ...common, mode: "demo", durationMs: 1000, loop: false, end: 50 } };
+  handle.setCanvasConfig(createDefaultCanvasConfig());
+  handle.setNodes([target, path(100)]);
+  handle.setMode(EditorMode.DISPLAY);
+  expect(handle.stage.findOne(".path-travel")).toBeUndefined();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  const center = () =>
+    handle.stage
+      .findOne(".path-travel")!
+      .getAbsoluteTransform(handle.stage.findOne("#device")!.getParent()!)
+      .point({ x: 50, y: 30 });
+  frame(0);
+  frame(500);
+  expect(center().x).toBeCloseTo(50);
+  handle.setMotionViewer?.({ paused: true });
+  frame(900);
+  expect(center().x).toBeCloseTo(50);
+  handle.setMotionViewer?.({});
+  frame(1000);
+  frame(1700);
+  expect(center().x).toBeCloseTo(95);
+  handle.setMode(EditorMode.EDIT);
+  expect(handle.stage.findOne(".path-travel")).toBeUndefined();
+  handle.destroy();
 });

@@ -1821,3 +1821,52 @@ export async function verifyScene(
   expect(stage.findOne(".scene-sweep")).toBeFalsy();
   expect(stage.findOne(".scene-transition")).toBeFalsy();
 }
+
+export function travelDocument(doc: EditorDocument) {
+  const initial = playbackDocument(doc);
+  initial.nodes[0]!.motion = {
+    travel: {
+      mode: "demo",
+      pathId: "gone",
+      durationMs: 2000,
+      enabled: true,
+      offset: 0,
+      follow: false,
+      loop: true,
+      end: 100,
+    },
+  };
+  return initial;
+}
+export async function verifyTravel(
+  ...[container, tabName, run, , read]: Parameters<typeof verifyRotation>
+) {
+  const { click, set, control } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await click("manageMotion");
+  await click("editTravel");
+  expect(control("travelPath").textContent).toContain("gone");
+  await set("travelPath", "measured");
+  await set("travelMode", "measured");
+  await set("travelProperty", "km");
+  await set("travelMax", "80");
+  await click("saveTravel");
+  expect(read().nodes[0]?.motion?.travel).toEqual({
+    enabled: true,
+    pathId: "measured",
+    mode: "measured",
+    propertyId: "km",
+    device: { connectionId: "station", deviceId: "pump" },
+    max: 80,
+    offset: 0,
+    follow: false,
+    end: 100,
+  });
+  await click("editTravel");
+  expect(control("travelMax").value).toBe("80");
+  await click("closeMotion");
+}

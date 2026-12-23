@@ -1,3 +1,5 @@
+import { attachTravelEditor } from "./travelEditor";
+import { createSetTravelCommand } from "../commands/motionCommands";
 import { attachSceneEditor } from "./sceneEditor";
 import { attachSequenceEditor } from "./sequenceEditor";
 import { simulationLabels } from "./simulation";
@@ -119,6 +121,7 @@ const chinese = {
   mechanical: "机械",
   rangeFill: "数值填充",
   transform: "变换",
+  travel: "路径运动",
   trace: "描边",
   emphasis: "强调",
   pending: "待配置",
@@ -211,6 +214,7 @@ const english = {
   mechanical: "Mechanical",
   rangeFill: "Range fill",
   transform: "Transform",
+  travel: "Path travel",
   trace: "Trace",
   emphasis: "Emphasis",
   pending: "Pending",
@@ -342,6 +346,18 @@ export function showMotionManager(
         );
       },
     );
+  function editTravel(id?: string) {
+    if (!host.editable() || host.read().revision !== revision) return reload();
+    clearActions();
+    attachTravelEditor(
+      actions,
+      host.read().doc,
+      host.locale === "zh-CN",
+      (target, rule) => commit(createSetTravelCommand(target, rule)),
+      id,
+    );
+  }
+  if (host.editable()) button(header, "editTravel", t("travel"), () => editTravel());
   button(header, "refreshMotion", messages.refresh, () => reload());
   button(header, "checkMotion", messages.check, () => {
     reload();
@@ -945,6 +961,10 @@ export function showMotionManager(
       for (const row of bucket) {
         const line = element(list, "div", "", bar + " ek-manager-row");
         const body = element(line, "div", "", "ek-manager-body");
+        if (row.kind === "travel" && host.editable())
+          button(body, "repairTravel", row.status === "error" ? t("repair") : t("travel"), () =>
+            editTravel(row.nodeId),
+          );
         if (row.eventId) eventSource(body, row);
         for (const [connection, device] of row.devices)
           if (connection && device && host.lookup(connection, device)?.deviceId !== device)

@@ -5,6 +5,7 @@ import {
   createHeadlessEditor,
   createSetBodyTransformCommand,
   createSetTraceCommand,
+  createSetTravelCommand,
   createSetEmphasisCommand,
   createSetRotationRuleCommand,
 } from "../../headless";
@@ -218,4 +219,37 @@ it("round trips local emphasis and rejects unsafe or ambiguous parameters", () =
     { extra: true },
   ])
     expect(parse({ ...blink, ...patch }).ok).toBe(false);
+});
+
+it("reopens a repairable path travel reference and rejects implicit timed feedback", () => {
+  const initialDocument = playbackDocument(createHeadlessEditor().exportDocument());
+  const editor = createHeadlessEditor({ initialDocument });
+  const travel = {
+    enabled: true,
+    pathId: "missing",
+    mode: "demo",
+    durationMs: 1000,
+    loop: false,
+    end: 80,
+    offset: 5,
+    follow: true,
+  } as const;
+  editor.execute(createSetTravelCommand("device", travel));
+  editor.undo();
+  expect(editor.exportDocument().nodes[0]?.motion).toBeUndefined();
+  editor.redo();
+  const parsed = parseEditorDocumentJson(JSON.stringify(editor.exportDocument()));
+  if (!parsed.ok) throw new Error(parsed.error);
+  expect(parsed.value.nodes[0]?.motion?.travel).toEqual(travel);
+  expect(
+    editor.execute(createSetTravelCommand("device", { ...travel, durationMs: 0 })).status,
+  ).toBe("failed");
+  const invalid = {
+    ...travel,
+    mode: "measured" as const,
+    device: { connectionId: "station", deviceId: "pump" },
+    propertyId: "km",
+    max: 100,
+  };
+  expect(editor.execute(createSetTravelCommand("device", invalid)).status).toBe("failed");
 });

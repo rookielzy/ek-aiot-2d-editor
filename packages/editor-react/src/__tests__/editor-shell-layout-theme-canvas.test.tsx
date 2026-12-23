@@ -8,6 +8,8 @@ import {
   verifyTimeline,
   verifyKeyframes,
   verifyScene,
+  verifyTravel,
+  travelDocument,
   verifySequence,
   verifySequenceRepair,
   sequenceRepairDocument,
@@ -259,6 +261,7 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
     ["edits the timeline", verifyTimeline],
     ["edits numeric keyframes", verifyKeyframes],
     ["authors scene motion", verifyScene],
+    ["repairs path travel", verifyTravel],
     ["authors and stops a sequence", verifySequence],
     ["removes an unbound sequence", verifySequenceRepair],
   ] as const)("%s", async (_, verify) => {
@@ -267,9 +270,11 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
     vi.mocked(createStage).mockImplementation(core.createStage);
     const controller = createEditorController({
-      initialDocument: (verify === verifySequenceRepair
-        ? sequenceRepairDocument
-        : playbackDocument)(createDoc()),
+      initialDocument: (verify === verifyTravel
+        ? travelDocument
+        : verify === verifySequenceRepair
+          ? sequenceRepairDocument
+          : playbackDocument)(createDoc()),
     });
     controller.actions.setSelectedNodeIds(["device"]);
     const { root, container } = await render(

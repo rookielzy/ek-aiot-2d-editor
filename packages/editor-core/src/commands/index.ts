@@ -21,6 +21,7 @@ export {
   createSetMotionEventsCommand,
   createSetEmphasisCommand,
   createSetTraceCommand,
+  createSetTravelCommand,
   createSetCustomEffectCommand,
   createSetMechanicalCommand,
   createSetRangeFillCommand,

@@ -8,6 +8,7 @@ import type {
   StyleRule,
   Emphasis,
   PathTrace,
+  PathTravel,
   Mechanical,
   RangeFill,
   CanvasPurpose,
@@ -133,6 +134,20 @@ export function createSetBodyTransformCommand(
   );
 }
 
+export function createSetTravelCommand(nodeId: string, travel: PathTravel | null): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.motion.set-travel" },
+    { nodeId, travel },
+    (draft, intent) => {
+      const node = draft.nodes.find((n) => n.id === intent.nodeId);
+      if (node) {
+        if (!intent.travel) removeEffect(node, "travel");
+        else node.motion = { ...node.motion, travel: structuredClone(intent.travel) };
+      }
+      return {};
+    },
+  );
+}
 export function createSetTraceCommand(nodeId: string, trace: PathTrace | null): DocumentCommand {
   return issueDocumentCommand(
     { type: "node.motion.set-trace" },
@@ -315,7 +330,14 @@ export function createManageMotionCommand(
         } else g.flowEnabled = enabled;
       }
       if (!m) continue;
-      for (const kind of ["rotation", "mechanical", "rangeFill", "trace", "emphasis"] as const) {
+      for (const kind of [
+        "rotation",
+        "mechanical",
+        "rangeFill",
+        "travel",
+        "trace",
+        "emphasis",
+      ] as const) {
         const rule = m[kind];
         if (rule && selected.has(motionKey(n.id, kind))) {
           if (remove) removeEffect(n, kind);

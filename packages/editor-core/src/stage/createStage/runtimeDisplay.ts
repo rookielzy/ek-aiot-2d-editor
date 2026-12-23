@@ -6,6 +6,7 @@ import { createEmphasisPlayback } from "./emphasis";
 import { createTransitions } from "./meter";
 import { createMechanicalPlayback } from "./mechanical";
 import { createFillPlayback } from "./rangeFill";
+import { createTravelPlayback } from "./pathTravel";
 import { createTracePlayback } from "./pathTrace";
 import { createFlowPainter } from "./flowPaint";
 import type { ConnectionRouteCrossingRendererHandle } from "./connectionRouteCrossings";
@@ -157,6 +158,7 @@ export function createRuntimeDisplay(params: {
           custom.count() +
           mechanical.count() +
           fills.count() +
+          Number(travel.active()) +
           traces.count() +
           transforms.count() +
           rotation.count(),
@@ -320,6 +322,7 @@ export function createRuntimeDisplay(params: {
     (id) => (simplified() ? 0 : rate(id)),
     (id) => simplified() || motionMode(id) !== "full",
   );
+  const travel = createTravelPlayback(rate);
   const transforms = createBodyPlayback(rate);
   const rotation = createRotationPlayback(
     params.uiLayer,
@@ -344,6 +347,10 @@ export function createRuntimeDisplay(params: {
     transforms.advance(seconds);
     if (rotation.advance(seconds)) syncClock();
     traces.advance(seconds);
+    if (travel.active()) {
+      travel.advance(seconds);
+      if (!travel.active()) syncClock();
+    }
     const active = fills.active() || rolls.active();
     fills.advance(seconds);
     if (replay || sequences.active()) {
@@ -401,6 +408,7 @@ export function createRuntimeDisplay(params: {
         custom.count() > 0 ||
         mechanical.active() ||
         fills.active() ||
+        travel.active() ||
         traces.active() ||
         transforms.active() ||
         rotation.isMoving());
@@ -409,6 +417,7 @@ export function createRuntimeDisplay(params: {
   }
 
   function clearPreview() {
+    travel.clear();
     replay = undefined;
     rotation.setReplayTime();
     events.exit();
@@ -513,6 +522,13 @@ export function createRuntimeDisplay(params: {
     )
       clearPreview();
     events.detachScene();
+    if (simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas")
+      travel.sync(
+        params.nodeIdToNode,
+        params.nodeIdToRender,
+        (id) => allowsIllustration(params.getCanvas().motion?.purpose) && motionMode(id) === "full",
+      );
+    else travel.clear();
     if (
       allowsIllustration(params.getCanvas().motion?.purpose) &&
       (simulation || preview || params.getMode() !== EditorMode.EDIT)
@@ -609,6 +625,12 @@ export function createRuntimeDisplay(params: {
         issues(),
       );
     else mechanical.clear();
+    travel.update(
+      live() ? values() : undefined,
+      live() ? issues() : {},
+      simulation ? {} : diagnosticSources,
+      uiMessages(),
+    );
     syncCustom(!refreshIllustrations);
     movingFlowOverlays.clear();
 
@@ -853,6 +875,7 @@ export function createRuntimeDisplay(params: {
     unsubscribeEffects();
     quality.destroy();
     events.destroy();
+    travel.clear();
     media?.removeEventListener?.("change", onMotionPreferenceChange);
     illustrations.clear();
     clock.setRunning(false);
@@ -914,6 +937,7 @@ export function createRuntimeDisplay(params: {
           ...transforms.activeRules(node),
           ...(overlay && movingFlowOverlays.has(overlay) ? ["flow"] : []),
           ...(mechanical.playing(id) ? ["mechanical"] : []),
+          ...(travel.playing(id) ? ["travel"] : []),
           ...(traces.playing(id) ? ["trace"] : []),
           ...(emphasis.playing(id) ? ["emphasis"] : []),
           ...(fills.playing(id) ? ["rangeFill"] : []),

@@ -153,6 +153,17 @@ export type Emphasis = { enabled?: boolean; color: string; frequency: number; co
   | { kind: "blink"; mode: "visibility" | "color" }
   | { kind: "shake"; amplitude: number; direction: "horizontal" | "vertical" | "random" }
 );
+export type PathTravel = {
+  enabled: boolean;
+  pathId: string;
+  follow: boolean;
+  offset: number;
+  end: number;
+} & (
+  | { mode: "demo"; durationMs: number; loop: boolean }
+  | { mode: "measured"; device: MotionDevice; propertyId: string; max: number }
+);
+
 export type PathTrace = {
   enabled?: boolean;
   color: string;
@@ -308,6 +319,7 @@ export function motionInputs(motion?: {
   custom?: import("../runtime/customEffect").CustomEffect;
   mechanical?: Mechanical;
   rotation?: DeepReadonly<RotationRule>;
+  travel?: PathTravel;
   rangeFill?: RangeFill;
   styles?: readonly StyleRule[];
 }) {
@@ -319,6 +331,7 @@ export function motionInputs(motion?: {
       | "direction"
       | "condition"
       | "style"
+      | "travel"
       | "rangeFill"
       | "custom"
       | "mechanical";
@@ -351,6 +364,10 @@ export function motionInputs(motion?: {
         device: motion.mechanical.device,
         enabled: motion.mechanical.enabled,
       });
+  if (motion?.travel?.mode === "measured") {
+    const { device, propertyId, enabled } = motion.travel;
+    inputs.push({ device, propertyId, enabled, slot: "travel" });
+  }
   if (motion?.rangeFill) {
     const { device, enabled, propertyId } = motion.rangeFill;
     inputs.push({ device, enabled, propertyId, slot: "rangeFill" });
@@ -715,6 +732,7 @@ export interface NodeInstance {
     rangeFill?: RangeFill;
     events?: import("../runtime/motionEvents").MotionEventRule[];
     emphasis?: Emphasis;
+    travel?: PathTravel;
     trace?: PathTrace;
     styles?: StyleRule[];
     rotation?: RotationRule;

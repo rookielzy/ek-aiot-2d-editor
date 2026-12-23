@@ -123,6 +123,7 @@ export type {
   FlowStyle,
   Emphasis,
   PathTrace,
+  PathTravel,
   MeterRule,
   Mechanical,
   LiquidPart,
