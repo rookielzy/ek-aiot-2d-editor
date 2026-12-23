@@ -238,6 +238,31 @@ export function attachTimeline(
       seek(position);
     }
     let cancel: (() => void) | undefined;
+    function drag(
+      b: HTMLButtonElement,
+      e: PointerEvent,
+      apply: (x: number, commit: boolean) => void,
+      restore: () => void,
+    ) {
+      if (cancel || e.button !== 0 || !save) return;
+      pause();
+      b.focus();
+      if (e.pointerId !== undefined) b.setPointerCapture?.(e.pointerId);
+      const original = position;
+      cancel = () => {
+        b.onpointermove = b.onpointerup = b.onpointercancel = b.onlostpointercapture = null;
+        cancel = undefined;
+        position = original;
+        restore();
+        project(doc);
+      };
+      b.onpointercancel = b.onlostpointercapture = cancel;
+      b.onpointermove = (event) => apply(event.clientX, false);
+      b.onpointerup = (event) => {
+        cancel?.();
+        apply(event.clientX, true);
+      };
+    }
     function handle(parent: HTMLElement, track: Track, kind: Handle, title: string) {
       const b = button(parent, kind + "-" + track.id, title, () => {});
       b.className =
@@ -280,12 +305,7 @@ export function attachTimeline(
         apply((e.key === "ArrowLeft" ? -1 : 1) * Math.max(quantum, snap ? 100 : 1), true);
       };
       b.onpointerdown = (e) => {
-        if (e.button !== 0 || cancel || !save) return;
-        pause();
-        if (e.pointerId !== undefined) b.setPointerCapture?.(e.pointerId);
-        const origin = e.clientX,
-          originalPosition = position;
-        b.focus();
+        const origin = e.clientX;
         const bound = kind === "end" ? track.end : track.start;
         const points = [
           ...markers,
@@ -300,23 +320,15 @@ export function attachTimeline(
             if (Math.abs(point - raw) < Math.abs(closest - raw)) closest = point;
           return closest - bound;
         }
-        function clear() {
-          b.onpointermove = b.onpointerup = b.onpointercancel = b.onlostpointercapture = null;
-          cancel = undefined;
-        }
-        cancel = () => {
-          clear();
-          current = initial;
-          position = originalPosition;
-          paint();
-          project(doc);
-        };
-        b.onpointercancel = b.onlostpointercapture = cancel;
-        b.onpointermove = (event) => apply(delta(event.clientX), false);
-        b.onpointerup = (event) => {
-          cancel?.();
-          apply(delta(event.clientX), true);
-        };
+        drag(
+          b,
+          e,
+          (x, commit) => apply(delta(x), commit),
+          () => {
+            current = initial;
+            paint();
+          },
+        );
       };
     }
     const panel = add(host, "div", "sticky left-0 flex flex-wrap items-center gap-2 py-1");
@@ -387,6 +399,8 @@ export function attachTimeline(
           else delete step.inputs[channel]!.keyframes;
           return step;
         }
+        // Earlier cycle boundaries already show the next initial value.
+        const cycleStart = track.end - duration;
         const selectKey = editKeys(
           panel,
           input,
@@ -396,19 +410,19 @@ export function attachTimeline(
           save ? (next) => save(track.id, update(next)) : undefined,
           (at) => {
             pause();
-            seek(start + at);
+            seek(cycleStart + at);
           },
         );
         const lane = add(grid, "div", "relative h-5");
         for (const [index, key] of keys.entries()) {
           const marker = button(lane, "key-" + key.at, "◆", () => {
             pause();
-            seek(start + key.at);
+            seek(cycleStart + key.at);
             selectKey(key);
           });
           marker.className = "absolute touch-none select-none text-blue-900";
           marker.style.transform = "translateX(-50%)";
-          marker.style.left = (start + key.at) * scale + "px";
+          marker.style.left = (cycleStart + key.at) * scale + "px";
           marker.title = key.at + " ms · " + key.value;
           if (!save) continue;
           function move(at: number, commit: boolean) {
@@ -421,9 +435,9 @@ export function attachTimeline(
               if (at !== key.at) save?.(track.id, step);
               return;
             }
-            marker.style.left = (start + at) * scale + "px";
+            marker.style.left = (cycleStart + at) * scale + "px";
             selectKey({ ...key, at });
-            position = start + at;
+            position = cycleStart + at;
             project({
               ...doc,
               nodes: doc.nodes.map((n) => (n.id === track.id ? { ...n, sequence: step } : n)),
@@ -436,34 +450,20 @@ export function attachTimeline(
             move(key.at + (e.key === "ArrowLeft" ? -1 : 1) * (snap ? 100 : 1), true);
           };
           marker.onpointerdown = (e) => {
-            if (cancel || e.button !== 0) return;
-            pause();
-            marker.focus();
-            if (e.pointerId !== undefined) marker.setPointerCapture?.(e.pointerId);
-            const original = position;
             function target(x: number) {
               if (Math.abs(x - e.clientX) < 2) return key.at;
               const t = key.at + (x - e.clientX) / scale;
               return snap ? Math.round(t / 100) * 100 : Math.round(t);
             }
-            cancel = () => {
-              marker.onpointermove =
-                marker.onpointerup =
-                marker.onpointercancel =
-                marker.onlostpointercapture =
-                  null;
-              cancel = undefined;
-              marker.style.left = (start + key.at) * scale + "px";
-              selectKey(key);
-              position = original;
-              project(doc);
-            };
-            marker.onpointercancel = marker.onlostpointercapture = cancel;
-            marker.onpointermove = (ev) => move(target(ev.clientX), false);
-            marker.onpointerup = (ev) => {
-              cancel?.();
-              move(target(ev.clientX), true);
-            };
+            drag(
+              marker,
+              e,
+              (x, commit) => move(target(x), commit),
+              () => {
+                marker.style.left = (cycleStart + key.at) * scale + "px";
+                selectKey(key);
+              },
+            );
           };
         }
       }

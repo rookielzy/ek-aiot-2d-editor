@@ -200,12 +200,31 @@ function interpolate(input: DeepReadonly<SequenceInput>, time: number) {
 export function sequenceFrames(doc: ReadonlyEditorDocument, starts: Map<string, number>) {
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
   type Frame = ReturnType<typeof projectScenarioInputs>;
-  const frames: { at: number; frame: Frame; sample?: (time: number) => Frame }[] = [];
+  function merge(target: Frame, source: Frame) {
+    for (const k of ["nodeBindingValues", "pipeBindingValues", "feedbackIssues"] as const)
+      Object.defineProperties(target[k], Object.getOwnPropertyDescriptors(source[k]));
+  }
+  let horizon = 0;
+  const frames: {
+    at: number;
+    frame: Frame;
+    sampleStep?: number;
+    sample?: (time: number) => Frame;
+  }[] = [];
   const dynamic: ((time: number) => Frame)[] = [];
   for (const [id, at] of [...starts].sort((a, b) => a[1] - b[1])) {
     const node = byId.get(id)!;
     const { inputs, duration, cycles = 1 } = node.sequence!;
-    const snapshot = { nodes: [node], dataSources: doc.dataSources };
+    // The projector emits an entry even for a binding with no readings.
+    // Only this track may supply or clear its node values.
+    const bindings = doc.dataSources.bindings;
+    const snapshot = {
+      nodes: [node],
+      dataSources: {
+        ...doc.dataSources,
+        bindings: Object.prototype.hasOwnProperty.call(bindings, id) ? { [id]: bindings[id]! } : {},
+      },
+    };
     function evaluate(time: number) {
       const elapsed = time - at;
       const local = cycles && elapsed >= duration * cycles ? duration : elapsed % duration;
@@ -216,12 +235,14 @@ export function sequenceFrames(doc: ReadonlyEditorDocument, starts: Map<string, 
         ),
       );
     }
-    if (inputs.some((i) => i.keyframes)) dynamic.push(evaluate);
+    if (inputs.some((i) => i.keyframes)) {
+      dynamic.push(evaluate);
+      horizon = Math.max(horizon, at + duration * cycles);
+    }
     const next = evaluate(at);
     const last = frames[frames.length - 1];
     if (last?.at === at) {
-      for (const k of ["nodeBindingValues", "pipeBindingValues", "feedbackIssues"] as const)
-        Object.defineProperties(last.frame[k], Object.getOwnPropertyDescriptors(next[k]));
+      merge(last.frame, next);
     } else
       frames.push({
         at,
@@ -233,6 +254,7 @@ export function sequenceFrames(doc: ReadonlyEditorDocument, starts: Map<string, 
       });
     const packet = frames[frames.length - 1]!;
     const count = dynamic.length;
+    if (count) packet.sampleStep = Math.max(20, Math.ceil((horizon - at) / 2048));
     if (count)
       packet.sample = (time) => {
         const result = {
@@ -242,8 +264,7 @@ export function sequenceFrames(doc: ReadonlyEditorDocument, starts: Map<string, 
         };
         for (let i = 0; i < count; i++) {
           const part = dynamic[i]!(time);
-          for (const k of ["nodeBindingValues", "pipeBindingValues", "feedbackIssues"] as const)
-            Object.defineProperties(result[k], Object.getOwnPropertyDescriptors(part[k]));
+          merge(result, part);
         }
         return result;
       };

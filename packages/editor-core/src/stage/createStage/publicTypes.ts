@@ -217,6 +217,7 @@ export interface StageHandle {
     frames: readonly {
       at: number;
       frame: NonNullable<Parameters<StageHandle["setMotionSimulation"]>[0]>;
+      sampleStep?: number;
       sample?: (time: number) => NonNullable<Parameters<StageHandle["setMotionSimulation"]>[0]>;
     }[],
     at: number,

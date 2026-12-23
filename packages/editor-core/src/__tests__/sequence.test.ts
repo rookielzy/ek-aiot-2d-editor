@@ -93,6 +93,13 @@ it("starts the pump, flows forward at 500 ms and shows the valve at pipe complet
     expect(lever().visible()).toBe(false);
     frame(1000);
     expect(lever().rotation()).toBeCloseTo(72);
+    doc.nodes[1]!.sequence!.inputs[1]!.keyframes = [{ at: 500, value: 80 }];
+    const packets = sequenceFrames(doc, planSequence(doc).starts!);
+    handle.seekSimulation(packets, 1000);
+    const direct = line.dashOffset();
+    handle.seekSimulation(packets, 713);
+    handle.seekSimulation(packets, 1000);
+    expect(line.dashOffset()).toBeCloseTo(direct);
   } finally {
     player.close();
     handle.destroy();
@@ -313,6 +320,13 @@ it("moves the first clip and its dependents through save, reopen and undo", () =
   ]);
   editor.undo();
   expect(planSequence(editor.exportDocument()).starts?.get("device")).toBe(0);
+});
+
+it("keeps the device reading when a concurrent pipe track supplies no temperature", () => {
+  const doc = demo();
+  doc.nodes[1]!.sequence!.delay = 0;
+  const packets = sequenceFrames(doc, planSequence(doc).starts!);
+  expect(packets[0]!.frame.nodeBindingValues.device).toMatchObject({ t: 1 });
 });
 
 it("samples saved numeric keys at local endpoints and midpoint across repeated cycles", () => {

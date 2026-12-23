@@ -226,15 +226,33 @@ export function createRuntimeDisplay(params: {
       syncStylesAndPipeFlow();
       refreshBindingTexts();
     }
+    // Use a packet-relative grid for accumulated motion. An exact sample used
+    // to display an off-grid seek must not change the velocity of the next interval.
+    function advance(end: number) {
+      const packet = frames[cursor - 1];
+      if (packet?.sample && position < end) {
+        const step = packet.sampleStep ?? 20;
+        let base = packet.at + Math.floor((position - packet.at) / step) * step;
+        if (base !== position) apply(packet.sample(base), position);
+        for (let i = 0; i < 2048 && base + step <= end; i++) {
+          base += step;
+          rotation.advanceReplay(base, tick);
+          apply(packet.sample(base), base);
+        }
+      }
+      rotation.advanceReplay(end, tick);
+      position = end;
+    }
+    if (!cursor) position = 0;
     while (cursor < frames.length && frames[cursor]!.at <= at) {
-      const { frame, at: time, sample } = frames[cursor++]!;
-      rotation.advanceReplay(time, tick);
+      const { frame, at: time, sample } = frames[cursor]!;
+      advance(time);
+      cursor++;
       apply(sample?.(time) ?? frame, time);
     }
-    rotation.advanceReplay(at, tick);
+    advance(at);
     const active = frames[cursor - 1];
     if (active?.sample && active.at !== at) apply(active.sample(at), at);
-    position = at;
   };
   function setMotionSimulation(next: typeof simulation) {
     if (destroyed || params.getMode() === EditorMode.DISPLAY || (!next && !simulation)) return;
