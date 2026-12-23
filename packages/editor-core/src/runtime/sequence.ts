@@ -32,50 +32,141 @@ export function sequenceTargets(doc: ReadonlyEditorDocument, rows: SimulationRow
   });
 }
 
-export function sequenceStatus(
-  doc: ReadonlyEditorDocument,
-  labels: (typeof import("./simulation").simulationLabels)["en-US"],
-) {
-  const plan = planSequence(doc);
-  if (plan.error) {
-    const key =
-      plan.error === "missing" ? "missingStep" : plan.error === "time" ? "timeError" : plan.error;
-    return { ready: false, text: labels[key] + " · " + plan.id };
-  }
-  return { ready: !!plan.duration, text: plan.duration ? plan.duration + " ms" : "" };
+type Labels = (typeof import("./simulation").simulationLabels)["en-US"];
+type Problem = {
+  error: "missing" | "time" | "input" | "cycle" | "unreachable";
+  id: string;
+  after?: string;
+};
+export function sequenceReason(problem: Problem, labels: Labels) {
+  const code = problem.error;
+  return [
+    labels[code === "missing" ? "missingStep" : code === "time" ? "timeError" : code],
+    problem.id,
+    problem.after,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
-export function planSequence(doc: ReadonlyEditorDocument) {
+export function sequenceStatus(doc: ReadonlyEditorDocument, labels: Labels) {
+  const plan = planSequence(doc);
+  if (plan.error) return { ready: false, text: sequenceReason(plan, labels) };
+  const names = (relation: "condition" | "event") => [
+    ...new Set(
+      doc.nodes.flatMap((n) => (n.sequence?.relation === relation ? [n.sequence.signal!] : [])),
+    ),
+  ];
+  return {
+    conditions: names("condition"),
+    events: names("event"),
+    ready: !!plan.duration,
+    text: Number.isFinite(plan.duration)
+      ? plan.duration
+        ? plan.duration + " ms"
+        : ""
+      : labels.openEnded,
+  };
+}
+
+type Signals = {
+  position: number;
+  released: Map<string, number>;
+  conditions: Map<string, number>;
+};
+export function planSequence(doc: ReadonlyEditorDocument, signals?: Signals) {
   const nodes = doc.nodes.filter((n) => n.sequence);
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const children = new Map<string, typeof nodes>();
+  const byNode = new Map(nodes.map((n) => [n.id, n]));
+  const byId = new Map(nodes.map((n) => [n.id, n.sequence!]));
+  const issues: Problem[] = [];
   const starts = new Map<string, number>();
+  const visited = new Set<string>();
+  const waiting = new Map<string, number>();
+  let duration = 0,
+    stopAt = Infinity,
+    nextDeadline = Infinity;
+  // Walk each predecessor chain once. Only the repeated suffix belongs to a cycle.
   for (const node of nodes) {
-    const step = node.sequence!;
-    const fields = sources(doc, node);
-    if (!validSequenceStep(step) || step.inputs.some((i) => !fields.has(key(i))))
-      return { error: "input", id: node.id } as const;
-    if (!step.after) starts.set(node.id, 0);
-    else {
-      if (!byId.has(step.after)) return { error: "missing", id: step.after } as const;
-      const list = children.get(step.after) ?? [];
-      list.push(node);
-      children.set(step.after, list);
+    const chain = new Set<string>();
+    let cursor: string | undefined = node.id;
+    while (cursor && byId.has(cursor) && !visited.has(cursor)) {
+      if (chain.has(cursor)) {
+        const path = [...chain];
+        for (const id of path.slice(path.indexOf(cursor)))
+          issues.push({ error: "cycle", id, after: byId.get(id)!.after });
+        break;
+      }
+      chain.add(cursor);
+      cursor = byId.get(cursor)!.after;
+    }
+    for (const id of [...chain].reverse()) {
+      visited.add(id);
+      const step = byId.get(id)!;
+      const fields = sources(doc, byNode.get(id)!);
+      if (!validSequenceStep(step) || step.inputs.some((i) => !fields.has(key(i)))) {
+        issues.push({ error: "input", id });
+        continue;
+      }
+      let at = 0;
+      const { after, relation } = step;
+      if (after) {
+        const parent = byId.get(after);
+        if (!parent) {
+          issues.push({ error: "missing", id, after });
+          continue;
+        }
+        const count = parent.cycles ?? 1;
+        if (
+          (relation === "finish" && !count) ||
+          (relation === "cycles" && count && step.threshold! > count)
+        ) {
+          issues.push({ error: "unreachable", id, after });
+          continue;
+        }
+        const start = starts.get(after);
+        if (start === undefined) continue;
+        let wait = 0;
+        if (relation === "finish") wait = parent.duration * count;
+        if (relation === "progress") wait = Math.ceil((parent.duration * step.threshold!) / 100);
+        if (relation === "cycles") wait = parent.duration * step.threshold!;
+        if (step.signal) {
+          const held = relation === "condition" ? signals?.conditions.get(step.signal) : undefined;
+          if (held !== undefined && signals && start > signals.position)
+            nextDeadline = Math.min(nextDeadline, start);
+          const release =
+            signals?.released.get(id) ?? (signals && start <= signals.position ? held : undefined);
+          wait = release === undefined ? Infinity : Math.max(0, release - start);
+          if (signals && release !== undefined && start <= signals.position)
+            signals.released.set(id, start + wait);
+        }
+        const timeout = step.timeoutMs ?? Infinity;
+        if (timeout < wait) {
+          const deadline = start + timeout;
+          if (!Number.isSafeInteger(deadline)) {
+            issues.push({ error: "time", id });
+            continue;
+          }
+          if (step.onTimeout === "stop") stopAt = Math.min(stopAt, deadline);
+          else if (!step.signal || deadline <= (signals?.position ?? 0)) wait = timeout;
+          else nextDeadline = Math.min(nextDeadline, deadline);
+        }
+        if (wait === Infinity) {
+          if (step.signal) waiting.set(id, start);
+          duration = Infinity;
+          continue;
+        }
+        at = start + wait + (step.delay ?? 0);
+      }
+      const end = at + step.duration * (step.cycles ?? 1);
+      if (!Number.isSafeInteger(end)) {
+        issues.push({ error: "time", id });
+        continue;
+      }
+      starts.set(id, at);
+      duration = step.cycles === 0 ? Infinity : Math.max(duration, end);
     }
   }
-  let duration = 0;
-  // Map iteration visits children appended after their parent.
-  for (const [id, at] of starts) {
-    const end = at + byId.get(id)!.sequence!.duration;
-    if (!Number.isSafeInteger(end)) return { error: "time", id } as const;
-    duration = Math.max(duration, end);
-    for (const child of children.get(id) ?? []) {
-      const step = child.sequence!;
-      starts.set(child.id, (step.relation === "finish" ? end : at) + (step.delay ?? 0));
-    }
-  }
-  const blocked = nodes.find((n) => !starts.has(n.id));
-  if (blocked) return { error: "cycle", id: blocked.id } as const;
-  return { duration, starts };
+  if (issues.length) return { ...issues[0]!, issues };
+  return { error: undefined, duration, starts, issues, waiting, stopAt, nextDeadline };
 }
 
 export function sequenceFrames(doc: ReadonlyEditorDocument, starts: Map<string, number>) {

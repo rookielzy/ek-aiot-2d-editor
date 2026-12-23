@@ -18,7 +18,12 @@ export type SequenceStep = {
   duration: number;
   inputs: ScenarioInput[];
   after?: string;
-  relation?: "same" | "start" | "finish";
+  cycles?: number;
+  relation?: "same" | "start" | "finish" | "progress" | "cycles" | "condition" | "event";
+  threshold?: number;
+  signal?: string;
+  timeoutMs?: number;
+  onTimeout?: "stop" | "continue";
   delay?: number;
 };
 export function cloneSequenceStep(
@@ -65,7 +70,21 @@ function validInputs(inputs: unknown) {
   );
 }
 export function validSequenceStep(value: unknown): value is SequenceStep {
-  if (!record(value, ["inputs", "duration", "after", "delay", "relation"])) return false;
+  if (
+    !record(value, [
+      "inputs",
+      "duration",
+      "after",
+      "delay",
+      "relation",
+      "cycles",
+      "threshold",
+      "signal",
+      "timeoutMs",
+      "onTimeout",
+    ])
+  )
+    return false;
   const { duration, inputs, after, delay, relation } = value;
   if (
     typeof duration !== "number" ||
@@ -76,10 +95,46 @@ export function validSequenceStep(value: unknown): value is SequenceStep {
     !validInputs(inputs)
   )
     return false;
+  const { cycles, threshold, signal, timeoutMs, onTimeout } = value;
+  if (
+    cycles !== undefined &&
+    (typeof cycles !== "number" || !Number.isSafeInteger(cycles) || cycles < 0)
+  )
+    return false;
+  if (relation === "progress" || relation === "cycles") {
+    if (
+      typeof threshold !== "number" ||
+      !Number.isSafeInteger(threshold) ||
+      threshold < 1 ||
+      (relation === "progress" && threshold > 100)
+    )
+      return false;
+  } else if (threshold !== undefined) return false;
+  if (relation === "condition" || relation === "event") {
+    if (!identifier(signal)) return false;
+  } else if (signal !== undefined) return false;
+  if (timeoutMs !== undefined) {
+    if (
+      !relation ||
+      relation === "same" ||
+      relation === "start" ||
+      typeof timeoutMs !== "number" ||
+      !Number.isSafeInteger(timeoutMs) ||
+      timeoutMs <= 0 ||
+      (onTimeout !== "stop" && onTimeout !== "continue")
+    )
+      return false;
+  } else if (onTimeout !== undefined) return false;
   if (after === undefined) return relation === undefined && delay === undefined;
   return (
     identifier(after) &&
-    (relation === "same" || relation === "start" || relation === "finish") &&
+    (relation === "same" ||
+      relation === "start" ||
+      relation === "finish" ||
+      relation === "cycles" ||
+      relation === "progress" ||
+      relation === "condition" ||
+      relation === "event") &&
     (delay === undefined ||
       (relation !== "same" &&
         typeof delay === "number" &&

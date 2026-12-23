@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import {
   createDeleteNodesCommand,
   createPasteNodesCommand,
+  checkMotionPublish,
   planSequence,
   createSetSequenceStepCommand,
   createHeadlessEditor,
@@ -189,4 +190,95 @@ it("keeps predecessor identity through deletion, undo and foreign paste and reje
     createSetSequenceStepCommand("device", { ...step, after: "valve", relation: "same" }),
   );
   expect(planSequence(editor.exportDocument()).error).toBe("cycle");
+});
+
+it("persists second-cycle waits and locates unreachable finish on the waiting step", () => {
+  const doc = demo();
+  doc.nodes[0]!.sequence!.cycles = 0;
+  const step = doc.nodes[1]!.sequence!;
+  Object.assign(step, { relation: "cycles", threshold: 2, delay: 0 });
+  const saved = createHeadlessEditor({ initialDocument: doc }).exportDocument();
+  expect(planSequence(saved).starts?.get("measured")).toBe(1600);
+  step.relation = "finish";
+  delete step.threshold;
+  expect(checkMotionPublish(doc).issues).toContainEqual(
+    expect.objectContaining({
+      code: "sequence",
+      nodeId: "measured",
+      detail: "unreachable · device",
+      severity: "error",
+    }),
+  );
+});
+
+it("releases an event once per run and drops all waits on timeout and replay", () => {
+  const doc = demo();
+  const step = doc.nodes[1]!.sequence!;
+  Object.assign(step, {
+    relation: "event",
+    signal: "open",
+    delay: 0,
+    timeoutMs: 300,
+    onTimeout: "stop",
+  });
+  const { frame, pending } = manualFrames();
+  const seekSimulation = vi.fn(),
+    setMotionSimulation = vi.fn();
+  const states: ScenarioState[] = [];
+  const player = createScenarioPlayer(
+    () => ({ seekSimulation, setMotionSimulation }),
+    (s) => states.push(s),
+  );
+  try {
+    player.playSequence(doc);
+    frame(0);
+    frame(100);
+    for (let i = 0; i < 5; i++) player.emitSequenceEvent("open");
+    frame(200);
+    expect(seekSimulation.mock.calls.at(-1)?.[0]).toMatchObject([{ at: 0 }, { at: 100 }]);
+    player.playSequence(doc);
+    frame(0);
+    frame(300);
+    expect(states.at(-1)?.outcome).toBe("timedOut");
+    expect(pending.size).toBe(0);
+    expect(setMotionSimulation).toHaveBeenLastCalledWith(null);
+    step.onTimeout = "continue";
+    player.playSequence(doc);
+    frame(0);
+    frame(400);
+    expect(seekSimulation.mock.calls.at(-1)?.[0]).toMatchObject([{ at: 0 }, { at: 300 }]);
+  } finally {
+    player.close();
+    vi.unstubAllGlobals();
+  }
+});
+it("latches a condition on a fractional animation frame and resets on replay", () => {
+  const doc = demo();
+  const step = doc.nodes[1]!.sequence!;
+  Object.assign(step, { relation: "progress", threshold: 25, delay: 0 });
+  expect(planSequence(doc).starts?.get("measured")).toBe(200);
+  delete step.threshold;
+  step.relation = "condition";
+  step.signal = "ready";
+  const { frame } = manualFrames();
+  const seekSimulation = vi.fn();
+  const player = createScenarioPlayer(
+    () => ({ seekSimulation, setMotionSimulation: vi.fn() }),
+    () => {},
+  );
+  try {
+    player.playSequence(doc);
+    frame(0);
+    frame(16.67);
+    player.setSequenceCondition("ready", true);
+    player.setSequenceCondition("ready", false);
+    expect(seekSimulation.mock.calls.at(-1)?.[0]).toMatchObject([{ at: 0 }, { at: 16 }]);
+    player.playSequence(doc);
+    frame(0);
+    frame(1000);
+    expect(seekSimulation.mock.calls.at(-1)?.[0]).toHaveLength(1);
+  } finally {
+    player.close();
+    vi.unstubAllGlobals();
+  }
 });

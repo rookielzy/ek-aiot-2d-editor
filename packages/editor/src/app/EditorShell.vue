@@ -1370,6 +1370,28 @@ defineExpose({
                   >
                     {{ sim.play }} · {{ sim.sequence }}
                   </button>
+                  <template v-if="scenario.outcome === 'playing'">
+                    <label v-for="name in sequence.conditions" :key="name"
+                      ><input
+                        type="checkbox"
+                        @change="
+                          player.setSequenceCondition(
+                            name,
+                            ($event.target as HTMLInputElement).checked,
+                          )
+                        "
+                      />{{ sim.condition }} · {{ name }}</label
+                    >
+                    <button
+                      v-for="name in sequence.events"
+                      :key="'event:' + name"
+                      type="button"
+                      name="emitSequenceEvent"
+                      @click="player.emitSequenceEvent(name)"
+                    >
+                      {{ sim.event }} · {{ name }}
+                    </button>
+                  </template>
                   <span v-if="scenario.outcome" role="status">{{ sim[scenario.outcome] }}</span>
                 </fieldset>
                 <select

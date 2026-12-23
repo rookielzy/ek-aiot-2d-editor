@@ -1,3 +1,7 @@
+import { attachSequenceEditor } from "./sequenceEditor";
+import { simulationLabels } from "./simulation";
+import { sequenceReason } from "./sequence";
+import { createSetSequenceStepCommand } from "../commands/motionCommands";
 import { motionInputs } from "../types/schema";
 import { checkMotionPublish } from "./motionPublish";
 import { externalMotionSources } from "./motionEvents";
@@ -36,6 +40,7 @@ type Host = {
 };
 const chinese = {
   check: "交付检查",
+  publish_sequence: "演示编排",
   warning: "警告",
   publish_invalid: "配置无效",
   publish_calculation: "运算无效",
@@ -128,6 +133,7 @@ const chinese = {
 };
 const english = {
   check: "Publish checks",
+  publish_sequence: "Demo sequence",
   warning: "Warning",
   publish_invalid: "Invalid configuration",
   publish_calculation: "Invalid calculation",
@@ -269,6 +275,24 @@ export function showMotionManager(
     parent.append(el);
     return el;
   }
+  const sim = simulationLabels[messages.check === chinese.check ? "zh-CN" : "en-US"];
+  function repair(parent: HTMLElement, id: string) {
+    if (!host.editable()) return;
+    button(parent, "repairSequence", messages.repair, () => {
+      if (!host.editable() || host.read().revision !== revision) return reload();
+      clearActions();
+      attachSequenceEditor(
+        actions,
+        host.read().doc,
+        sim,
+        () => [],
+        (target, step) => commit(createSetSequenceStepCommand(target, step)),
+        id,
+      );
+      actions.querySelector("select[name=sequenceAfter]")?.scrollIntoView?.();
+      actions.querySelector<HTMLSelectElement>("select[name=sequenceAfter]")?.focus();
+    });
+  }
   const control = "ek-manager-control";
   function button(parent: HTMLElement, name: string, text: string, run: () => void) {
     const el = element(parent, "button", text, control);
@@ -318,11 +342,17 @@ export function showMotionManager(
         element(
           line,
           "span",
-          [id && nodes.get(id)?.name, id, messages[`publish_${issue.code}`], issue.detail]
+          [
+            id && nodes.get(id)?.name,
+            id,
+            messages[`publish_${issue.code}`],
+            issue.sequence ? sequenceReason(issue.sequence, sim) : issue.detail,
+          ]
             .filter(Boolean)
             .join(" · "),
           severity === "error" ? "ek-manager-alert" : "ek-manager-muted",
         );
+        if (id && issue.sequence) repair(line, id);
         if (id && host.editable())
           button(line, "locateIssue", messages.locate, () => {
             if (!host.editable() || host.read().revision !== revision) return reload();
@@ -761,6 +791,30 @@ export function showMotionManager(
     clearActions();
     list.replaceChildren();
     const q = search.value.trim().toLowerCase();
+    if (!kind.value && !status.value)
+      for (const node of nodes.values()) {
+        const step = node.sequence;
+        if (!step) continue;
+        const parent = step.after ? nodes.get(step.after) : undefined;
+        const inputs = step.inputs.map((i) => [i.connectionId, i.deviceId, i.propertyId]);
+        if (field.value && !inputs.some((i) => JSON.stringify(i) === field.value)) continue;
+        const label = [
+          sim.sequence,
+          parent?.name,
+          step.after,
+          step.after ? "→" : sim.root,
+          node.name,
+          node.id,
+          step.relation === "start" ? sim.afterStart : step.relation && sim[step.relation],
+          step.signal,
+          ...inputs.map(path),
+        ]
+          .filter(Boolean)
+          .join(" ");
+        if (!label.toLowerCase().includes(q)) continue;
+        const line = element(list, "div", label, bar);
+        repair(line, node.id);
+      }
     const visible = rows.filter(
       (r) =>
         (!kind.value || kind.value === r.kind) &&

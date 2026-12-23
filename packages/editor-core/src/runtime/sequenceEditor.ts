@@ -9,6 +9,7 @@ export function attachSequenceEditor(
   labels: (typeof simulationLabels)["en-US"],
   rows: () => SimulationRow[],
   save: (id: string, step: SequenceStep | null) => void,
+  repairId?: string,
 ) {
   const targets = sequenceTargets(doc, []);
   const owner = host.ownerDocument;
@@ -51,14 +52,38 @@ export function attachSequenceEditor(
   const relation = select("sequenceRelation", labels.relation);
   const delay = number("sequenceDelay", labels.delay, 0);
   const duration = number("sequenceDuration", labels.duration, 1);
+  const repeats = number("sequenceRepeats", labels.repeats, 0);
+  const progress = number("sequenceProgress", labels.progress, 1);
+  progress.max = "100";
+  const cycles = number("sequenceCycles", labels.cycles, 1);
+  const signal = field(owner.createElement("input"), "sequenceSignal", labels.signal);
+  signal.required = true;
+  signal.pattern = ".*\\S.*";
+  const timeout = number("sequenceTimeout", labels.timeout, 0);
+  const action = select("sequenceOnTimeout", labels.onTimeout);
+  action.add(new Option(labels.stopSequence, "stop"));
+  action.add(new Option(labels.continue, "continue"));
   for (const item of targets)
     target.add(new Option((item.step ? "✓ " : "") + item.name + " · " + item.id, item.id));
-  for (const key of ["same", "start", "finish"] as const)
+  for (const key of [
+    "same",
+    "start",
+    "finish",
+    "progress",
+    "cycles",
+    "condition",
+    "event",
+  ] as const)
     relation.add(new Option(labels[key === "start" ? "afterStart" : key], key));
   const message = owner.createElement("span");
   message.role = "status";
   function commit(keep: boolean) {
-    if (!duration.reportValidity() || (!delay.disabled && !delay.reportValidity())) return;
+    if (
+      ![duration, delay, repeats, progress, cycles, signal, timeout].every(
+        (el) => el.disabled || el.reportValidity(),
+      )
+    )
+      return;
     const current = sequenceTargets(doc, rows()).find((t) => t.id === target.value);
     const inputs = keep ? current?.step?.inputs : current?.inputs;
     if (!inputs?.length) {
@@ -69,19 +94,40 @@ export function attachSequenceEditor(
       duration: duration.valueAsNumber,
       inputs: inputs.map((i) => ({ ...i })),
     };
+    if (repeats.valueAsNumber !== 1) step.cycles = repeats.valueAsNumber;
     if (after.value) {
       step.after = after.value;
-      step.relation =
-        relation.value === "start" ? "start" : relation.value === "finish" ? "finish" : "same";
+      step.relation = relation.value as SequenceStep["relation"];
+      if (!progress.disabled) step.threshold = progress.valueAsNumber;
+      if (!cycles.disabled) step.threshold = cycles.valueAsNumber;
+      if (!signal.disabled) step.signal = signal.value.trim();
+      if (!timeout.disabled && timeout.valueAsNumber) {
+        step.timeoutMs = timeout.valueAsNumber;
+        step.onTimeout = action.value === "stop" ? "stop" : "continue";
+      }
       if (step.relation !== "same") step.delay = delay.valueAsNumber;
     }
     save(target.value, step);
   }
-  button("saveStep", labels.saveStep, () => commit(false));
+  if (repairId) {
+    target.value = repairId;
+    target.disabled = true;
+  } else button("saveStep", labels.saveStep, () => commit(false));
   const retime = button("retimeStep", labels.retime, () => commit(true));
   const remove = button("removeStep", labels.removeStep, () => save(target.value, null));
   host.append(message);
+  function show(el: HTMLInputElement | HTMLSelectElement, visible: boolean) {
+    el.disabled = !visible;
+    el.parentElement!.hidden = !visible;
+    el.parentElement!.classList.toggle("flex", visible);
+  }
   function sync() {
+    const mode = after.value ? relation.value : "";
+    show(progress, mode === "progress");
+    show(cycles, mode === "cycles");
+    show(signal, mode === "condition" || mode === "event");
+    show(timeout, !!mode && mode !== "same" && mode !== "start");
+    show(action, !timeout.disabled && timeout.valueAsNumber > 0);
     relation.disabled = !after.value;
     delay.disabled = !after.value || relation.value === "same";
   }
@@ -97,11 +143,18 @@ export function attachSequenceEditor(
     relation.value = step?.relation ?? "same";
     delay.value = String(step?.delay ?? 0);
     duration.value = String(step?.duration ?? 1000);
+    repeats.value = String(step?.cycles ?? 1);
+    progress.value = String(step?.relation === "progress" ? step.threshold : 50);
+    cycles.value = String(step?.relation === "cycles" ? step.threshold : 1);
+    signal.value = step?.signal ?? "";
+    timeout.value = String(step?.timeoutMs ?? 0);
+    action.value = step?.onTimeout ?? "stop";
     retime.disabled = remove.disabled = !step;
     message.textContent =
       step?.inputs.map((i) => i.propertyId + " = " + String(i.value)).join(", ") ?? "";
     sync();
   }
+  timeout.oninput = sync;
   target.onchange = load;
   after.onchange = relation.onchange = sync;
   load();

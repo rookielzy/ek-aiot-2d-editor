@@ -58,7 +58,7 @@ export const emptyScenario = {
   frames: [],
   time: 0,
   position: 0,
-  outcome: "" as "" | "playing" | "completed" | "interrupted" | "stopped",
+  outcome: "" as "" | "timedOut" | "playing" | "completed" | "interrupted" | "stopped",
   playing: false,
   rate: 1,
   duration: 0,
@@ -72,7 +72,65 @@ export function createScenarioPlayer(
   let state: ScenarioState = emptyScenario;
   let projected: Parameters<StageHandle["seekSimulation"]>[0] = [];
   let frameIndex = -1;
-  let sequence: { frames: typeof projected; duration: number; position: number } | undefined;
+  function createRun(doc: DeepReadonly<EditorDocument>) {
+    const signals = {
+      position: 0,
+      released: new Map<string, number>(),
+      conditions: new Map<string, number>(),
+    };
+    function schedule() {
+      const plan = planSequence(doc, signals);
+      if (plan.error || !plan.duration) throw Error("Invalid sequence");
+      return { ...plan, frames: sequenceFrames(doc, plan.starts) };
+    }
+    let plan = schedule();
+    function advance(ms: number, refresh = false) {
+      signals.position = Math.round((signals.position + ms) * 1000) / 1000;
+      if (refresh || signals.position >= plan.nextDeadline) plan = schedule();
+      if (signals.position >= plan.stopAt) return stopSequence("timedOut");
+      const handle = stage();
+      if (!handle) return stopSequence("interrupted");
+      handle.seekSimulation(plan.frames, Math.min(plan.duration, signals.position));
+      if (signals.position >= plan.duration) stopSequence("completed");
+    }
+    return {
+      advance,
+      emit(name: string) {
+        let changed = false;
+        for (const { id, sequence: step } of doc.nodes) {
+          if (
+            step?.relation === "event" &&
+            step.signal === name &&
+            (plan.waiting.get(id) ?? Infinity) <= signals.position
+          ) {
+            signals.released.set(id, Math.floor(signals.position));
+            changed = true;
+          }
+        }
+        if (changed) advance(0, true);
+      },
+      condition(name: string, value: boolean) {
+        if (
+          signals.conditions.has(name) === value ||
+          !doc.nodes.some((n) => n.sequence?.relation === "condition" && n.sequence.signal === name)
+        )
+          return;
+        if (value) signals.conditions.set(name, Math.floor(signals.position));
+        else signals.conditions.delete(name);
+        advance(0, true);
+      },
+    };
+  }
+  type Run = ReturnType<typeof createRun>;
+  let sequence: Run | undefined;
+  function dispatch(action: (run: Run) => void) {
+    if (!sequence) return;
+    try {
+      action(sequence);
+    } catch {
+      stopSequence("interrupted");
+    }
+  }
   function show(position: number, force = false) {
     stage()?.seekSimulation(projected, position);
     const before = frameIndex;
@@ -85,18 +143,7 @@ export function createScenarioPlayer(
     }
   }
   const clock = createPlaybackClock((seconds) => {
-    if (sequence) {
-      sequence.position = Math.min(sequence.duration, sequence.position + seconds * 1000);
-      try {
-        const handle = stage();
-        if (!handle) return stopSequence("interrupted");
-        handle.seekSimulation(sequence.frames, sequence.position);
-      } catch {
-        return stopSequence("interrupted");
-      }
-      if (sequence && sequence.position >= sequence.duration) stopSequence("completed");
-      return;
-    }
+    if (sequence) return dispatch((run) => run.advance(seconds * 1000));
     const position = Math.min(state.duration, state.position + seconds * 1000 * state.rate);
     show(position);
     const playing = position < state.duration;
@@ -107,7 +154,7 @@ export function createScenarioPlayer(
     state = { ...state, ...patch };
     notify(state);
   }
-  function stopSequence(outcome: "stopped" | "completed" | "interrupted" = "stopped") {
+  function stopSequence(outcome: "timedOut" | "stopped" | "completed" | "interrupted" = "stopped") {
     clock.setRunning(false);
     sequence = undefined;
     update({ outcome });
@@ -115,13 +162,10 @@ export function createScenarioPlayer(
   }
   function playSequence(doc: DeepReadonly<EditorDocument>) {
     pause();
-    const plan = planSequence(doc);
-    if (plan.error || !plan.duration) return stopSequence("interrupted");
     try {
-      sequence = { frames: sequenceFrames(doc, plan.starts), duration: plan.duration, position: 0 };
-      const handle = stage();
-      if (!handle) return stopSequence("interrupted");
-      handle.seekSimulation(sequence.frames, 0);
+      sequence = createRun(doc);
+      sequence.advance(0);
+      if (!sequence) return;
       update({ outcome: "playing" });
       clock.setRunning(true);
     } catch {
@@ -179,6 +223,9 @@ export function createScenarioPlayer(
       if (scenario) seek(0);
     },
     playSequence,
+    emitSequenceEvent: (name: string) => dispatch((run) => run.emit(name)),
+    setSequenceCondition: (name: string, value: boolean) =>
+      dispatch((run) => run.condition(name, value)),
     stopSequence: () => {
       if (sequence) stopSequence();
     },

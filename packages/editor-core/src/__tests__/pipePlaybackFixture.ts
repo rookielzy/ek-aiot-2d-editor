@@ -1389,6 +1389,27 @@ export async function verifySequence(
   expect(findControl("stopSequence")).not.toBeNull();
   await click("stopSequence");
   expect(container.textContent).toMatch(/已停止|Stopped/);
+  await set("sequenceRepeats", "0");
+  await click("retimeStep");
+  await click("simulateInputs");
+  await set("sequenceTarget", "measured");
+  await set("sequenceRelation", "finish");
+  await click("retimeStep");
+  await click("manageMotion");
+  await set("motionSearch", "device");
+  expect(container.querySelector("dialog")?.textContent).toContain("measured");
+  await click("checkMotion");
+  await click("repairSequence");
+  await set("sequenceRelation", "event");
+  await set("sequenceSignal", "open");
+  await set("sequenceTimeout", "300");
+  await click("retimeStep");
+  expect(read().nodes[1]?.sequence).toMatchObject({
+    relation: "event",
+    signal: "open",
+    timeoutMs: 300,
+  });
+  await click("closeMotion");
   await setMode("preview");
   await click("simulateInputs");
   expect(findControl("saveStep")).toBeNull();

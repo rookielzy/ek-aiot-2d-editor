@@ -1,3 +1,4 @@
+import { planSequence } from "./sequence";
 import { materialIdentity } from "../materials/versions";
 import { hasMotionPart } from "../materials/svgImport";
 import { styleProperties } from "./styleRules";
@@ -12,6 +13,7 @@ import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge
 import { listMotionRules, motionKey } from "./motionManager";
 
 export type MotionPublishCode =
+  | "sequence"
   | "invalid"
   | "calculation"
   | "target"
@@ -30,6 +32,7 @@ export interface MotionPublishIssue {
   detail: string;
   nodeId?: string;
   ruleKey?: string;
+  sequence?: ReturnType<typeof planSequence>["issues"][number];
 }
 export interface MotionPublishOptions {
   materials?: Parameters<typeof listMotionRules>[1];
@@ -67,6 +70,14 @@ export function checkMotionPublish(
     return { issues, canPublish: false };
   }
   const doc = checked.value;
+  for (const { error, id, after } of planSequence(doc).issues)
+    issues.push({
+      severity: "error",
+      code: "sequence",
+      nodeId: id,
+      sequence: { error, id, after },
+      detail: [error, after].filter(Boolean).join(" · "),
+    });
   const cache = new Map<string, ReturnType<typeof discoverDeviceRealtimeProperties> | null>();
   function fields(connection: string, device: string) {
     const key = JSON.stringify([connection, device]);

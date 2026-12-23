@@ -1515,6 +1515,29 @@ function ReactEditorShellContent({
                               {sim.play} · {sim.sequence}
                             </button>
                           )}
+                          {scenario.outcome === "playing" &&
+                            sequence.conditions?.map((name) => (
+                              <label key={name}>
+                                <input
+                                  type="checkbox"
+                                  onChange={(e) =>
+                                    player.setSequenceCondition(name, e.currentTarget.checked)
+                                  }
+                                />
+                                {sim.condition} · {name}
+                              </label>
+                            ))}
+                          {scenario.outcome === "playing" &&
+                            sequence.events?.map((name) => (
+                              <button
+                                key={name}
+                                type="button"
+                                name="emitSequenceEvent"
+                                onClick={() => player.emitSequenceEvent(name)}
+                              >
+                                {sim.event} · {name}
+                              </button>
+                            ))}
                           {scenario.outcome && <span role="status">{sim[scenario.outcome]}</span>}
                         </fieldset>
                         <select
