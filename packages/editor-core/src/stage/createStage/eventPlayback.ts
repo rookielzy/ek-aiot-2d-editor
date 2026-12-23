@@ -74,8 +74,7 @@ export function createEventPlayback(
           (rule.sourceRuleId && rule.sourceRuleId !== event.ruleId))
       )
         continue;
-      if (rule.effect) scene.start(targetId, rule);
-      else trigger(track, path);
+      trigger(track, path);
     }
   }
   function report(run: Run, type: "start" | "cycle" | "complete" | "stop") {
@@ -107,6 +106,7 @@ export function createEventPlayback(
       if (budget === 257) limited(track, "rate-limit");
       return;
     }
+    if (rule.effect) return scene.start(targetId, rule);
     const current = [...runs].filter((r) => r.track === track);
     let initial = 1;
     if (current.length) {
@@ -215,6 +215,7 @@ export function createEventPlayback(
     scene.skip();
     syncSources();
     send({ type: "scene-exit", targetId: "" });
+    scene.compose();
     syncClock();
   }
   function exit() {
@@ -255,6 +256,7 @@ export function createEventPlayback(
     enabled = true;
     syncSources();
     send({ type: "scene-enter", targetId: "" });
+    scene.compose();
     syncClock();
   }
   const api: MotionEvents = {

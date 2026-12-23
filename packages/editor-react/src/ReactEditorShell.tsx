@@ -1,4 +1,5 @@
 import {
+  hasSceneEntrance,
   createSetMotionEventsCommand,
   type MotionEventRule,
   type DocumentCommandExecutionResult,
@@ -1852,11 +1853,7 @@ function ReactEditorShellContent({
                           </option>
                         ))}
                       </select>
-                      {snapshot.document.nodes.some((n) =>
-                        n.motion?.events?.some(
-                          (e) => e.effect && e.enabled !== false && e.event === "scene-enter",
-                        ),
-                      ) && (
+                      {hasSceneEntrance(snapshot.document) && (
                         <button
                           type="button"
                           name="skipEntrance"

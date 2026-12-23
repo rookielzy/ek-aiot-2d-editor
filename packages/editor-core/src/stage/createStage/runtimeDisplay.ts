@@ -469,6 +469,7 @@ export function createRuntimeDisplay(params: {
         node.geometryData?.flowBinding ||
         node.geometryData?.flowSpeedBinding;
       const illustrated =
+        motion?.events?.some((rule) => rule.effect && rule.enabled !== false) ||
         !!node.frameAsset ||
         (motion?.custom && !motionInputs({ custom: motion.custom }).length) ||
         (motion?.emphasis && motion.emphasis.enabled !== false) ||

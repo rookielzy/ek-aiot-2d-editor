@@ -4938,4 +4938,13 @@ it("clears an angled sweep between passes and never starts it on monitoring data
   expect(band()?.visible()).toBe(true);
   frame(2200);
   expect(band()).toBeFalsy();
+  handle.setMode(EditorMode.EDIT);
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "mixed" } });
+  handle.setMode(EditorMode.DISPLAY);
+  expect(handle.stage.findOne(".motion-source")).toBeTruthy();
+  expect(band()).toBeTruthy();
+  handle.setMotionViewer({ mode: "static" });
+  expect(band()).toBeFalsy();
+  handle.setMotionViewer({});
+  expect(band()).toBeFalsy();
 });

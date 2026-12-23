@@ -1,3 +1,5 @@
+import { allowsIllustration } from "../types/schema";
+import type { ReadonlyEditorDocument } from "../commands/types";
 export const interactionEvents = [
   "click",
   "dblclick",
@@ -39,6 +41,10 @@ export type MotionEventRule = {
   angle?: number;
   width?: number;
   intensity?: number;
+  maskLeft?: number;
+  maskTop?: number;
+  maskRight?: number;
+  maskBottom?: number;
   intervalMs?: number;
   count?: number;
   durationMs?: number;
@@ -53,7 +59,16 @@ function bounded(n: unknown, min: number, max: number) {
 }
 function validScene(rule: MotionEventRule) {
   const transition = ["fade", "slideX", "slideY", "scale"];
-  const sweep = ["angle", "width", "intensity", "intervalMs"];
+  const sweep = [
+    "angle",
+    "width",
+    "intensity",
+    "intervalMs",
+    "maskLeft",
+    "maskTop",
+    "maskRight",
+    "maskBottom",
+  ];
   const absent = (keys: string[]) => keys.every((key) => !(key in rule));
   if (rule.effect === undefined) return absent([...transition, ...sweep, "target", "delayMs"]);
   if (!["scene-enter", "scene-exit"].includes(rule.event) || !bounded(rule.delayMs, 0, 60000))
@@ -77,6 +92,11 @@ function validScene(rule: MotionEventRule) {
     target === "body" &&
     bounded(rule.angle, -360, 360) &&
     bounded(rule.width, 1, 4096) &&
+    [rule.maskLeft, rule.maskRight, rule.maskTop, rule.maskBottom].every((v) =>
+      bounded(v, 0, 99),
+    ) &&
+    (rule.maskLeft ?? 0) + (rule.maskRight ?? 0) < 100 &&
+    (rule.maskTop ?? 0) + (rule.maskBottom ?? 0) < 100 &&
     fraction(rule.intensity, 0, 1) &&
     bounded(rule.intervalMs, 0, 60000)
   );
@@ -111,6 +131,10 @@ export function validMotionEvents(input: unknown): input is MotionEventRule[] {
           "angle",
           "width",
           "intensity",
+          "maskLeft",
+          "maskTop",
+          "maskRight",
+          "maskBottom",
           "intervalMs",
           "count",
           "durationMs",
@@ -171,4 +195,15 @@ export function externalMotionSources(
       if (event.sourceId && !selected.has(event.sourceId)) sources.add(event.sourceId);
   }
   return [...sources];
+}
+
+export function hasSceneEntrance(doc: ReadonlyEditorDocument) {
+  return (
+    allowsIllustration(doc.canvas.motion?.purpose) &&
+    doc.nodes.some(
+      (n) =>
+        n.visual.visible &&
+        n.motion?.events?.some((e) => e.effect && e.enabled !== false && e.event === "scene-enter"),
+    )
+  );
 }

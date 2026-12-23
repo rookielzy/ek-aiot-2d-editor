@@ -105,12 +105,54 @@ export function attachSceneEditor(
         60000,
       );
       const count = number("Count", zh ? "次数" : "Passes", prior?.count ?? 1, 1, 10);
+      const left = number(
+        "MaskLeft",
+        zh ? "遮罩左边距 (%)" : "Left inset (%)",
+        prior?.maskLeft ?? 0,
+        0,
+        99,
+      );
+      const right = number(
+        "MaskRight",
+        zh ? "遮罩右边距 (%)" : "Right inset (%)",
+        prior?.maskRight ?? 0,
+        0,
+        99,
+      );
+      const top = number(
+        "MaskTop",
+        zh ? "遮罩上边距 (%)" : "Top inset (%)",
+        prior?.maskTop ?? 0,
+        0,
+        99,
+      );
+      const bottom = number(
+        "MaskBottom",
+        zh ? "遮罩下边距 (%)" : "Bottom inset (%)",
+        prior?.maskBottom ?? 0,
+        0,
+        99,
+      );
+      for (const [first, last] of [
+        [left, right],
+        [top, bottom],
+      ] as const) {
+        const constrain = () => {
+          last.max = String(99 - first.valueAsNumber);
+        };
+        first.oninput = constrain;
+        constrain();
+      }
       const color = field(owner.createElement("input"), "Color", zh ? "颜色" : "Color");
       fields.append(color.parentElement!);
       color.type = "color";
       color.value = prior?.color ?? "#ffffff";
       settings = () => ({
         effect: "sweep",
+        maskLeft: left.valueAsNumber,
+        maskRight: right.valueAsNumber,
+        maskTop: top.valueAsNumber,
+        maskBottom: bottom.valueAsNumber,
         angle: angle.valueAsNumber,
         width: width.valueAsNumber,
         intensity: intensity.valueAsNumber,

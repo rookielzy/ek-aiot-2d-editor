@@ -14,6 +14,7 @@ export function stubCanvas() {
   ) {
     const context: Partial<CanvasRenderingContext2D> = {
       canvas: this,
+      createLinearGradient: () => ({ addColorStop: vi.fn() }),
       getImageData: () => ({ data: pixels, width: 10, height: 10, colorSpace: "srgb" }),
       measureText: () => ({ width: 40 }) as TextMetrics,
     };
@@ -1776,9 +1777,15 @@ export async function verifyTimeline(
 }
 
 export async function verifyScene(
-  ...[container, , run, , read, setMode]: Parameters<typeof verifyRotation>
+  ...[container, tabName, run, , read, setMode]: Parameters<typeof verifyRotation>
 ) {
   const { click, set, control } = rotationControls(container, run);
+  await run(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((t) => t.textContent?.trim() === tabName)!
+      .click(),
+  );
+  await set("purpose", "process");
   await click("manageMotion");
   await click("editScene");
   await set("sceneDelay", "250");
@@ -1792,9 +1799,25 @@ export async function verifyScene(
   expect(control("sceneDelay").value).toBe("250");
   await set("sceneEffect", "sweep");
   await set("sceneAngle", "60");
+  await set("sceneMaskLeft", "25");
   await click("saveScene");
-  expect(read().nodes[0]?.motion?.events?.[1]).toMatchObject({ effect: "sweep", angle: 60 });
+  expect(read().nodes[0]?.motion?.events?.[1]).toMatchObject({
+    effect: "sweep",
+    angle: 60,
+    maskLeft: 25,
+  });
   await click("closeMotion");
+  const { frame } = manualFrames();
   await setMode("preview");
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(stage.findOne(".scene-sweep")?.getAbsoluteOpacity()).toBe(0);
+  expect(stage.findOne(".scene-mask")?.getAttr("clipX")).toBe(25);
+  await run(() => {
+    frame(0);
+    frame(500);
+  });
+  expect(stage.findOne(".scene-sweep")?.getAbsoluteOpacity()).toBeCloseTo(0.15);
   await click("skipEntrance");
+  expect(stage.findOne(".scene-sweep")).toBeFalsy();
+  expect(stage.findOne(".scene-transition")).toBeFalsy();
 }

@@ -11,10 +11,12 @@ type Run = {
   done: boolean;
   cycle: number;
   band?: Konva.Shape;
+  mask?: MotionLayer;
   layers: MotionLayer[];
 };
 function detach(run: Run) {
-  run.band?.destroy();
+  run.mask?.destroy();
+  delete run.mask;
   delete run.band;
   for (const layer of run.layers) {
     const parent = layer.getParent(),
@@ -66,13 +68,17 @@ function sweep(band: Konva.Shape, rule: MotionEventRule, progress: number) {
   band.fillLinearGradientStartPoint(point(distance - width / 2));
   band.fillLinearGradientEndPoint(point(distance + width / 2));
 }
+function cycleEnd(rule: MotionEventRule, index: number) {
+  const duration = rule.durationMs ?? 1000;
+  return (rule.delayMs ?? 0) + duration + index * (duration + (rule.intervalMs ?? 0));
+}
 function paint(run: Run) {
   const time = run.elapsed - (run.rule.delayMs ?? 0);
   const duration = run.rule.durationMs ?? 1000;
   if (run.band) {
     const period = duration + (run.rule.intervalMs ?? 0);
     sweep(run.band, run.rule, time < 0 ? -1 : (time % period) / duration);
-    return time >= period * ((run.rule.count ?? 1) - 1) + duration;
+    return run.elapsed >= cycleEnd(run.rule, (run.rule.count ?? 1) - 1);
   }
   const { rule } = run;
   const progress = Math.max(0, Math.min(1, time / duration));
@@ -101,6 +107,23 @@ export function createScenePlayback(
   ) => void,
 ) {
   const runs = new Set<Run>();
+  // Compose after sampling so document order does not affect simultaneous effects.
+  function compose() {
+    const bodies = new Map<string, MotionLayer>();
+    for (const run of runs)
+      if (run.layers[0] && run.rule.target !== "text") bodies.set(run.id, run.layers[0]);
+    for (const { mask, id } of runs)
+      if (mask) {
+        const body = bodies.get(id);
+        mask.setAttrs({
+          x: body?.x() ?? 0,
+          y: body?.y() ?? 0,
+          scaleX: body?.scaleX() ?? 1,
+          scaleY: body?.scaleY() ?? 1,
+          opacity: body?.opacity() ?? 1,
+        });
+      }
+  }
   function remove(run: Run) {
     if (!runs.delete(run)) return;
     detach(run);
@@ -128,7 +151,6 @@ export function createScenePlayback(
             : new Konva.Rect({ width, height });
       run.band.setAttrs({
         name: "scene-sweep",
-
         listening: false,
         opacity: run.rule.intensity ?? 0.6,
         fillLinearGradientColorStops: [
@@ -140,10 +162,20 @@ export function createScenePlayback(
           run.rule.color + "00",
         ],
       });
-      render.group.add(run.band);
+      const { maskLeft = 0, maskTop = 0, maskRight = 0, maskBottom = 0 } = run.rule;
+      run.mask = new MotionLayer({
+        name: "scene-mask",
+        listening: false,
+        clipX: (width * maskLeft) / 100,
+        clipY: (height * maskTop) / 100,
+        clipWidth: (width * (100 - maskLeft - maskRight)) / 100,
+        clipHeight: (height * (100 - maskTop - maskBottom)) / 100,
+      });
+      run.mask.add(run.band);
+      render.group.add(run.mask);
       let body: Konva.Node = render.bitmap?.face ?? render.imageShape ?? render.primaryShape;
       while (body.getParent() && body.getParent() !== render.group) body = body.getParent()!;
-      run.band.zIndex(Math.min(body.zIndex() + 1, render.group.getChildren().length - 1));
+      run.mask.zIndex(Math.min(body.zIndex() + 1, render.group.getChildren().length - 1));
     } else mount(run, render);
     paint(run);
     return !!run.band || run.layers.length > 0;
@@ -155,17 +187,14 @@ export function createScenePlayback(
       runs.add(run);
       report("start", id, rule);
     },
+    compose,
     advance(seconds: number) {
+      if (!runs.size) return;
       for (const run of [...runs]) {
         if (run.done) continue;
         run.elapsed += seconds * 1000 * rate(run.id);
-        const { rule } = run,
-          duration = rule.durationMs ?? 1000;
-        while (
-          run.cycle < (rule.count ?? 1) &&
-          run.elapsed >=
-            (rule.delayMs ?? 0) + duration + run.cycle * (duration + (rule.intervalMs ?? 0))
-        ) {
+        const { rule } = run;
+        while (run.cycle < (rule.count ?? 1) && run.elapsed >= cycleEnd(rule, run.cycle)) {
           run.cycle++;
           report("cycle", run.id, rule);
         }
@@ -174,12 +203,14 @@ export function createScenePlayback(
         if (run.band || run.rule.event === "scene-enter") remove(run);
         report("complete", run.id, run.rule);
       }
+      compose();
     },
     detach() {
       for (const run of runs) detach(run);
     },
     sync() {
       for (const run of [...runs]) if (!attach(run)) remove(run);
+      compose();
     },
     count: () => [...runs].filter((r) => !r.done && rate(r.id) > 0).length,
     ids: (id: string) =>
@@ -189,6 +220,7 @@ export function createScenePlayback(
     },
     stop(id: string, ruleId?: string) {
       for (const r of [...runs]) if (r.id === id && (!ruleId || r.rule.id === ruleId)) remove(r);
+      compose();
     },
     clear() {
       for (const r of [...runs]) remove(r);

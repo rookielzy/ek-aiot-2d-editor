@@ -121,7 +121,11 @@ import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
-import { type MotionEventRule, createRotationEditor } from "@ek-aiot/2d-editor-core";
+import {
+  hasSceneEntrance,
+  type MotionEventRule,
+  createRotationEditor,
+} from "@ek-aiot/2d-editor-core";
 import RotationDrawer from "./components/RotationDrawer.vue";
 import { attachMotionMenu, motionAvailable } from "@ek-aiot/2d-editor-core";
 import { motionNavigationKey, rotationEditorKey } from "./rotationEditor";
@@ -1683,13 +1687,7 @@ defineExpose({
                   </option>
                 </select>
                 <button
-                  v-if="
-                    store.nodes.some((n) =>
-                      n.motion?.events?.some(
-                        (e) => e.effect && e.enabled !== false && e.event === 'scene-enter',
-                      ),
-                    )
-                  "
+                  v-if="hasSceneEntrance(store.document)"
                   type="button"
                   name="skipEntrance"
                   @click="stageHandle?.motionEvents.skipEntrance()"
