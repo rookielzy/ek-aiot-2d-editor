@@ -85,6 +85,22 @@ type ToolbarActionResult =
   | ReturnType<typeof store.pasteClipboard>
   | ReturnType<typeof store.deleteSelectedNodes>;
 
+function onPaste() {
+  clearIoMessage();
+  const result = store.pasteClipboard();
+  if (result.status === "failed")
+    setIoMessage({ kind: "error", text: truncateMessage(result.message) });
+  if (result.status !== "changed") return;
+  const missing = [
+    ...(result.output?.missingMaterialRefs ?? []),
+    ...(result.output?.missingTemplateRefs ?? []),
+  ];
+  if (missing.length)
+    setIoMessage({
+      kind: "error",
+      text: toolbarMessages.value.missingProject + " · " + missing.join(", "),
+    });
+}
 function runEditorAction(action: () => ToolbarActionResult): void {
   clearIoMessage();
   const result = action();
@@ -155,6 +171,7 @@ async function onProjectFile(event: Event) {
         !readonlyMode.value &&
         window.confirm(feedbackMessages.value.importOverwriteConfirm),
       (items) => emit("project", items),
+      (ids) => store.setSelectedNodeIds(ids),
     );
     if (issues)
       setIoMessage(
@@ -390,7 +407,7 @@ function onZoomOut(): void {
             :class="ui.buttonSecondaryToolbar"
             :disabled="!store.canPaste"
             :title="!store.canPaste ? toolbarMessages.emptyClipboard : toolbarMessages.paste"
-            @click="runEditorAction(() => store.pasteClipboard())"
+            @click="onPaste"
           >
             {{ toolbarMessages.paste }}
           </button>

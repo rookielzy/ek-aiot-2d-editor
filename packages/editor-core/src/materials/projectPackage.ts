@@ -1,9 +1,10 @@
-import type { DeepReadonly } from "../commands/types";
+import type { DeepReadonly, DocumentCommandExecutionResult } from "../commands/types";
 import {
   MaterialCategory,
   type MaterialItem,
   type EditorDocument,
   type NodeInstance,
+  type MotionEntry,
 } from "../types/schema";
 import { parseEditorDocumentJson } from "../utils/editorDocumentCodec";
 import { cloneMaterialItem } from "./materialContract";
@@ -23,10 +24,22 @@ const format = "ek-project/1";
 function dependencies(m: DeepReadonly<Pick<MaterialItem, "frameAsset" | "bitmapLayers">>) {
   return [...(m.bitmapLayers ?? []).map((l) => l.type), ...(m.frameAsset?.types ?? [])];
 }
-function collect(nodes: Nodes, catalog: Catalog, library: readonly { type: string }[] = []) {
+type Library = readonly DeepReadonly<MotionEntry>[];
+function stateImages(entry: DeepReadonly<Pick<NodeInstance, "motion">>) {
+  return (entry.motion?.styles ?? []).flatMap((rule) =>
+    rule.stateImage ? [rule.stateImage] : rule.panelVisible === false ? ["chiller"] : [],
+  );
+}
+function nodeRefs(node: Nodes[number]) {
+  return [node.type, ...dependencies(node), ...stateImages(node)];
+}
+function collect(nodes: Nodes, catalog: Catalog, library: Library = []) {
   const byType = new Map(catalog.map((m) => [m.type, m]));
-  const required = new Set(nodes.flatMap((n) => [n.type, ...dependencies(n)]));
-  for (const entry of library) required.add(entry.type);
+  const required = new Set(nodes.flatMap(nodeRefs));
+  for (const entry of library) {
+    required.add(entry.type);
+    for (const type of stateImages(entry)) required.add(type);
+  }
   required.delete("pipe_path");
   required.delete("connection_route");
   const materials: MaterialItem[] = [];
@@ -39,11 +52,7 @@ function collect(nodes: Nodes, catalog: Catalog, library: readonly { type: strin
   return { materials, required: [...required] };
 }
 
-export function preflightProjectMaterials(
-  nodes: Nodes,
-  catalog: Catalog,
-  library: readonly { type: string }[] = [],
-) {
+export function preflightProjectMaterials(nodes: Nodes, catalog: Catalog, library: Library = []) {
   const { required } = collect(nodes, catalog, library);
   const byType = new Map(catalog.map((m) => [m.type, m]));
   const issues = required.filter((t) => {
@@ -82,13 +91,21 @@ function portableDocument(doc: EditorDocument) {
   const decoded = parseEditorDocumentJson(JSON.stringify(doc));
   if (!decoded.ok) throw new Error(decoded.error);
   const underlay = decoded.value.canvas.underlay?.src;
-  if (
-    underlay &&
-    /^(data|javascript|file|blob):|[?#\\]|(?:^|\/)\.\.(?:\/|$)|:\/\/[^/]*@/i.test(underlay)
-  )
+  if (underlay) {
+    const url = new URL(underlay, "https://underlay.invalid");
+    if (
+      url.username ||
+      url.password ||
+      ["file:", "data:", "javascript:", "blob:"].includes(url.protocol)
+    )
+      throw new Error("canvas.underlay.src");
+  }
+  if (underlay && /[?#\\]|(?:^|\/)\.\.(?:\/|$)/.test(underlay))
     throw new Error("canvas.underlay.src");
   for (const c of Object.values(decoded.value.dataSources.connections)) {
-    if (/[?#]|:\/\/[^/]*@/.test(c.baseUrl)) throw new Error("connections/" + c.id + "/baseUrl");
+    const url = new URL(c.baseUrl, "https://connection.invalid");
+    if (url.username || url.password || /[?#]/.test(c.baseUrl))
+      throw new Error("connections/" + c.id + "/baseUrl");
     c.auth = { kind: "none" };
     c.headers = {};
     for (const endpoint of Object.values(c.deviceEndpoints ?? {})) {
@@ -119,7 +136,7 @@ export async function exportProjectPackage(
       const builtin = Object.entries(builtinUrls).find(([, url]) => url === src);
       const value = builtin
         ? "builtin/" + builtin[0]
-        : src.startsWith(SVG_DATA_PREFIX) || src.startsWith("data:image/png;base64,")
+        : src.startsWith(SVG_DATA_PREFIX) || (!read && src.startsWith("data:image/png;base64,"))
           ? src
           : read
             ? await read(src)
@@ -186,6 +203,34 @@ function validateParts(m: MaterialItem) {
   )
     throw new Error("materials/" + m.type + " parts");
 }
+function validatePng(raw: string, path: string) {
+  let hasPixels = false;
+  for (let at = 8; at + 12 <= raw.length; ) {
+    const length = [...raw.slice(at, at + 4)].reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
+    const tag = raw.slice(at + 4, at + 8);
+    if (
+      ![
+        "IHDR",
+        "IDAT",
+        "PLTE",
+        "tRNS",
+        "sRGB",
+        "gAMA",
+        "cHRM",
+        "pHYs",
+        "bKGD",
+        "sBIT",
+        "IEND",
+      ].includes(tag) ||
+      (tag === "IHDR" && at !== 8)
+    )
+      throw new Error(path + " " + tag);
+    at += 12 + length;
+    if (tag === "IDAT" && length) hasPixels = true;
+    if (tag === "IEND" && length === 0 && at === raw.length && hasPixels) return;
+  }
+  throw new Error(path + " PNG");
+}
 function resource(value: string, path: string, budget: { pixels: number }) {
   if (typeof value !== "string" || value.length > 8 * 1024 * 1024) throw new Error(path);
   const builtin = Object.entries(builtinUrls).find(([key]) => value === "builtin/" + key);
@@ -197,6 +242,7 @@ function resource(value: string, path: string, budget: { pixels: number }) {
   }
   if (/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(value)) {
     const raw = atob(value.slice(value.indexOf(",") + 1));
+    validatePng(raw, path);
     const size = (i: number) =>
       [...raw.slice(i, i + 4)].reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
     if (
@@ -213,7 +259,7 @@ function resource(value: string, path: string, budget: { pixels: number }) {
   throw new Error(path);
 }
 
-export function openProjectPackage(text: string) {
+function decodeManifest(text: string) {
   if (
     text.length > PROJECT_PACKAGE_LIMIT ||
     new TextEncoder().encode(text).length > PROJECT_PACKAGE_LIMIT
@@ -250,8 +296,12 @@ export function openProjectPackage(text: string) {
     JSON.stringify(input)
   )
     throw new Error("Project manifest");
+  return { document, materials, resources: input.resources };
+}
+
+function restoreImages(materials: MaterialItem[], encoded: string[]) {
   const budget = { pixels: 64 * 1024 * 1024 };
-  const resources = input.resources.map((v, i) => resource(v, "images/" + i, budget));
+  const resources = encoded.map((v, i) => resource(v, "images/" + i, budget));
   const used = new Set<string>();
   let remaining = 64 * 1024 * 1024;
   for (const m of materials) {
@@ -281,6 +331,10 @@ export function openProjectPackage(text: string) {
     });
   }
   if (used.size !== resources.length) throw new Error("Unused resource");
+}
+export function openProjectPackage(text: string) {
+  const { document, materials, resources } = decodeManifest(text);
+  restoreImages(materials, resources);
   return {
     document,
     materials,
@@ -307,15 +361,36 @@ export async function readProjectImage(src: string) {
 export async function importProjectFile(
   file: File,
   editor: {
-    importDocument: (doc: EditorDocument) => { status: string; message?: string };
+    importDocument: (doc: EditorDocument) => DocumentCommandExecutionResult;
     setMaterials: (items: Catalog) => boolean;
   },
   catalog: () => Catalog,
   confirm: () => boolean,
   remember: (items: MaterialItem[]) => void,
+  select: (ids: string[]) => void,
 ) {
   if (file.size > PROJECT_PACKAGE_LIMIT) throw new Error("Project > 32 MiB");
   const { document, materials } = openProjectPackage(await file.text());
+  const seen = new Set<string>();
+  for (const m of materials) {
+    const pngs: string[] = [];
+    images(m, (src) => {
+      if (src.startsWith("data:image/png;") && !seen.has(src)) {
+        pngs.push(src);
+        seen.add(src);
+      }
+      return src;
+    });
+    for (const src of pngs) {
+      const image = new Image();
+      image.src = src;
+      try {
+        await image.decode();
+      } catch {
+        throw new Error("materials/" + m.type + " PNG");
+      }
+    }
+  }
   const types = new Set(materials.map((m) => m.type));
   const merged = [...materials, ...catalog().filter((m) => !types.has(m.type))];
   const issues = preflightProjectMaterials(document.nodes, merged, document.canvas.motion?.library);
@@ -324,5 +399,13 @@ export async function importProjectFile(
   if (result.status === "failed") throw new Error(result.message);
   editor.setMaterials(merged);
   remember(materials);
+  const affected = document.nodes.filter(
+    (n) =>
+      nodeRefs(n).some((t) => issues.includes(t)) || issues.some((t) => t.startsWith(n.id + "/")),
+  );
+  if (affected.length) {
+    select([affected[0]!.id]);
+    issues.push(...affected.map((n) => n.name + " (" + n.id + ")"));
+  }
   return issues;
 }

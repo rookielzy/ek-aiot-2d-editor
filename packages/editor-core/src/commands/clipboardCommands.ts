@@ -63,6 +63,7 @@ export type PasteNodesCommandOutput = {
   readonly routeNodeIds: string[];
   readonly copiedBoundDeviceIds?: string[];
   readonly externalMotionSourceIds?: string[];
+  readonly missingTemplateRefs?: string[];
   readonly missingMaterialRefs?: string[];
   readonly missingMotionSourceIds?: string[];
 };
@@ -397,6 +398,21 @@ export function createPasteNodesCommand(
     ? preflightProjectMaterials(input.nodes, input.materials)
     : [];
   return issueDocumentCommand({ type: "node.paste" }, intent, (draft, frozenIntent) => {
+    const library = draft.canvas.motion?.library ?? [];
+    const missingTemplateRefs = [
+      ...new Set(
+        frozenIntent.nodes.flatMap((n) => {
+          const ref = n.motionTemplate;
+          return ref &&
+            !library.some(
+              (entry) =>
+                entry.kind === "template" && entry.id === ref.id && entry.version === ref.version,
+            )
+            ? [ref.id + "@" + ref.version]
+            : [];
+        }),
+      ),
+    ];
     const nextDocument = resolveDocumentWithPastedSubgraph(
       draft.nodes,
       draft.topologicalConnections,
@@ -486,6 +502,7 @@ export function createPasteNodesCommand(
         nodeIds,
         connectionIds,
         routeNodeIds,
+        ...(missingTemplateRefs.length ? { missingTemplateRefs } : {}),
         ...(missingMaterialRefs.length ? { missingMaterialRefs: [...missingMaterialRefs] } : {}),
         ...(externalMotionSourceIds.length ? { externalMotionSourceIds } : {}),
         ...(missing.size ? { missingMotionSourceIds: [...missing] } : {}),

@@ -109,6 +109,22 @@ export function EditorToolbar({
     });
   }
 
+  function onPaste() {
+    clearIoMessage();
+    const result = controller.actions.pasteClipboard();
+    if (result.status === "failed")
+      setIoMessage({ kind: "error", text: truncateMessage(result.message) });
+    if (result.status !== "changed") return;
+    const missing = [
+      ...(result.output?.missingMaterialRefs ?? []),
+      ...(result.output?.missingTemplateRefs ?? []),
+    ];
+    if (missing.length)
+      setIoMessage({
+        kind: "error",
+        text: messages.toolbar.missingProject + " · " + missing.join(", "),
+      });
+  }
   function runEditorAction(action: () => ToolbarActionResult): void {
     clearIoMessage();
     const result = action();
@@ -166,6 +182,7 @@ export function EditorToolbar({
           controller.getSnapshot().mode === EditorMode.EDIT &&
           window.confirm(messages.feedback.importOverwriteConfirm),
         (items) => onProject?.(items),
+        (ids) => controller.actions.setSelectedNodeIds(ids),
       );
       if (issues)
         setIoMessage(
@@ -416,7 +433,7 @@ export function EditorToolbar({
                     : messages.toolbar.paste
                 }
                 disabled={!snapshot.capabilities.canPaste}
-                onClick={() => runEditorAction(controller.actions.pasteClipboard)}
+                onClick={onPaste}
               >
                 {messages.toolbar.paste}
               </button>

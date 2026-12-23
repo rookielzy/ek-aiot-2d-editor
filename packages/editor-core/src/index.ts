@@ -64,6 +64,7 @@ export * from "./headless";
 export { DEFAULT_MATERIAL_ICON_URLS, createBuiltinMaterials } from "./materials/builtin";
 export * from "./materials/versions";
 export { mountVersionEditor } from "./runtime/versionEditor";
+export { areMaterialsEqual } from "./headless/materials";
 export { cloneMaterialItem } from "./materials/materialContract";
 export type { BuiltinMaterialIconName, BuiltinMaterialLabels } from "./materials/builtin";
 

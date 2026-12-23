@@ -197,3 +197,19 @@ describe("editor controller notification ordering", () => {
     expect(documentListener).not.toHaveBeenCalled();
   });
 });
+
+it("updates parts from a package even when the host uses the same cover", () => {
+  const controller = createEditorController({ initialDocument: createDoc() });
+  const fan: MaterialItem = {
+    ...material,
+    type: "fan",
+    defaultVisual: { ...material.defaultVisual, renderType: "image", src: "fan.png" },
+  };
+  controller.setMaterials([fan]);
+  expect(
+    controller.setMaterials([
+      { ...fan, impeller: { partId: "rotor", version: "1", radius: 30, pivotX: 40, pivotY: 50 } },
+    ]),
+  ).toBe(true);
+  expect(controller.getSnapshot().materials[0]?.impeller?.pivotX).toBe(40);
+});

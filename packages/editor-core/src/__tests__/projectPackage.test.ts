@@ -113,3 +113,55 @@ it("strips credentials without touching the source", async () => {
   expect(file).not.toContain("secret");
   expect(conn.auth.kind).toBe("bearer");
 });
+it("includes alternate state images and reports pasted template conflicts", async () => {
+  const { playbackDocument } = await import("./pipePlaybackFixture");
+  const doc = playbackDocument(createHeadlessEditor().exportDocument());
+  const node = doc.nodes[0]!;
+  node.type = "chiller";
+  node.motionTemplate = { id: "linked", version: "2" };
+  node.motion = {
+    styles: [
+      {
+        enabled: true,
+        id: "running",
+        name: "Run",
+        priority: 1,
+        propertyId: "run",
+        equals: true,
+        stateImage: "wheel",
+      },
+    ],
+  };
+  const opened = openProjectPackage(await exportProjectPackage(doc, fixture().catalog));
+  expect(opened.materials.map((m) => m.type)).toContain("wheel");
+  const editor = createHeadlessEditor();
+  expect(
+    editor.execute(
+      createPasteNodesCommand({ nodes: [node], dataSources: doc.dataSources, pasteCount: 0 }),
+    ),
+  ).toMatchObject({ output: { missingTemplateRefs: ["linked@2"] } });
+});
+it("rejects PNGs without image data, pixel bombs and signed underlays", async () => {
+  const { doc, catalog } = fixture();
+  const file = await exportProjectPackage(doc, catalog);
+  const raw = atob(png.split(",")[1]!);
+  for (const broken of [
+    raw.slice(0, 33) + raw.slice(-12),
+    raw.slice(0, 16) + "\x7f" + raw.slice(17),
+  ]) {
+    expect(() =>
+      openProjectPackage(file.replace(png, "data:image/png;base64," + btoa(broken))),
+    ).toThrow();
+  }
+  doc.canvas.underlay = {
+    kind: "pdf",
+    src: "//user:pass@host/a.pdf",
+    page: 1,
+    pageSize: { width: 100, height: 100 },
+    width: 100,
+    height: 100,
+    opacity: 1,
+    visible: true,
+  };
+  await expect(exportProjectPackage(doc, catalog)).rejects.toThrow("underlay.src");
+});

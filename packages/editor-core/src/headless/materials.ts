@@ -40,12 +40,19 @@ function createReadonlyMaterials(
   );
 }
 
+export function areMaterialsEqual(
+  left: readonly DeepReadonly<MaterialItem>[],
+  right: readonly DeepReadonly<MaterialItem>[],
+) {
+  return areHeadlessSessionValuesEqual(left, right);
+}
+
 export function setMaterials(
   state: HeadlessSessionMutableState,
   nextMaterials: readonly DeepReadonly<MaterialItem>[],
 ): boolean {
   const isolatedMaterials = createReadonlyMaterials(nextMaterials);
-  if (areHeadlessSessionValuesEqual(state.materials, isolatedMaterials)) return false;
+  if (areMaterialsEqual(state.materials, isolatedMaterials)) return false;
 
   state.materials = isolatedMaterials;
   invalidateHeadlessSessionSnapshot(state);

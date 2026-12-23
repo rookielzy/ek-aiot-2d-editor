@@ -806,10 +806,10 @@ v6 的 `motion.mechanical.device` 和阀门限位的 `motion.rotation.target.dev
 
 ### 跨环境交付完整工程包（#55）
 
-Vue 和 React 的编辑模式均可在「文档」菜单导出、导入 `.ekproject`。确认覆盖后，包内物料在当前编辑器会话优先使用，未打包的精确版本由宿主目录补齐。缺失提示列出物料键或对象 ID 和部件版本。可补入对应目录项，或按上节步骤显式切换版本、确认部件映射。普通 JSON 只带引用。在另一台机器上继续编辑请保留工程包。
+Vue 和 React 的编辑模式均可在「文档」菜单导出、导入 `.ekproject`。确认覆盖后，包内物料在当前编辑器会话优先使用，未打包的精确版本由宿主目录补齐。缺失提示列出物料键或对象 ID 和部件版本，自动选中首个受影响的实例。可补入对应目录项，或按上节步骤显式切换版本、确认部件映射。普通 JSON 只带引用。在另一台机器上继续编辑请保留工程包。
 
 核心 API 为 `await exportProjectPackage(document, materials, readProjectImage)` 和 `openProjectPackage(text)`，后者返回 `document`、`materials`、`issues`。宿主可自行提供图片读取函数。浏览器默认将可读取的外部图片转成静态 PNG，跨域图片需要 CORS 授权。离线使用时内置图标取自接收方 SDK。PDF 底图由宿主按原引用提供，内嵌、临时及含查询串的底图请先换成持久引用。交付时移除连接认证、请求头及参数默认值，接收端需重新配置。请勿在自由文本和路径中写入密钥。
 
-包格式 `ek-project/1` 为非压缩 UTF-8 JSON，包含 v6 文档、依赖键、物料和去重资源表。只解析固定索引，不解压、不访问文件系统。上限为文件 32 MiB、物料与资源各 4096 个、单资源 8 MiB、PNG 单图 16 MP、包内图像合计 64 × 1024² 像素、展开引用 64 Mi 字符。拒绝非法资源和不一致的清单。跨文档粘贴请给 `createPasteNodesCommand` 传入目标 `materials`，结果中的 `missingMaterialRefs` 列出待修复项。可提前调用 `preflightProjectMaterials(nodes, materials, canvas.motion?.library)`。
+包格式 `ek-project/1` 为非压缩 UTF-8 JSON，包含 v6 文档、依赖键、物料和去重资源表。只解析固定索引，不解压、不访问文件系统。核心检查 PNG 结构、静态类型和尺寸，两端工具栏在确认覆盖前还会实际解码 PNG。上限为文件 32 MiB、物料与资源各 4096 个、单资源 8 MiB、PNG 单图 16 MP、包内图像合计 64 × 1024² 像素、展开引用 64 Mi 字符。拒绝非法资源和不一致的清单。跨文档粘贴请给 `createPasteNodesCommand` 传入目标 `materials`，结果中的 `missingMaterialRefs` 列出待修复项，`missingTemplateRefs` 标明目标文档缺少的模板 ID 和版本。可提前调用 `preflightProjectMaterials(nodes, materials, canvas.motion?.library)`。
 
 场景 H（Q38、Q39、Q58、Q62、Q63、Q68，Windows / Vitest）见 `projectPackage.test.ts`、`createStage-bindings.test.ts` 和双壳导入测试。清空源目录后重开，人工场景、模板与分层遮罩保留，500 ms 时前盖高于液面，2 fps 序列与双列精灵图取第 2 帧，精灵图横向裁剪起点为 50。使用模拟图片加载和 Konva 节点断言，未做真实设备或全图像素比对。

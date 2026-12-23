@@ -4777,9 +4777,15 @@ it("renders a packaged mask, front cover, sequence and sprite offline at 500 ms"
   handle.setNodes(opened.document.nodes);
   handle.setMode(EditorMode.DISPLAY);
   handle.setBindingValues({}, { device: { v: 50 } });
+  const snapshots = new Map<string, HTMLCanvasElement>();
+  const context = vi.mocked(HTMLCanvasElement.prototype.getContext);
   for (const img of images) {
     Object.defineProperties(img, { naturalWidth: { value: 100 }, naturalHeight: { value: 60 } });
+    const src = img.src;
+    const before = context.mock.contexts.length;
     img.dispatchEvent(new Event("load"));
+    const snapshot = context.mock.contexts[before];
+    if (snapshot instanceof HTMLCanvasElement) snapshots.set(src, snapshot);
   }
   await Promise.resolve();
   await Promise.resolve();
@@ -4793,4 +4799,7 @@ it("renders a packaged mask, front cover, sequence and sprite offline at 500 ms"
   ).toMatchObject({ x: 50, width: 50 });
   const seq = handle.stage.findOne<Konva.Group>("#seq")!.findOne<Konva.Image>("Image")!;
   expect(seq.image()).toBeInstanceOf(HTMLCanvasElement);
+  expect(seq.image()).toBe(
+    snapshots.get(opened.materials.find((m) => m.type === "front")!.defaultVisual.src!),
+  );
 });
