@@ -790,6 +790,7 @@ export function createStage(
     transformerController?.destroy();
     input?.destroy();
     runtimeDisplay.destroy();
+    imageCache.prune(true);
     snapGuides.hide();
     stage.destroy();
   }
@@ -818,6 +819,7 @@ export function createStage(
       runtimeDisplay.clearStyles();
       connectionRouteCrossings.sync(nodes, topologicalConnections);
       nodeRefresh.setNodes(nodes);
+      imageCache.prune();
       bindings.refresh();
       if (connectionPortEditTarget) {
         const targetNode = nodeIdToNode.get(connectionPortEditTarget.nodeId);
@@ -901,6 +903,7 @@ export function createStage(
       if (stageDestroyed) return;
       lifecycleGeneration += 1;
       nodeRefresh.refreshMaterialDependentNodes();
+      imageCache.prune();
       bindings.refresh();
       agentHighlights.refresh();
       connectionPortOverlays.refresh();

@@ -1,3 +1,4 @@
+import type { StageImage } from "./imageCache";
 import type Konva from "konva";
 
 import type { DataBindingItem } from "../types/schema";
@@ -72,7 +73,7 @@ export interface NodeRenderRef {
     crop: { x: number; y: number; width: number; height: number };
   }) => void;
   /** null shows the placeholder, undefined restores the latest original. */
-  setStateImage?: (image?: HTMLImageElement | null) => void;
+  setStateImage?: (image?: StageImage | null) => void;
   placeholderShape?: Konva.Rect;
   materialWarningFrame?: Konva.Rect;
   materialWarningText?: Konva.Text;

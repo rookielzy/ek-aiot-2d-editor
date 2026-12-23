@@ -1,3 +1,4 @@
+import type { StageImage } from "./imageCache";
 import { bitmapSources } from "../materials/bitmapLayers";
 import { RotorFace } from "./createStage/pumpImpeller";
 import Konva from "konva";
@@ -43,8 +44,8 @@ export interface NodeRendererHandle {
 export function createNodeRenderer(params: {
   resolveRenderTypeForNodeType: (nodeType: string) => MaterialRenderType | null;
   resolveSrcForNodeType: (nodeType: string) => string | null;
-  getCachedImage: (src: string) => HTMLImageElement | undefined;
-  loadHtmlImage: (src: string) => Promise<HTMLImageElement>;
+  getCachedImage: (src: string, owner: Konva.Group) => StageImage | undefined;
+  loadHtmlImage: (src: string, owner: Konva.Group) => Promise<StageImage>;
   isStageDestroyed: () => boolean;
   requestWorldDraw: () => void;
   defaultPolygonSides: number;
@@ -290,10 +291,10 @@ export function createNodeRenderer(params: {
       let bitmap: NodeRenderRef["bitmap"];
       let ready = false;
       const empty = image.image();
-      let original: HTMLImageElement | undefined;
-      let state: HTMLImageElement | null | undefined;
+      let original: StageImage | undefined;
+      let state: StageImage | null | undefined;
       let frame: Parameters<NonNullable<NodeRenderRef["setFrame"]>>[0];
-      function setStateImage(next?: HTMLImageElement | null) {
+      function setStateImage(next?: StageImage | null) {
         state = next;
         const active = state === undefined ? frame : undefined;
         image.crop(active?.crop ?? { x: 0, y: 0, width: 0, height: 0 });
@@ -347,27 +348,28 @@ export function createNodeRenderer(params: {
           image.on("widthChange heightChange", () => {
             for (const shape of shapes) shape.size(image.size());
           });
-          function show(images: HTMLImageElement[]) {
+          function show(images: StageImage[]) {
             if (params.isStageDestroyed() || !face.getParent()) return;
             shapes.forEach((shape, i) => shape.image(images[i]));
             ready = true;
             setStateImage(state);
             params.requestWorldDraw();
           }
-          const cached = sources.map((s) => params.getCachedImage(s));
+          const cached = sources.map((s) => params.getCachedImage(s, group));
           if (cached.every((img) => img !== undefined)) show(cached);
-          else void Promise.all(sources.map(params.loadHtmlImage)).then(show, warn);
+          else
+            void Promise.all(sources.map((s) => params.loadHtmlImage(s, group))).then(show, warn);
         }
       }
 
       if (src) {
-        const cached = params.getCachedImage(src);
+        const cached = params.getCachedImage(src, group);
         if (cached) {
           original = cached;
           setStateImage();
         } else {
           void params
-            .loadHtmlImage(src)
+            .loadHtmlImage(src, group)
             .then((img) => {
               if (params.isStageDestroyed()) return;
               if (!image.getParent()) return;

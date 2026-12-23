@@ -1,3 +1,4 @@
+import type { StageImage } from "../imageCache";
 import Konva from "konva";
 import type { NodeInstance, StyleRule } from "../../types/schema";
 import type { BindingValues, FeedbackIssues } from "../../types/runtime";
@@ -105,15 +106,15 @@ export function mountDeviceStates(
       marker.getParent()?.show();
       overlay.getLayer()?.batchDraw();
     };
-    const show = (image: HTMLImageElement) => {
+    const show = (image: StageImage) => {
       if (!overlay.getParent()) return;
       setImage(image);
       overlay.getLayer()?.batchDraw();
     };
     if (src && assets.imageCache) {
-      const cached = assets.imageCache.getCachedImage(src);
+      const cached = assets.imageCache.getCachedImage(src, render.group);
       if (cached) show(cached);
-      else void assets.imageCache.loadHtmlImage(src).then(show, fail);
+      else void assets.imageCache.loadHtmlImage(src, render.group).then(show, fail);
     } else fail();
   }
   return {

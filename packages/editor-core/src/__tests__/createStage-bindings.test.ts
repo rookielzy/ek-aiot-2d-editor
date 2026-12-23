@@ -4597,3 +4597,54 @@ it("seeks a sprite, restores its cover and releases pending frame loads", async 
   expect(next.getAttribute("src")).toBeNull();
   vi.unstubAllGlobals();
 });
+it("freezes animated covers and releases sources on failure, page change and destroy", async () => {
+  const NativeImage = globalThis.Image,
+    images: HTMLImageElement[] = [];
+  vi.stubGlobal("Image", function () {
+    const img = new NativeImage();
+    images.push(img);
+    return img;
+  });
+  const { handle } = setup(true, (type) => ({
+    type,
+    name: type,
+    category: MaterialCategory.HVAC,
+    thumbnail: "",
+    defaultVisual: { renderType: "image", width: 100, height: 60, src: type },
+  }));
+  const open = (type: string) => {
+    handle.setNodes([{ ...device(), type }]);
+    return images.find((i) => i.getAttribute("src") === type)!;
+  };
+  handle.setMode(EditorMode.DISPLAY);
+  for (const type of ["fan.GIF?v=1", "data:image/webp;base64,AAAA", "blob:local"]) {
+    const img = open(type);
+    Object.defineProperties(img, { naturalWidth: { value: 20 }, naturalHeight: { value: 10 } });
+    img.dispatchEvent(new Event("load"));
+    await Promise.resolve();
+    expect(img.getAttribute("src")).toBeNull();
+    const shape = handle.stage.findOne<Konva.Group>("#device")!.findOne<Konva.Image>("Image")!;
+    const cover = shape.image() as HTMLCanvasElement;
+    expect(cover).toBeInstanceOf(HTMLCanvasElement);
+    for (const mode of ["reduced", "static", "full"] as const) {
+      handle.setMotionViewer({ mode });
+      expect(shape.image()).toBe(cover);
+    }
+    handle.setNodes([]);
+    expect(cover.width).toBe(0);
+  }
+  const huge = open("large.webp");
+  Object.defineProperties(huge, { naturalWidth: { value: 5000 }, naturalHeight: { value: 5000 } });
+  huge.dispatchEvent(new Event("load"));
+  expect(huge.getAttribute("src")).toBeNull();
+  const broken = open("missing.gif");
+  broken.dispatchEvent(new Event("error"));
+  expect(broken.getAttribute("src")).toBeNull();
+  const pending = open("late.webp");
+  handle.setNodes([]);
+  expect(pending.onload).toBeNull();
+  const last = open("last.gif");
+  handle.destroy();
+  expect(last.getAttribute("src")).toBeNull();
+  vi.unstubAllGlobals();
+});

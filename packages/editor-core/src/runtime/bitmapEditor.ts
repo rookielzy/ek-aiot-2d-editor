@@ -31,8 +31,8 @@ export function mountBitmapEditor(
   }
   const hint = document.createElement("p");
   hint.textContent = t(
-    "单图可整体变换或叠加运行标记。裁剪无法还原遮挡处。独转需三张对齐的图片，按从后到前排列。",
-    "Transform a single image or overlay a running marker. Cropping cannot recover hidden pixels. For rotation, supply three aligned images, back to front.",
+    "GIF / 动态 WebP 仅显示静态封面。需要控播时，请使用帧序列。单图可整体变换或叠加运行标记。裁剪无法还原遮挡处。独转需三张对齐的图片，按从后到前排列。",
+    "GIF and animated WebP display a static cover only. Use a frame sequence for playback. Transform a single image or overlay a running marker. Cropping cannot recover hidden pixels. For rotation, supply three aligned images, back to front.",
   );
   const open = button("bitmapOpen", t("风机图片分层", "Fan image layers"), edit);
   const frames = button("frameOpen", t("帧序列 / 精灵图", "Frame sequence / sprite sheet"), () => {

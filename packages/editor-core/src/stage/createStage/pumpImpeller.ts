@@ -1,3 +1,4 @@
+import type { StageImage } from "../imageCache";
 import { svgLayers, SVG_DATA_PREFIX } from "../../materials/svgImport";
 import type { NodeRenderRef } from "../types";
 import type { ImageCacheHandle } from "../imageCache";
@@ -52,17 +53,17 @@ function mountSvgLayers(
     });
 
   // Swap all layers together. A late decode must never overwrite a newer preview.
-  function show([before, ...images]: HTMLImageElement[]) {
+  function show([before, ...images]: StageImage[]) {
     if (!face.getParent()) return;
     render.setStateImage?.(before);
     overlays.forEach((layer, i) => layer.image(images[i]));
     face.show();
     face.getLayer()?.batchDraw();
   }
-  const cached = sources.map(cache.getCachedImage);
+  const cached = sources.map((s) => cache.getCachedImage(s, render.group));
   if (cached.every((img) => img !== undefined)) show(cached);
   else
-    void Promise.all(sources.map(cache.loadHtmlImage)).then(show, () => {
+    void Promise.all(sources.map((s) => cache.loadHtmlImage(s, render.group))).then(show, () => {
       /* Keep the static image. */
     });
 

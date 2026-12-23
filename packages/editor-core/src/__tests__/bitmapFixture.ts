@@ -5,7 +5,12 @@ export const fanImages = ["fan", "back", "wheel", "front"].map((type) => ({
   name: type,
   category: MaterialCategory.HVAC,
   thumbnail: type + ".png",
-  defaultVisual: { renderType: "image" as const, width: 100, height: 60, src: type + ".png" },
+  defaultVisual: {
+    renderType: "image" as const,
+    width: 100,
+    height: 60,
+    src: type + (type === "front" ? ".webp" : ".gif"),
+  },
 }));
 export async function verifyBitmap(
   container: HTMLElement,
@@ -19,6 +24,7 @@ export async function verifyBitmap(
     )!,
   );
   await click(control("addMotion"));
+  expect(container.textContent).toContain("GIF / 动态 WebP 仅显示静态封面");
   expect(control("motion-marker")).toBeTruthy();
   expect(control("motion-bitmapRotation")).toBeNull();
   await click(control("bitmapOpen"));

@@ -63,6 +63,6 @@ describe("image node renderer", () => {
 
     expect(render?.imageShape).toBeInstanceOf(Konva.Image);
     expect(render?.imageShape?.image()).toBeInstanceOf(globalThis.Image);
-    expect(loadHtmlImage).toHaveBeenCalledWith("/assets/chiller.svg");
+    expect(loadHtmlImage).toHaveBeenCalledWith("/assets/chiller.svg", render?.group);
   });
 });

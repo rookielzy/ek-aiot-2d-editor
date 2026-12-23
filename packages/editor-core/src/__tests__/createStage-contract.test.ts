@@ -160,6 +160,7 @@ async function setupCreateStageModule(): Promise<{
     createImageCache: () => ({
       getCachedImage: vi.fn(),
       loadHtmlImage: vi.fn(),
+      prune: vi.fn(),
     }),
   }));
   vi.doMock("../stage/nodeRenderer", () => ({
