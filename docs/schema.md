@@ -793,3 +793,13 @@ v6 的 `motion.mechanical.device` 和阀门限位的 `motion.rotation.target.dev
 可选的 `canvas.motion.library` 数组保存预设（`preset`）和模板（`template`）。条目包含唯一 `id`、版本标识 `version`、名称 `name`、类别 `kind`、来源对象类型 `type`，以及规则 `motion` 或路径动效 `flow`。可选 `device` 保存来源连接和设备标识供字段预检使用。库条目不订阅数据，不包含现场读数。
 
 节点的可选 `motionTemplate` 以 `{ id, version }` 关联模板，节点自身保留实际执行的规则。仅两项均匹配的引用参与更新。未匹配的引用保留原规则，使用 `motionReferences` 查询状态。使用 `saveMotionEntry` 保存，`planMotionEntry` 预检并生成套用命令；传入来源节点 ID 可预检发布，整批提交时更新版本和所有匹配的引用。`detachMotionTemplate` 移除引用。粘贴命令可指定 `independentMotion: true`。
+
+### 发布物料版本与实例切换（#54）
+
+选中图片或 SVG，在「动效 → 添加动效 → 物料版本」输入物料 ID、版本和名称。另存需要新的 ID。维护者保留原 ID，输入未占用的版本，预览本图引用该物料的实例数量和 ID 后确认发布。版本使用字母、数字、点、下划线或短横线。发布不会修改文档。共享动效模板更新会同步至引用者，独立预设保留自己的副本。
+
+在同一入口选择目标版本，核对部件增删、改名和覆盖。默认保留本机调整，可选择采用目标图层、帧和轴心。替代部件即使同名也须确认新 ID。部件不可用时先修复资源或选择兼容版本。取消不写入文档。切换可撤销、重做，也可重开后再选择旧版。回退时保留当前实例覆盖，勾选重置可恢复目标默认值。
+
+宿主通过 Vue 和 React 的 `canPublishMaterial(family)` 授权共享发布，默认禁用。另存新 ID 供普通作者使用。监听 Vue 的 `material-import` 或 React 的 `onMaterialImport` 保存完整目录项，服务端应复核权限和唯一性。编辑器只维护会话目录。普通 JSON 沿用节点 `type` 精确引用目录项，原版保留旧键，新版使用 `@release/<encodeURIComponent(family)>/<version>`，请保留历史键和对应资源，禁止复用或覆盖。分层和帧引用在插入时复制到节点，不复制设备绑定。交付前向 `checkMotionPublish` 提供目录检查缺版和部件不兼容。
+
+场景 H 回归（Q12、Q31、Q37、Q38、Q39、Q50，Schema v6，Windows / Vitest，无时钟输入）见 `headless/__tests__/motionCopy.test.ts` 和 `__tests__/materialVersions.test.ts`。两台共享模板泵和一台预设泵从 10 rpm 开始，模板发布后预期和实测均为 30、30、10。仅首台采用第二版，轴心从 45% 调至 29%，调换目录顺序、重开并恢复原版后仍为 29%，其余两台逐字段不变。权限拒绝、替换部件确认、撤销重做与缺版定位均通过。未实测窄屏和真实浏览器键盘操作。

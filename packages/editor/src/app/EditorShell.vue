@@ -172,6 +172,7 @@ const props = withDefaults(
     accentColor?: string;
     locale?: EditorLocaleValue;
     messages?: DeepPartial<EditorMessages>;
+    canPublishMaterial?: (family: string) => boolean;
     materials?: MaterialItem[];
     connectionPortCatalog?: ConnectionPortCatalog | null;
     materialMergeStrategy?: MaterialMergeStrategyValue;
@@ -866,7 +867,20 @@ const diagnosticNodes = computed(() =>
 function inspectRule(id: string) {
   inspectId.value = id;
 }
-provide(motionNavigationKey, { open: openMotion, request: motionRequest, inspect: inspectRule });
+provide(motionNavigationKey, {
+  publisher: {
+    canPublish: (family) => editable.value && !!props.canPublishMaterial?.(family),
+    save: (item) => {
+      if (!editable.value || store.materials.some((m) => m.type === item.type)) return false;
+      store.setMaterials([item, ...store.materials]);
+      onMaterialImport(item);
+      return true;
+    },
+  },
+  open: openMotion,
+  request: motionRequest,
+  inspect: inspectRule,
+});
 watch(
   [
     stageHandle,

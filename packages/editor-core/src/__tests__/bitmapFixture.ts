@@ -27,6 +27,9 @@ export async function verifyBitmap(
   expect(container.textContent).toContain("GIF / 动态 WebP 仅显示静态封面");
   expect(control("motion-marker")).toBeTruthy();
   expect(control("motion-bitmapRotation")).toBeNull();
+  await click(control("versionOpen"));
+  expect(control("versionPublish").disabled).toBe(true);
+  await click(control("versionCancel"));
   await click(control("bitmapOpen"));
   expect(control("bitmapApply").disabled).toBe(true);
   await click(control("bitmapCancel"));

@@ -1,3 +1,4 @@
+import { copyFrameAsset } from "./frameAsset";
 import { cloneSvgPart } from "./svgPart";
 import type { DeepReadonly } from "../commands/types";
 import { decodeConnectionPortsValue } from "../commands/documentValidation";
@@ -28,6 +29,10 @@ export function cloneMaterialItem(
 
   const next: MaterialItem = {
     ...(material.svgStaticOnly ? { svgStaticOnly: true } : {}),
+    ...(material.bitmapLayers
+      ? { bitmapLayers: material.bitmapLayers.map((l) => ({ ...l })) }
+      : {}),
+    ...(material.frameAsset ? { frameAsset: copyFrameAsset(material.frameAsset) } : {}),
     type: material.type,
     name: material.name,
     category: material.category,

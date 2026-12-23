@@ -640,6 +640,8 @@ export type BitmapLayer = {
   visible: boolean;
 };
 export interface MaterialItem {
+  bitmapLayers?: readonly BitmapLayer[];
+  frameAsset?: DeepReadonly<import("../materials/frameAsset").FrameAsset>;
   svgStaticOnly?: boolean;
   /** Local center in percent, radius in percent of the shorter side. */
   valveHandle?: { partId: string; version: string; pivotX: number; pivotY: number; radius: number };

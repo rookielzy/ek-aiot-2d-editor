@@ -624,3 +624,38 @@ it("flags legacy flow and locates the overridden transform by rule key", () => {
     listMotionRules(doc)[0]!.key,
   ]);
 });
+
+import { createAdoptMaterialCommand, createSetRotationRuleCommand } from "../../index";
+import { fanImages } from "../../__tests__/bitmapFixture";
+it("H: keeps template synchronization independent of a single pump upgrade and rollback", () => {
+  const { doc, id } = linked();
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const pump = { ...fanImages[0]!, type: "pump", impeller: part };
+  const next = {
+    ...pump,
+    type: "@release/pump/2",
+    impeller: { ...part, version: "2", pivotX: 45 },
+  };
+  const catalog = [next, pump];
+  editor.execute(planMotionEntry(doc, id, catalog, lookup, "device").command());
+  const before = editor.exportDocument();
+  expect(before.nodes.map((n) => n.motion?.rotation?.rpm)).toEqual([30, 30, 10]);
+  editor.execute(createAdoptMaterialCommand(before.nodes[0]!, catalog, next.type));
+  const upgraded = editor.exportDocument().nodes[0]!;
+  expect(upgraded.motion?.rotation).toMatchObject({ pivotX: 45, target: { version: "2" } });
+  editor.execute(
+    createSetRotationRuleCommand("device", { ...upgraded.motion!.rotation!, pivotX: 29 }),
+  );
+  const saved = editor.exportDocument();
+  expect(saved.nodes[0]?.motionTemplate).toEqual(before.nodes[0]?.motionTemplate);
+  expect(saved.nodes.slice(1)).toEqual(before.nodes.slice(1));
+  const reopened = createHeadlessEditor({ initialDocument: saved });
+  reopened.setMaterials([pump, next]);
+  reopened.execute(createAdoptMaterialCommand(saved.nodes[0]!, [pump, next], "pump"));
+  const restored = reopened.exportDocument();
+  expect(restored.nodes[0]).toMatchObject({
+    type: "pump",
+    motion: { rotation: { pivotX: 29, target: { version: "1" } } },
+  });
+  expect(restored.nodes.slice(1)).toEqual(before.nodes.slice(1));
+});

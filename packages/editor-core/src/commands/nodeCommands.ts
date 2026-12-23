@@ -1,3 +1,4 @@
+import { copyFrameAsset } from "../materials/frameAsset";
 import { pendingRotation } from "../materials/svgPart";
 import { copyRotation } from "../runtime/conditions";
 import type { ConnectionPort, MaterialItem, NodeInstance } from "../types/schema";
@@ -18,6 +19,8 @@ import type { DeepReadonly, DocumentCommand } from "./types";
 const DEFAULT_TEXT_MULTI_FALLBACK = "Multiline Text";
 
 type ProjectedMaterial = {
+  bitmapLayers?: NonNullable<NodeInstance["bitmapLayers"]>;
+  frameAsset?: NonNullable<NodeInstance["frameAsset"]>;
   readonly rotation?: import("../types/schema").RotationRule;
   readonly type: string;
   readonly name: string;
@@ -96,6 +99,10 @@ export function projectNodeMaterial(material: MaterialItem): ProjectedMaterial {
   const rotation = part && pendingRotation(part);
   return {
     ...(rotation ? { rotation } : {}),
+    ...(material.bitmapLayers
+      ? { bitmapLayers: material.bitmapLayers.map((l) => ({ ...l })) }
+      : {}),
+    ...(material.frameAsset ? { frameAsset: copyFrameAsset(material.frameAsset) } : {}),
     type: requireStringField(materialValue.type, "material type"),
     name: requireStringField(materialValue.name, "material name"),
     width: projectMaterialDimension(defaultVisual.width, "material width"),
@@ -161,6 +168,9 @@ export function buildNodeFromProjectedMaterial(params: {
       dataBindings: [],
     },
   };
+  if (params.material.bitmapLayers)
+    node.bitmapLayers = params.material.bitmapLayers.map((l) => ({ ...l }));
+  if (params.material.frameAsset) node.frameAsset = copyFrameAsset(params.material.frameAsset);
   if (params.material.rotation) node.motion = { rotation: copyRotation(params.material.rotation) };
   const connectionPorts = cloneConnectionPorts(params.material.connectionPorts);
   if (connectionPorts.length > 0) node.connectionPorts = connectionPorts;

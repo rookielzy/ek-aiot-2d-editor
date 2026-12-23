@@ -1,4 +1,5 @@
 import {
+  mountVersionEditor,
   mountBitmapEditor,
   mountSvgPartEditor,
   resolvePartMaterial as partMaterial,
@@ -36,6 +37,21 @@ export function MotionPicker({
       actions.setSvgPart(node.id, part),
     );
   }, [open, english, node, source, actions, material?.impeller?.partId]);
+  const versionRoot = useRef<HTMLDivElement>(null);
+  const publisher = useContext(MotionNavigation)?.publisher;
+  const nodes = useEditorSnapshot().document.nodes;
+  useLayoutEffect(() => {
+    if (open && versionRoot.current)
+      return mountVersionEditor(
+        versionRoot.current,
+        english,
+        node,
+        nodes,
+        materials,
+        publisher,
+        (command) => actions.execute(command),
+      );
+  }, [open, english, node, nodes, materials, publisher, actions]);
   const bitmapRoot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (open && bitmapRoot.current)
@@ -129,6 +145,7 @@ export function MotionPicker({
               ))}
             </div>
           ))}
+          <div className="ek-svg-import break-all" ref={versionRoot} />
           <div className="ek-svg-import" ref={bitmapRoot} />
           {!material?.impeller &&
             !material?.valveHandle &&

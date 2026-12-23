@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  mountVersionEditor,
   mountBitmapEditor,
   mountSvgPartEditor,
   resolvePartMaterial as partMaterial,
@@ -12,7 +13,7 @@ import {
   type MotionChoice,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
-import { rotationEditorKey } from "../../rotationEditor";
+import { motionNavigationKey, rotationEditorKey } from "../../rotationEditor";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 const props = defineProps<{
@@ -39,6 +40,22 @@ watchEffect((cleanup) => {
     cleanup(
       mountSvgPartEditor(partRoot.value, runtime.locale === "en-US", node, source.value, (part) =>
         store.setSvgPart(node.id, part),
+      ),
+    );
+});
+const versionRoot = ref<HTMLElement>();
+const navigation = inject(motionNavigationKey, undefined);
+watchEffect((cleanup) => {
+  if (versionRoot.value)
+    cleanup(
+      mountVersionEditor(
+        versionRoot.value,
+        runtime.locale === "en-US",
+        props.node,
+        store.nodes,
+        store.materials,
+        navigation?.publisher,
+        (command) => store.copyMotion(command),
       ),
     );
 });
@@ -134,6 +151,7 @@ function choose(choice: MotionChoice) {
         "
         >{{ labels.missingPart }}</small
       >
+      <div ref="versionRoot" class="ek-svg-import break-all" />
       <div ref="bitmapRoot" class="ek-svg-import" />
       <div v-if="!material?.impeller" ref="partRoot" class="ek-svg-import" />
       <button

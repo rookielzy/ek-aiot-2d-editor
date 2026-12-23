@@ -203,6 +203,7 @@ export type ReactEditorShellProps = {
   scopedBindingValues?: readonly ScopedBindingValue[];
   onReadingDiagnostics?: (readings: readonly ReadingDiagnostic[]) => void;
   onBindingAmbiguities?: (issues: readonly AmbiguousBindingKey[]) => void;
+  canPublishMaterial?: (family: string) => boolean;
   materials?: MaterialItem[];
   connectionPortCatalog?: ConnectionPortCatalog;
   materialMergeStrategy?: MaterialMergeStrategyValue;
@@ -234,6 +235,7 @@ type ReactEditorShellContentProps = Pick<
   ReactEditorShellProps,
   | "theme"
   | "mode"
+  | "canPublishMaterial"
   | "onMaterialImport"
   | "motionPaused"
   | "hostAlarms"
@@ -280,6 +282,7 @@ function assignRef<TValue>(ref: Ref<TValue> | undefined, value: TValue | null): 
 }
 
 function ReactEditorShellContent({
+  canPublishMaterial,
   onMaterialImport,
   theme = "system",
   mode,
@@ -1805,7 +1808,25 @@ function ReactEditorShellContent({
                 ) : null}
               </main>
               <MotionNavigation.Provider
-                value={{ english, open: openMotion, request: motionRequest, inspect: setInspectId }}
+                value={{
+                  publisher: {
+                    canPublish: (family) => editableRef.current && !!canPublishMaterial?.(family),
+                    save: (item) => {
+                      if (
+                        !editableRef.current ||
+                        snapshot.materials.some((m) => m.type === item.type)
+                      )
+                        return false;
+                      controller.setMaterials([item, ...snapshot.materials]);
+                      onMaterialImport?.(item);
+                      return true;
+                    },
+                  },
+                  english,
+                  open: openMotion,
+                  request: motionRequest,
+                  inspect: setInspectId,
+                }}
               >
                 <RotationEditorContext.Provider value={rotationEditor}>
                   {fullLayout ? (
@@ -2030,6 +2051,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
   return (
     <EditorControllerProvider controller={controller}>
       <ReactEditorShellContent
+        canPublishMaterial={props.canPublishMaterial}
         onMaterialImport={onMaterialImport}
         theme={props.theme}
         mode={props.mode}
