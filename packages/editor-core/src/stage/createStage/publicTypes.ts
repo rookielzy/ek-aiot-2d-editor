@@ -88,6 +88,8 @@ export interface ConnectionRouteWaypointsCommitPayload {
 export type ConnectionRerouteRequestPayload = ConnectionRouteWaypointsCommitPayload;
 
 export type ExportPngOptions = {
+  /** A fresh identity for each sequence. The first capture fixes geometry and dimensions. */
+  batch?: object;
   maxPixels?: number;
   pixelRatio: number;
   transparent?: boolean;

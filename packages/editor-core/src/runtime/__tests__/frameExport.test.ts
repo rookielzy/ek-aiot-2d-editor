@@ -50,7 +50,7 @@ it("rejects unbounded windows and stops after cancellation", async () => {
 it("encodes opaque GIF frames with one extra loop and releases every bitmap", async () => {
   const close = vi.fn();
   vi.stubGlobal("createImageBitmap", async () => ({ width: 2, height: 1, close }));
-  const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+  const context: Partial<CanvasRenderingContext2D> = {
     drawImage() {},
     getImageData: () =>
       ({
@@ -59,7 +59,10 @@ it("encodes opaque GIF frames with one extra loop and releases every bitmap", as
         colorSpace: "srgb",
         data: new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255]),
       }) as ImageData,
-  } as CanvasRenderingContext2D);
+  };
+  const canvas = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockReturnValue(context as CanvasRenderingContext2D);
   try {
     const gif = await exportFrames(
       request,

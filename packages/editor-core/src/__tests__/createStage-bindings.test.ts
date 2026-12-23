@@ -1,3 +1,4 @@
+import { exportFrames } from "../runtime/frameExport";
 import { processDocument } from "./pipePlaybackFixture";
 import {
   registerLottieEffect,
@@ -3965,10 +3966,34 @@ it("seeks across delayed entry and hysteresis on the simulation clock", async ()
   for (let i = 0; i < 2; i++)
     await handle.exportPng({ ...options, source: "simulation", frames, at: 2000 });
   expect(captured.map(Math.round)).toEqual([180, 0, 90, 90]);
+  const simulation = { ...options, source: "simulation" as const, frames, at: 1500 };
+  const settings = { format: "zip" as const, end: 3000, fps: 2, loops: 1 };
+  const abort = new AbortController();
+  handle.setSelection(["device"]);
+  const selection = () =>
+    handle.stage
+      .findOne<Konva.Transformer>("Transformer")!
+      .nodes()
+      .map((n) => n.id());
+  const before = selection();
+  expect(before).toEqual(["device"]);
+  await expect(
+    exportFrames({ ...simulation, signal: abort.signal }, settings, handle.exportPng, () =>
+      abort.abort(),
+    ),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(selection()).toEqual(before);
   expect(angle()).toBeCloseTo(180);
   expect(handle.stage.getLayers()[0]!.getChildren()[0]!.visible()).toBe(true);
   handle.setMotionSimulation(null);
   expect(angle()).toBe(0);
+  for (let i = 0; i < 2; i++) {
+    await exportFrames(simulation, settings, handle.exportPng, (done) => {
+      if (done === 1) handle.setNodes([]);
+    });
+    expect(captured.slice(-3).map(Math.round)).toEqual([0, 90, 180]);
+    handle.setNodes([node]);
+  }
 });
 
 it("cancels the player and restores the latest live packet on pause, reset and exit", () => {

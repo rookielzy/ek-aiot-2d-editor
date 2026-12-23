@@ -782,6 +782,15 @@ export function createStage(
     textEditOverlay.refreshPosition();
   }
 
+  function exportScene() {
+    return {
+      size: stageSize,
+      canvas: canvasConfig,
+      nodes: [...nodeIdToNode.values()],
+      connections: topologicalConnections,
+    };
+  }
+  const batches = new WeakMap<object, ReturnType<typeof exportScene>>();
   function destroy(): void {
     if (stageDestroyed) return;
     lifecycleGeneration += 1;
@@ -950,10 +959,22 @@ export function createStage(
         resolveUnderlaySrc: options.resolveUnderlaySrc,
       });
       try {
-        isolated.setSize(stageSize);
-        isolated.setCanvasConfig(canvasConfig);
-        isolated.setNodes([...nodeIdToNode.values()]);
-        isolated.setTopologicalConnections(topologicalConnections);
+        const { batch } = request;
+        let scene = batch && batches.get(batch);
+        if (!scene) {
+          if (batch) {
+            // The document is JSON. Snapshot reactive proxies without retaining the live stage.
+            const snapshot = JSON.parse(JSON.stringify(exportScene())) as ReturnType<
+              typeof exportScene
+            >;
+            batches.set(batch, snapshot);
+            scene = snapshot;
+          } else scene = exportScene();
+        }
+        isolated.setSize(scene.size);
+        isolated.setCanvasConfig(scene.canvas);
+        isolated.setNodes(scene.nodes);
+        isolated.setTopologicalConnections(scene.connections);
         if (request.source === "simulation") {
           if (!Number.isFinite(request.at) || request.at < 0 || !request.frames.length)
             throw new RangeError("Invalid PNG simulation time or frames");

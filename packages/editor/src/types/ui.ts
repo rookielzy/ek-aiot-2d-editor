@@ -53,6 +53,13 @@ export interface EditorMessages {
     pngTransparent: string;
     pngCancel: string;
     pngSaved: string;
+    frameFormat: string;
+    frameEnd: string;
+    frameLoops: string;
+    frameHint: string;
+    frameExport: string;
+    frameSaved: string;
+    frameStart: string;
     pngRatio: string;
     noSelection: string;
     emptyClipboard: string;

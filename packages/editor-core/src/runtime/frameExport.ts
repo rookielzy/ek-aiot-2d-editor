@@ -1,3 +1,5 @@
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- Source consumers need this ambient script, which is not an importable module.
+/// <reference path="../gifenc.d.ts" />
 import type { ExportPngOptions } from "../stage/createStage/publicTypes";
 type Simulation = Extract<ExportPngOptions, { source: "simulation" }>;
 export type FrameSettings = { format: "zip" | "gif"; end: number; fps: number; loops: number };
@@ -6,7 +8,7 @@ export async function exportFrames(
   settings: FrameSettings,
   capture: (request: Simulation) => Promise<Blob>,
   progress?: (done: number, total: number) => void,
-) {
+): Promise<Blob> {
   const { end, fps, loops } = settings;
   const start = request.at;
   const count = Math.ceil(((end - start) * fps) / 1000);
@@ -33,11 +35,13 @@ export async function exportFrames(
   const gif = codec?.GIFEncoder();
   let size = "";
   let bytes = 0;
+  const batch = {};
   const files: Record<string, Uint8Array> = {};
   for (let i = 0; i < count; i++) {
     signal?.throwIfAborted();
     const blob = await capture({
       ...request,
+      batch,
       transparent: gif ? false : request.transparent,
       maxPixels: 8_000_000,
       at: start + (i * 1000) / fps,

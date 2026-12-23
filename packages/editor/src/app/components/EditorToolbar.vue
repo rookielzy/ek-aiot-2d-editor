@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   exportFrames,
+  type FrameSettings,
   parseStillSource,
   stillPngFilename,
   stillPngOptions,
@@ -71,7 +72,7 @@ const scenarios = computed(() =>
 );
 const choice = computed(() => parseStillSource(pngSource.value, pngTime.value, scenarios.value));
 
-const format = ref("png");
+const format = ref<"png" | FrameSettings["format"]>("png");
 const animation = computed(() => choice.value?.source === "simulation" && format.value !== "png");
 const end = ref(1000),
   fps = ref(10),
@@ -289,11 +290,11 @@ async function onExportPng(): Promise<void> {
 
     progress.value = "";
     const blob =
-      animation.value && request.source === "simulation"
+      format.value !== "png" && request.source === "simulation"
         ? await exportFrames(
             request,
             {
-              format: format.value === "zip" ? "zip" : "gif",
+              format: format.value,
               end: end.value,
               fps: fps.value,
               loops: loops.value,
@@ -594,6 +595,15 @@ function onZoomOut(): void {
           <option value="zip">PNG ZIP</option>
           <option value="gif">GIF</option>
         </select>
+        <label
+          >{{ format === "png" ? toolbarMessages.pngTime : toolbarMessages.frameStart }}
+          <input
+            v-model.number="pngTime"
+            type="number"
+            min="0"
+            class="w-24"
+            :disabled="exportingPng"
+        /></label>
         <div v-if="format !== 'png'" class="flex flex-wrap items-center gap-2">
           <label
             >{{ toolbarMessages.frameEnd
@@ -627,10 +637,6 @@ function onZoomOut(): void {
           ><output v-if="exportingPng">{{ progress }}</output>
         </div>
       </template>
-      <label v-if="pngSource.startsWith('simulation:')"
-        >{{ format === "png" ? toolbarMessages.pngTime : toolbarMessages.frameStart }}
-        <input v-model.number="pngTime" type="number" min="0" class="w-24" :disabled="exportingPng"
-      /></label>
       <label v-if="!animation || format !== 'gif'" class="inline-flex items-center gap-1"
         ><input
           v-model="transparent"

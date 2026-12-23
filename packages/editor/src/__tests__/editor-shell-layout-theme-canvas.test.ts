@@ -1718,7 +1718,8 @@ it("exports a saved scenario without seeking the active player", async () => {
     await ui.input("结束时间 (ms)", "1750");
     vi.mocked(stage.exportPng).mockImplementationOnce(() => new Promise(() => {}));
     await ui.click("导出动画");
-    const pending = vi.mocked(stage.exportPng).mock.calls.at(-1)![0];
+    const calls = vi.mocked(stage.exportPng).mock.calls;
+    const pending = calls[calls.length - 1]![0];
     expect(pending).toMatchObject({ source: "simulation", at: 1250 });
     await ui.click("取消导出");
     expect(pending.signal?.aborted).toBe(true);

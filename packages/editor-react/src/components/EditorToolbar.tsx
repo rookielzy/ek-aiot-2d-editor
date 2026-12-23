@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   exportFrames,
+  type FrameSettings,
   parseStillSource,
   stillPngFilename,
   stillPngOptions,
@@ -110,7 +111,7 @@ export function EditorToolbar({
       : [];
   const choice = parseStillSource(pngSource, pngTime, scenarios);
 
-  const [format, setFormat] = useState("png");
+  const [format, setFormat] = useState<"png" | FrameSettings["format"]>("png");
   const animation = choice?.source === "simulation" && format !== "png";
   const [end, setEnd] = useState(1000),
     [fps, setFps] = useState(10),
@@ -292,7 +293,7 @@ export function EditorToolbar({
         animation && request.source === "simulation"
           ? await exportFrames(
               request,
-              { format: format === "zip" ? "zip" : "gif", end, fps, loops },
+              { format, end, fps, loops },
               (frame) => getPngBlob(pngPixelRatio, frame),
               (done, total) => setProgress(done + "/" + total),
             )
@@ -614,24 +615,13 @@ export function EditorToolbar({
           ))}
         </select>
         {pngSource.startsWith("simulation:") && (
-          <label>
-            {format === "png" ? messages.toolbar.pngTime : messages.toolbar.frameStart}{" "}
-            <input
-              type="number"
-              min="0"
-              className="w-24"
-              value={Number.isFinite(pngTime) ? pngTime : ""}
-              onChange={(e) => setPngTime(e.target.valueAsNumber)}
-              disabled={exportingPng}
-            />
-          </label>
-        )}
-
-        {pngSource.startsWith("simulation:") && (
           <>
             <select
               value={format}
-              onChange={(e) => setFormat(e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (value === "gif" || value === "png" || value === "zip") setFormat(value);
+              }}
               aria-label={messages.toolbar.frameFormat}
               disabled={exportingPng}
             >
@@ -639,6 +629,17 @@ export function EditorToolbar({
               <option value="zip">PNG ZIP</option>
               <option value="gif">GIF</option>
             </select>
+            <label>
+              {format === "png" ? messages.toolbar.pngTime : messages.toolbar.frameStart}{" "}
+              <input
+                type="number"
+                min="0"
+                className="w-24"
+                value={Number.isFinite(pngTime) ? pngTime : ""}
+                onChange={(e) => setPngTime(e.target.valueAsNumber)}
+                disabled={exportingPng}
+              />
+            </label>
             {format !== "png" && (
               <div className="flex flex-wrap items-center gap-2">
                 <label>
