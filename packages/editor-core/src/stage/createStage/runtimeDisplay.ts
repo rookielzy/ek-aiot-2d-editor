@@ -1,3 +1,4 @@
+import { createFramePlayback } from "./framePlayback";
 import { createCustomPlayback } from "./customPlayback";
 import { observeMotionEffects } from "../../runtime/customEffect";
 import { allowsIllustration } from "../../types/schema";
@@ -152,6 +153,7 @@ export function createRuntimeDisplay(params: {
           styles.count() +
           movingFlowOverlays.size +
           rolls.count() +
+          sequences.count() +
           custom.count() +
           mechanical.count() +
           fills.count() +
@@ -261,6 +263,12 @@ export function createRuntimeDisplay(params: {
   const styles = createStylePlayback(emphasisRate, params);
   const configureFlow = createFlowPainter();
   const rolls = createTransitions();
+  const sequences = createFramePlayback(
+    params.resolveMaterialByType,
+    transitionRate,
+    () => params.worldLayer.batchDraw(),
+    syncClock,
+  );
   const custom = createCustomPlayback(
     rate,
     (id) => motionMode(id) !== "full" || quality.level === "transitions",
@@ -306,6 +314,10 @@ export function createRuntimeDisplay(params: {
     traces.advance(seconds);
     const active = fills.active() || rolls.active();
     fills.advance(seconds);
+    if (sequences.active()) {
+      sequences.advance(seconds);
+      if (!sequences.active()) syncClock();
+    }
     if (custom.advance(seconds)) syncClock();
     mechanical.advance(seconds);
     rolls.advance(seconds);
@@ -353,6 +365,7 @@ export function createRuntimeDisplay(params: {
         styles.active() ||
         movingFlowOverlays.size > 0 ||
         rolls.active() ||
+        sequences.active() ||
         custom.count() > 0 ||
         mechanical.active() ||
         fills.active() ||
@@ -372,6 +385,7 @@ export function createRuntimeDisplay(params: {
     for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
     styles.reset();
     rolls.clear();
+    sequences.clear();
     custom.clear();
     mechanical.clear();
     fills.clear();
@@ -423,6 +437,7 @@ export function createRuntimeDisplay(params: {
         node.geometryData?.flowBinding ||
         node.geometryData?.flowSpeedBinding;
       const illustrated =
+        !!node.frameAsset ||
         (motion?.custom && !motionInputs({ custom: motion.custom }).length) ||
         (motion?.emphasis && motion.emphasis.enabled !== false) ||
         motion?.transform?.enabled ||
@@ -471,6 +486,16 @@ export function createRuntimeDisplay(params: {
       transforms.sync(params.nodeIdToNode, params.nodeIdToRender, preview);
     else transforms.clear();
     const wholeCanvas = !!simulation || mode !== EditorMode.EDIT || preview?.scope === "canvas";
+    sequences.sync(
+      params.nodeIdToNode,
+      params.nodeIdToRender,
+      (id) =>
+        wholeCanvas &&
+        allowsIllustration(params.getCanvas().motion?.purpose) &&
+        quality.level !== "transitions" &&
+        motionMode(id) === "full",
+      uiMessages(),
+    );
     if (allowsIllustration(params.getCanvas().motion?.purpose) && wholeCanvas)
       traces.sync(params.nodeIdToNode, params.nodeIdToRender);
     else traces.clear();
@@ -799,6 +824,7 @@ export function createRuntimeDisplay(params: {
     clock.setRunning(false);
     styles.reset();
     rolls.clear();
+    sequences.clear();
     custom.clear();
     mechanical.clear();
     fills.clear();

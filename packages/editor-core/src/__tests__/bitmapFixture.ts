@@ -40,4 +40,11 @@ export async function verifyBitmap(
   await click(control("bitmapUp-cover"));
   await click(control("bitmapApply"));
   expect(control("motion-bitmapRotation")).toBeTruthy();
+  await click(control("frameOpen"));
+  expect(control("frameApply").disabled).toBe(true);
+  for (const type of ["front", "back"]) {
+    control("frameSource").value = type;
+    await click(control("frameAdd"));
+  }
+  await click(control("frameApply"));
 }

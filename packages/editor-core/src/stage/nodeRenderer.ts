@@ -292,11 +292,14 @@ export function createNodeRenderer(params: {
       const empty = image.image();
       let original: HTMLImageElement | undefined;
       let state: HTMLImageElement | null | undefined;
+      let frame: Parameters<NonNullable<NodeRenderRef["setFrame"]>>[0];
       function setStateImage(next?: HTMLImageElement | null) {
         state = next;
-        const current = state === undefined ? original : state;
+        const active = state === undefined ? frame : undefined;
+        image.crop(active?.crop ?? { x: 0, y: 0, width: 0, height: 0 });
+        const current = state === undefined ? (active?.image ?? original) : state;
         image.image(current ?? empty);
-        const layered = ready && state === undefined;
+        const layered = ready && state === undefined && !frame;
         bitmap?.face.visible(layered);
         image.visible(!layered && state !== null);
         placeholder.fill(layered || current ? "rgba(0,0,0,0)" : uiTheme.placeholderFill);
@@ -387,6 +390,10 @@ export function createNodeRenderer(params: {
         bindingTextRefs,
         bitmap,
         imageShape: image,
+        setFrame(next) {
+          frame = next;
+          setStateImage(state);
+        },
         setStateImage,
         placeholderShape: placeholder,
       };

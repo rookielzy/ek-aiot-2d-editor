@@ -45,7 +45,9 @@ import {
   type BodyTransform,
   createManageMotionCommand,
   type MotionBatchAction,
+  createSetFrameAssetCommand,
   createSetBitmapLayersCommand,
+  type FrameAsset,
   type BitmapLayer,
   createSetSvgPartCommand,
   type SvgPartChange,
@@ -260,6 +262,7 @@ export type EditorControllerActions = {
   ) => CommandResult;
   setBodyTransform: (id: string, rule: BodyTransform | null) => CommandResult;
   manageMotion: (keys: string[], action: MotionBatchAction) => CommandResult;
+  setFrameAsset: (id: string, asset: FrameAsset | null) => CommandResult;
   setBitmapLayers: (id: string, layers: BitmapLayer[] | null) => CommandResult;
   setSvgPart: (id: string, part: SvgPartChange) => CommandResult;
   setRotationRule: (id: string, rule: RotationRule | null) => CommandResult;
@@ -979,6 +982,8 @@ export function createEditorController(
       executeCreatedCommand(() => createSetBodyTransformCommand(id, rule)),
     manageMotion: (keys, action) =>
       executeCreatedCommand(() => createManageMotionCommand(keys, action)),
+    setFrameAsset: (id, asset) =>
+      executeCreatedCommand(() => createSetFrameAssetCommand(id, asset)),
     setBitmapLayers: (id, layers) =>
       executeCreatedCommand(() => createSetBitmapLayersCommand(id, layers)),
     setSvgPart: (id, part) => executeCreatedCommand(() => createSetSvgPartCommand(id, part)),

@@ -1,3 +1,4 @@
+import { openFrameEditor } from "./frameEditor";
 import { bitmapSources, bitmapSource } from "../materials/bitmapLayers";
 import type { BitmapLayer, MaterialItem, NodeInstance } from "../types/schema";
 import type { DeepReadonly } from "../commands/types";
@@ -8,6 +9,7 @@ export function mountBitmapEditor(
   node: DeepReadonly<NodeInstance>,
   materials: DeepReadonly<MaterialItem[]>,
   save: (layers: BitmapLayer[] | null) => void,
+  saveFrames?: (asset: import("../materials/frameAsset").FrameAsset | null) => void,
 ) {
   const source = materials.find((m) => m.type === node.type);
   if (source?.defaultVisual.renderType !== "image" || source.impeller || source.valveHandle)
@@ -33,8 +35,24 @@ export function mountBitmapEditor(
     "Transform a single image or overlay a running marker. Cropping cannot recover hidden pixels. For rotation, supply three aligned images, back to front.",
   );
   const open = button("bitmapOpen", t("风机图片分层", "Fan image layers"), edit);
+  const frames = button("frameOpen", t("帧序列 / 精灵图", "Frame sequence / sprite sheet"), () => {
+    if (saveFrames)
+      openFrameEditor(
+        root,
+        node.frameAsset,
+        options,
+        t,
+        button,
+        () => {
+          close();
+          frames.focus();
+        },
+        saveFrames,
+      );
+  });
+  frames.hidden = !saveFrames;
   function close() {
-    root.replaceChildren(hint, open);
+    root.replaceChildren(hint, open, frames);
     open.focus();
   }
   function edit() {
@@ -144,6 +162,6 @@ export function mountBitmapEditor(
       );
     list.querySelector("select")?.focus();
   }
-  root.append(hint, open);
+  root.append(hint, open, frames);
   return () => root.replaceChildren();
 }

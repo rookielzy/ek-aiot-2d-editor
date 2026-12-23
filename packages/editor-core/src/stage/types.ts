@@ -68,6 +68,10 @@ export interface NodeRenderRef {
   bitmap?: { face: Konva.Group; rotor: Konva.Image };
   imageShape?: Konva.Image;
   /** null shows the placeholder, undefined restores the latest original. */
+  setFrame?: (frame?: {
+    image: HTMLImageElement;
+    crop: { x: number; y: number; width: number; height: number };
+  }) => void;
   setStateImage?: (image?: HTMLImageElement | null) => void;
   placeholderShape?: Konva.Rect;
   materialWarningFrame?: Konva.Rect;

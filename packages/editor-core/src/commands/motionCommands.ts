@@ -1,3 +1,4 @@
+import { copyFrameAsset, type FrameAsset } from "../materials/frameAsset";
 import { cloneSvgPart, pendingRotation, type SvgPartChange } from "../materials/svgPart";
 import { type CustomEffect, copyCustom } from "../runtime/customEffect";
 import { canEnableMotion, motionKey, listMotionRules } from "../runtime/motionManager";
@@ -30,6 +31,23 @@ function removeEffect(node: NodeInstance, key: keyof NonNullable<NodeInstance["m
   if (!node.motion) return;
   delete node.motion[key];
   if (!Object.keys(node.motion).length) delete node.motion;
+}
+export function createSetFrameAssetCommand(
+  nodeId: string,
+  asset: import("./types").DeepReadonly<FrameAsset> | null,
+): DocumentCommand {
+  return issueDocumentCommand(
+    { type: "node.set-frame-asset" },
+    { nodeId, asset: asset ? copyFrameAsset(asset) : null },
+    (draft, intent) => {
+      const node = draft.nodes.find((n) => n.id === intent.nodeId);
+      if (node) {
+        if (intent.asset) node.frameAsset = copyFrameAsset(intent.asset);
+        else delete node.frameAsset;
+      }
+      return {};
+    },
+  );
 }
 export function createSetBitmapLayersCommand(
   nodeId: string,

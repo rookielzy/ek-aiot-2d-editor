@@ -74,6 +74,27 @@ createSetBitmapLayersCommand(nodeId, [
 
 三层共享原图尺寸和端口，不增加画布节点。旋转目标为 `impeller`，部件 ID 为 `bitmap-blade`，版本为 `"1"`。缺图或加载失败时回退到原图并提示。传入 `null` 可恢复单图。恢复单图及替换图层均保留已有规则，重开时需提供对应目录。
 
+### 帧序列与精灵图
+
+在 Vue 或 React 选中普通图片，打开「动效 → 添加动效 → 帧序列 / 精灵图」。按顺序添加目录中的 PNG 或静态 WebP，序列图片须同尺寸。精灵图只加一张，填写能整除像素宽高的列数和行数，从左至右逐行读取。界面帧号从 1 开始。工艺示意或混合画布预览时播放，静态、减少运动或加载失败时恢复设备原貌。状态图优先。该动效不代表设备反馈。
+
+v6 的 `node.frameAsset` 只保存物料类型和配置。下例每秒 8 帧，正反各走一次，结束显示第 2 帧。代码使用从 0 开始的闭区间。去掉 `grid` 可在 `types` 依次指定多张图片。`cycles: 0` 无限重复，`stop: "hold"` 保持末次播放的最后一帧。传入 `null` 删除配置。
+
+```ts
+createSetFrameAssetCommand(nodeId, {
+  types: ["fan-sheet"],
+  grid: { columns: 4, rows: 2 },
+  fps: 8,
+  start: 0,
+  end: 7,
+  cycles: 2,
+  direction: "alternate",
+  stop: 1,
+});
+```
+
+帧率 0.01–120，每组最多 240 帧。画布按每像素 4 字节估算已解码帧，共享 64 MiB 上限。浏览器解码当前图片的临时内存不在此估算内。出错标记显示原因和从 1 开始的资源序号。无画布时可用 `sampleFrame(asset, elapsedMs)` 查询帧号与完成状态。
+
 ### 水泵运行与运行标记
 
 **输入失效策略**　在旋转抽屉展开「失效策略」，分别为运行反馈和动态数值参数配置，点击应用后可以一次撤销。v6 的 `rotation.fallback.feedback` 和 `rotation.fallback.parameter` 以 `missingDevice`、`missingField`、`empty`、`wrongType`、`expired` 为键。运行反馈还支持 `unmatched`（同类型但未映射）。状态样式、液位、压力和仪表面板也可按输入设置，分别保存到 `styles[].fallback` 和 `rangeFill.fallback`。样式条件不成立属于正常结果。开关阀成对到位信号继续按阀位冲突规则处理。

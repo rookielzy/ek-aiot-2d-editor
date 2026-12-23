@@ -1,3 +1,4 @@
+export { sampleFrame, type FrameAsset } from "./materials/frameAsset";
 export type { BitmapLayer } from "./types/schema";
 export { mountSvgPartEditor } from "./runtime/svgPartEditor";
 export { triggerForm } from "./runtime/triggerForm";

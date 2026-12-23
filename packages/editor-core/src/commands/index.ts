@@ -28,6 +28,7 @@ export {
   createSetCanvasPurposeCommand,
   createManageMotionCommand,
   type MotionBatchAction,
+  createSetFrameAssetCommand,
   createSetBitmapLayersCommand,
   createSetSvgPartCommand,
   createSetRotationRuleCommand,

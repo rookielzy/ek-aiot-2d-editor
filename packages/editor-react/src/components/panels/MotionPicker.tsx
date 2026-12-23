@@ -39,8 +39,13 @@ export function MotionPicker({
   const bitmapRoot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (open && bitmapRoot.current)
-      return mountBitmapEditor(bitmapRoot.current, english, node, materials, (layers) =>
-        actions.setBitmapLayers(node.id, layers),
+      return mountBitmapEditor(
+        bitmapRoot.current,
+        english,
+        node,
+        materials,
+        (layers) => actions.setBitmapLayers(node.id, layers),
+        (asset) => actions.setFrameAsset(node.id, asset),
       );
   }, [open, english, node, materials, actions]);
   const groups = motionChoices(node.type, query, labels, material?.impeller, material?.valveHandle);

@@ -702,6 +702,7 @@ export interface DataBindingItem {
 }
 
 export interface NodeInstance {
+  frameAsset?: import("../materials/frameAsset").FrameAsset;
   bitmapLayers?: BitmapLayer[];
   svgPart?: import("../materials/svgPart").SvgPart | null;
   motionTemplate?: Pick<MotionEntry, "id" | "version">;

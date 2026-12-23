@@ -329,5 +329,6 @@ it("authors a bitmap fan", async () => {
     el.click();
     await nextTick();
   });
+  expect(store.nodes[0]?.frameAsset).toMatchObject({ types: ["front", "back"], end: 1 });
   expect(store.nodes[0]?.bitmapLayers?.map((l) => l.type)).toEqual(["back", "front", "wheel"]);
 });

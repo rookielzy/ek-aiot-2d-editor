@@ -53,6 +53,7 @@ watchEffect((cleanup) => {
         node,
         store.materials,
         (layers) => store.setBitmapLayers(node.id, layers),
+        (asset) => store.setFrameAsset(node.id, asset),
       ),
     );
 });

@@ -4495,3 +4495,98 @@ it("composes bitmap layers locally and restores static blades after preview and 
   }
   handle.destroy();
 });
+it("seeks a sprite, restores its cover and releases pending frame loads", async () => {
+  const NativeImage = globalThis.Image,
+    images: HTMLImageElement[] = [];
+  vi.stubGlobal("Image", function () {
+    const img = new NativeImage();
+    images.push(img);
+    return img;
+  });
+  const { handle } = setup(true, (type) =>
+    type === "missing"
+      ? null
+      : {
+          type,
+          name: type,
+          category: MaterialCategory.HVAC,
+          thumbnail: "",
+          defaultVisual: { renderType: "image", width: 100, height: 60, src: type + ".png" },
+        },
+  );
+  const { frame } = manualFrames();
+  const node = device();
+  node.type = "fan";
+
+  node.frameAsset = {
+    types: ["sheet"],
+    grid: { columns: 2, rows: 2 },
+    fps: 4,
+    start: 0,
+    end: 3,
+    cycles: 1,
+    direction: "forward",
+    stop: 1,
+  };
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  handle.setNodes([node]);
+  handle.setMode(EditorMode.DISPLAY);
+  const sheet = images.find((i) => i.src.endsWith("sheet.png"))!;
+  Object.defineProperties(sheet, { naturalWidth: { value: 100 }, naturalHeight: { value: 60 } });
+  sheet.dispatchEvent(new Event("load"));
+  frame(0);
+  frame(500);
+  const shape = handle.stage
+    .find("Image")
+    .find((i) => (i as Konva.Image).image() === sheet) as Konva.Image;
+  expect(shape.crop()).toEqual({ x: 0, y: 30, width: 50, height: 30 });
+  frame(1000);
+  expect(shape.crop().x).toBe(50);
+  handle.setMotionViewer({ mode: "static" });
+  expect(shape.image()).not.toBe(sheet);
+  handle.setMotionViewer({});
+  for (const [type, size] of [
+    ["broken", 0],
+    ["uneven", 51],
+    ["huge", 5000],
+  ] as const) {
+    handle.setNodes([{ ...node, frameAsset: { ...node.frameAsset, types: [type] } }]);
+    const bad = images.find((i) => i.src.endsWith(type + ".png"))!;
+    Object.defineProperties(bad, { naturalWidth: { value: size }, naturalHeight: { value: size } });
+    bad.dispatchEvent(new Event(size ? "load" : "error"));
+    expect(handle.stage.findOne(".frame-warning")?.isVisible()).toBe(true);
+    expect(bad.getAttribute("src")).toBeNull();
+  }
+  handle.setMode(EditorMode.EDIT);
+  handle.setNodes([
+    {
+      ...node,
+      frameAsset: {
+        types: ["one", "two"],
+        fps: 4,
+        start: 0,
+        end: 1,
+        cycles: 0,
+        stop: "hold",
+        direction: "forward",
+      },
+    },
+  ]);
+  const timeline: Parameters<typeof handle.seekSimulation>[0] = [];
+  for (const ms of [250, 0, 250]) {
+    handle.seekSimulation(timeline, ms);
+    for (const type of ["one", "two"]) {
+      const img = images.find((i) => i.onload && i.src.endsWith(type + ".png"));
+      if (!img) continue;
+      Object.defineProperties(img, { naturalWidth: { value: 20 }, naturalHeight: { value: 10 } });
+      img.dispatchEvent(new Event("load"));
+    }
+    expect((shape.image() as HTMLImageElement).src).toContain(ms ? "two.png" : "one.png");
+  }
+  handle.setNodes([{ ...node, frameAsset: { ...node.frameAsset, types: ["next"] } }]);
+  const next = images.find((i) => i.src.endsWith("next.png"))!;
+  handle.destroy();
+  expect(next.onload).toBeNull();
+  expect(next.getAttribute("src")).toBeNull();
+  vi.unstubAllGlobals();
+});

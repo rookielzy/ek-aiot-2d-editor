@@ -45,7 +45,9 @@ import {
   type MotionEventRule,
   createManageMotionCommand,
   type MotionBatchAction,
+  createSetFrameAssetCommand,
   createSetBitmapLayersCommand,
+  type FrameAsset,
   type BitmapLayer,
   createSetSvgPartCommand,
   type SvgPartChange,
@@ -192,6 +194,8 @@ export function createEditorActions(context: EditorActionContext) {
     copyMotion: (command: DocumentCommand) => execute(context, () => command),
     manageMotion: (keys: string[], action: MotionBatchAction) =>
       execute(context, () => createManageMotionCommand(keys, action)),
+    setFrameAsset: (id: string, asset: FrameAsset | null) =>
+      execute(context, () => createSetFrameAssetCommand(id, asset)),
     setBitmapLayers: (id: string, layers: BitmapLayer[] | null) =>
       execute(context, () => createSetBitmapLayersCommand(id, layers)),
     setSvgPart: (id: string, part: SvgPartChange) =>

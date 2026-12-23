@@ -685,6 +685,10 @@ it("authors a bitmap fan", async () => {
   await verifyBitmap(container, async (el) => {
     await act(async () => el.click());
   });
+  expect(controller.exportDocument().nodes[0]?.frameAsset).toMatchObject({
+    types: ["front", "back"],
+    end: 1,
+  });
   expect(controller.exportDocument().nodes[0]?.bitmapLayers?.map((l) => l.type)).toEqual([
     "back",
     "front",
