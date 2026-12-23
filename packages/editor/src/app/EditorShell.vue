@@ -556,6 +556,7 @@ watch(
       props.locale,
       () => stageHandle.value,
       write ? (id, step) => edit((a) => a.setSequenceStep(id, step)) : undefined,
+      write ? (command) => edit((a) => a.copyMotion(command)) : undefined,
     );
     const stop = watch(
       () => store.documentRevision,
@@ -1409,6 +1410,22 @@ defineExpose({
                   ></div>
                   <button
                     v-if="scenario.outcome === 'playing'"
+                    name="pauseSequence"
+                    type="button"
+                    @click="player.pauseSequence()"
+                  >
+                    {{ sim.pause }}
+                  </button>
+                  <button
+                    v-if="scenario.outcome === 'paused'"
+                    name="resumeSequence"
+                    type="button"
+                    @click="player.resumeSequence()"
+                  >
+                    {{ sim.resume }}
+                  </button>
+                  <button
+                    v-if="scenario.outcome === 'playing' || scenario.outcome === 'paused'"
                     type="button"
                     name="stopSequence"
                     @click="player.stopSequence()"
@@ -1424,9 +1441,10 @@ defineExpose({
                   >
                     {{ sim.play }} · {{ sim.sequence }}
                   </button>
-                  <template v-if="scenario.outcome === 'playing'">
+                  <template v-if="scenario.outcome === 'playing' || scenario.outcome === 'paused'">
                     <label v-for="name in sequence.conditions" :key="name"
                       ><input
+                        :disabled="scenario.outcome === 'paused'"
                         type="checkbox"
                         @change="
                           player.setSequenceCondition(
@@ -1441,6 +1459,7 @@ defineExpose({
                       :key="'event:' + name"
                       type="button"
                       name="emitSequenceEvent"
+                      :disabled="scenario.outcome === 'paused'"
                       @click="player.emitSequenceEvent(name)"
                     >
                       {{ sim.event }} · {{ name }}

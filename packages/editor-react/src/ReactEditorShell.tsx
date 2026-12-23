@@ -883,6 +883,7 @@ function ReactEditorShellContent({
       locale ?? "zh-CN",
       () => stageRef.current,
       editable ? (id, step) => edit((a) => a.setSequenceStep(id, step)) : undefined,
+      editable ? (command) => edit((a) => a.execute(command)) : undefined,
     );
     timeline.current = session;
     return () => {
@@ -1551,7 +1552,25 @@ function ReactEditorShellContent({
                           {editable && (
                             <div ref={sequenceHost} className="flex flex-wrap items-center gap-2" />
                           )}
-                          {scenario.outcome === "playing" ? (
+                          {scenario.outcome === "playing" && (
+                            <button
+                              type="button"
+                              name="pauseSequence"
+                              onClick={() => player.pauseSequence()}
+                            >
+                              {sim.pause}
+                            </button>
+                          )}
+                          {scenario.outcome === "paused" && (
+                            <button
+                              type="button"
+                              name="resumeSequence"
+                              onClick={() => player.resumeSequence()}
+                            >
+                              {sim.resume}
+                            </button>
+                          )}
+                          {scenario.outcome === "playing" || scenario.outcome === "paused" ? (
                             <button
                               type="button"
                               name="stopSequence"
@@ -1569,11 +1588,12 @@ function ReactEditorShellContent({
                               {sim.play} · {sim.sequence}
                             </button>
                           )}
-                          {scenario.outcome === "playing" &&
+                          {(scenario.outcome === "playing" || scenario.outcome === "paused") &&
                             sequence.conditions?.map((name) => (
                               <label key={name}>
                                 <input
                                   type="checkbox"
+                                  disabled={scenario.outcome === "paused"}
                                   onChange={(e) =>
                                     player.setSequenceCondition(name, e.currentTarget.checked)
                                   }
@@ -1581,12 +1601,13 @@ function ReactEditorShellContent({
                                 {sim.condition} · {name}
                               </label>
                             ))}
-                          {scenario.outcome === "playing" &&
+                          {(scenario.outcome === "playing" || scenario.outcome === "paused") &&
                             sequence.events?.map((name) => (
                               <button
                                 key={name}
                                 type="button"
                                 name="emitSequenceEvent"
+                                disabled={scenario.outcome === "paused"}
                                 onClick={() => player.emitSequenceEvent(name)}
                               >
                                 {sim.event} · {name}

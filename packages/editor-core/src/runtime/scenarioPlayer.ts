@@ -58,7 +58,7 @@ export const emptyScenario = {
   frames: [],
   time: 0,
   position: 0,
-  outcome: "" as "" | "timedOut" | "playing" | "completed" | "interrupted" | "stopped",
+  outcome: "" as "" | "timedOut" | "playing" | "paused" | "completed" | "interrupted" | "stopped",
   playing: false,
   rate: 1,
   duration: 0,
@@ -124,7 +124,7 @@ export function createScenarioPlayer(
   type Run = ReturnType<typeof createRun>;
   let sequence: Run | undefined;
   function dispatch(action: (run: Run) => void) {
-    if (!sequence) return;
+    if (!sequence || state.outcome === "paused") return;
     try {
       action(sequence);
     } catch {
@@ -173,7 +173,7 @@ export function createScenarioPlayer(
     }
   }
   function stopClock() {
-    if (state.outcome === "playing") return stopSequence();
+    if (sequence) return stopSequence();
     clock.setRunning(false);
     if (state.playing) update({ playing: false });
   }
@@ -223,6 +223,16 @@ export function createScenarioPlayer(
       if (scenario) seek(0);
     },
     playSequence,
+    pauseSequence() {
+      if (!sequence || state.outcome !== "playing") return;
+      clock.setRunning(false);
+      update({ outcome: "paused" });
+    },
+    resumeSequence() {
+      if (!sequence || state.outcome !== "paused") return;
+      clock.setRunning(true);
+      update({ outcome: "playing" });
+    },
     emitSequenceEvent: (name: string) => dispatch((run) => run.emit(name)),
     setSequenceCondition: (name: string, value: boolean) =>
       dispatch((run) => run.condition(name, value)),

@@ -1,9 +1,11 @@
-import type { ReadonlyEditorDocument } from "../commands/types";
+import { createSequenceGroupCommand } from "../commands/motionCommands";
+import { createReuseSequenceCommand } from "../headless/clipboard";
+import type { DocumentCommand, ReadonlyEditorDocument } from "../commands/types";
 import { editKeys } from "./keyframeEditor";
 import { cloneSequenceStep, type SequenceKey, type SequenceStep } from "../types/scenario";
 import type { StageHandle } from "../stage/createStage/publicTypes";
 import { createPlaybackClock } from "../stage/createStage/playbackClock";
-import { planSequence, sequenceFrames } from "./sequence";
+import { planSequence, sequenceFrames, sequenceReason } from "./sequence";
 import { simulationLabels } from "./simulation";
 
 export function simulationPanelClass(open: boolean) {
@@ -57,6 +59,7 @@ export function attachTimeline(
   locale: "zh-CN" | "en-US",
   stage: () => Pick<StageHandle, "seekSimulation" | "setMotionSimulation"> | null | undefined,
   save?: (id: string, step: SequenceStep) => void,
+  commit?: (command: DocumentCommand) => void,
 ) {
   const zh = locale === "zh-CN";
   const labels = simulationLabels[locale];
@@ -79,14 +82,71 @@ export function attachTimeline(
     const scroll = host.scrollLeft;
     cleanup();
     host.replaceChildren();
+    const tree = owner.createElement("div");
+    tree.className = "sticky left-0 flex flex-wrap items-center gap-2";
+    host.append(tree);
+    const groupNumbers = new Map<string, number>();
+    const chosen = new Set<string>();
+    const groupName = (id: string) => (zh ? "组 " : "Group ") + groupNumbers.get(id)!;
+    for (const { id, sequence } of doc.nodes) {
+      if (!sequence) continue;
+      const row = add(tree, "label", "flex items-center gap-1 rounded border px-1");
+      if (commit) {
+        const box = add(row, "input", "");
+        box.type = "checkbox";
+        box.name = "selectTrack-" + id;
+        box.onchange = () => {
+          if (box.checked) chosen.add(id);
+          else chosen.delete(id);
+          group.disabled = !chosen.size;
+        };
+      }
+      for (const key of sequence.groups ?? []) {
+        if (!groupNumbers.has(key)) groupNumbers.set(key, groupNumbers.size + 1);
+      }
+      const relation = sequence.relation;
+      const wait = relation
+        ? [
+            labels[relation === "start" ? "afterStart" : relation],
+            sequence.threshold ?? sequence.signal,
+            sequence.after,
+          ]
+        : [labels.root];
+      row.append(
+        [...(sequence.groups ?? []).map(groupName), id].join(" › ") +
+          " ← " +
+          wait.filter(Boolean).join(" "),
+      );
+    }
+    const group = button(tree, "groupTracks", zh ? "编组" : "Group tracks", () =>
+      commit?.(createSequenceGroupCommand({ ids: [...chosen] })),
+    );
+    group.disabled = true;
+    if (!commit) group.remove();
+    else
+      for (const key of groupNumbers.keys()) {
+        const actions = add(tree, "div", "flex items-center gap-1");
+        actions.role = "group";
+        actions.ariaLabel = groupName(key);
+        actions.append(groupName(key));
+        button(actions, "ungroupTracks", zh ? "解组" : "Ungroup", () =>
+          commit(createSequenceGroupCommand({ ungroup: key })),
+        );
+        button(actions, "reuseTracks", zh ? "复用（含对象）" : "Reuse with objects", () => {
+          commit(createReuseSequenceCommand(doc, key));
+        });
+      }
     const result = layout(doc);
     if (!result) {
       host.tabIndex = 0;
       host.focus();
       stage()?.setMotionSimulation(null);
-      host.textContent = zh
-        ? "请先配置可确定起止时间的有限步骤"
-        : "Configure finite steps with known start and end times";
+      const plan = planSequence(doc);
+      add(host, "p", "").textContent = plan.error
+        ? sequenceReason(plan, labels)
+        : zh
+          ? "请先配置可确定起止时间的有限步骤"
+          : "Configure finite steps with known start and end times";
       return;
     }
     const initial = result;
@@ -147,6 +207,10 @@ export function attachTimeline(
       playing = true;
       play.textContent = labels.pause;
       clock.setRunning(true);
+    });
+    button(bar, "timelineEnd", zh ? "跳至终态" : "Jump to end", () => {
+      pause();
+      seek(current.duration);
     });
     function pause() {
       playing = false;

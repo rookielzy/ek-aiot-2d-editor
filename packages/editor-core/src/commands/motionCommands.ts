@@ -16,6 +16,7 @@ import type {
   NodeInstance,
 } from "../types/schema";
 import { cloneTransform } from "./documentOperations";
+import { allocateCommandIdentity } from "./contentCommandSupport";
 import { issueDocumentCommand } from "./commandIssuer";
 import type { DocumentCommand } from "./types";
 
@@ -212,6 +213,36 @@ export function createSetMotionEventsCommand(
   );
 }
 
+export function createSequenceGroupCommand(
+  action: { ids: string[] } | { ungroup: string },
+): DocumentCommand {
+  const groupId = "ids" in action ? allocateCommandIdentity("Sequence group") : action.ungroup;
+  return issueDocumentCommand(
+    { type: "node.motion.sequence-group" },
+    { groupId, ids: "ids" in action ? action.ids : null },
+    (draft, { groupId, ids }) => {
+      const selected = new Set(ids);
+      // Wrapping any member includes its entire outer group.
+      const roots = new Set(
+        draft.nodes.flatMap((n) =>
+          selected.has(n.id) && n.sequence?.groups ? [n.sequence.groups[0]!] : [],
+        ),
+      );
+      for (const { id, sequence } of draft.nodes) {
+        if (!sequence) continue;
+        const path = sequence.groups ?? [];
+        if (ids) {
+          if (selected.has(id) || (path.length && roots.has(path[0]!)))
+            sequence.groups = [groupId, ...path];
+        } else if (path.includes(groupId)) {
+          sequence.groups = path.filter((g) => g !== groupId);
+          if (!sequence.groups.length) delete sequence.groups;
+        }
+      }
+      return {};
+    },
+  );
+}
 export function createSetSequenceStepCommand(
   nodeId: string,
   step: NonNullable<NodeInstance["sequence"]> | null,

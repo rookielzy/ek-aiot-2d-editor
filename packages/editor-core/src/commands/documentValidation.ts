@@ -2201,6 +2201,7 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
     }
     const nodesValue = requireField(root, "nodes", "");
     const nodesArray = requireArray(nodesValue, "nodes");
+    const groupParents = new Map<string, string | undefined>();
     const nodes = nodesArray.map((node, index) => {
       const path = pathIndex("nodes", index);
       const result = parseNodeInstance(node, path, hasTopology);
@@ -2243,6 +2244,13 @@ export function decodeEditorDocumentValue(value: unknown): EditorDocumentValidat
       const sequence = hasMotion && isJsonObject(node) ? getField(node, "sequence") : undefined;
       if (sequence !== undefined) {
         if (!validSequenceStep(sequence)) invalidValue(pathKey(path, "sequence"), "sequence step");
+        let parent: string | undefined;
+        for (const group of sequence.groups ?? []) {
+          if (groupParents.has(group) && groupParents.get(group) !== parent)
+            invalidValue(pathKey(path, "sequence.groups"), "consistent sequence group parent");
+          groupParents.set(group, parent);
+          parent = group;
+        }
         result.sequence = cloneSequenceStep(sequence);
       }
       const part = hasMotion && isJsonObject(node) ? getField(node, "svgPart") : undefined;

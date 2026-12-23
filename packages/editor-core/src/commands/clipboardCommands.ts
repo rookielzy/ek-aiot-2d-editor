@@ -194,11 +194,21 @@ export function projectPasteNodesIntent(input: PasteNodesCommandInput): PasteNod
     return mapped;
   };
 
+  const groupIds = new Map<string, string>();
   const copiedIds = new Set(canonical.nodes.map((node) => node.id));
   const clones = canonical.nodes.map((sourceNode) => {
     const clone = cloneNodeInstance(sourceNode);
     if (input.independentMotion) delete clone.motionTemplate;
     clone.id = remapIdentity(sourceNode.id, "Pasted node ID");
+    if (clone.sequence?.groups)
+      clone.sequence.groups = clone.sequence.groups.map((id) => {
+        let next = groupIds.get(id);
+        if (!next) {
+          next = allocateUniqueCommandIdentity("Pasted sequence group", unavailableIds);
+          groupIds.set(id, next);
+        }
+        return next;
+      });
     if (clone.sequence?.after && copiedIds.has(clone.sequence.after))
       clone.sequence.after = remapIdentity(clone.sequence.after, "Pasted node ID");
     // Event IDs are local to their owner, including lifecycle sourceRuleId.

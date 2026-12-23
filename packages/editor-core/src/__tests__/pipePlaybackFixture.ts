@@ -1387,6 +1387,8 @@ export async function verifySequence(
     frame(499);
   });
   expect(findControl("stopSequence")).not.toBeNull();
+  await click("pauseSequence");
+  await click("resumeSequence");
   await click("stopSequence");
   expect(container.textContent).toMatch(/已停止|Stopped/);
   await set("sequenceRepeats", "0");
@@ -1416,6 +1418,7 @@ export async function verifySequence(
   await click("simulateInputs");
   expect(findControl("saveStep")).toBeNull();
   await click("playSequence");
+  await click("pauseSequence");
   await setMode("display");
   expect(findControl("playSequence")).toBeNull();
   expect(findControl("stopSequence")).toBeNull();
@@ -1724,6 +1727,20 @@ export async function verifyTimeline(
   await set("timelineSeek", "700");
   await click("marker");
   await set("timelineSeek", "0");
+  await click("selectTrack-device");
+  await click("selectTrack-measured");
+  await click("groupTracks");
+  expect(read().nodes[0]?.sequence?.groups).toHaveLength(1);
+  await click("ungroupTracks");
+  expect(read().nodes[0]?.sequence?.groups).toBeUndefined();
+  await run(() => history.undo());
+  expect(read().nodes[1]?.sequence?.groups).toHaveLength(1);
+  await click("reuseTracks");
+  expect(read().nodes).toHaveLength(4);
+  expect(read().nodes[2]?.sequence?.groups).not.toEqual(read().nodes[0]?.sequence?.groups);
+  await run(() => history.undo());
+  await click("timelineEnd");
+  expect(control("timelineSeek").value).toBe("1300");
   await click("marker-700");
   expect(control("timelineSeek").value).toBe("700");
   expect(point()).toContain("42.0");
@@ -1752,6 +1769,7 @@ export async function verifyTimeline(
   expect(findControl("timelineSeek")).toBeNull();
   await setMode("preview");
   await click("timeline");
+  expect(findControl("groupTracks")).toBeNull();
   expect(control("move-device").disabled).toBe(true);
   await setMode("display");
   expect(findControl("timeline")).toBeNull();

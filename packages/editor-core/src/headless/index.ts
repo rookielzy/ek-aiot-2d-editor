@@ -52,7 +52,7 @@ export type {
   HeadlessEditorSnapshot,
 } from "./editor";
 
-export { selectClipboardSubgraph } from "./clipboard";
+export { selectClipboardSubgraph, createReuseSequenceCommand } from "./clipboard";
 export type { ClipboardSubgraph, CopySelectedNodesResult } from "./clipboard";
 export type {
   CreateHeadlessSessionOptions,

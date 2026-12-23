@@ -83,6 +83,7 @@ export function attachSequenceEditor(
       return;
     }
     const step: SequenceStep = {
+      ...(current?.step?.groups && { groups: [...current.step.groups] }),
       duration: duration.valueAsNumber,
       inputs: inputs.map(({ connectionId, deviceId, propertyId, kind, value }) => ({
         connectionId,

@@ -51,6 +51,7 @@ export function validEasing(e: unknown): e is Easing {
 export type SequenceKey = { at: number; value: number; easing?: Easing };
 export type SequenceInput = ScenarioInput & { keyframes?: SequenceKey[] };
 export type SequenceStep = {
+  groups?: string[];
   duration: number;
   inputs: SequenceInput[];
   after?: string;
@@ -65,8 +66,10 @@ export type SequenceStep = {
 export function cloneSequenceStep(
   step: import("../commands/types").DeepReadonly<SequenceStep>,
 ): SequenceStep {
+  const { groups, ...rest } = step;
   return {
-    ...step,
+    ...rest,
+    ...(groups && { groups: [...groups] }),
     inputs: step.inputs.map(({ keyframes, ...input }) => ({
       ...input,
       ...(keyframes && {
@@ -146,6 +149,7 @@ export function validSequenceStep(value: unknown): value is SequenceStep {
     !record(value, [
       "inputs",
       "duration",
+      "groups",
       "after",
       "delay",
       "relation",
@@ -155,6 +159,15 @@ export function validSequenceStep(value: unknown): value is SequenceStep {
       "timeoutMs",
       "onTimeout",
     ])
+  )
+    return false;
+  const groups = value.groups;
+  if (
+    groups !== undefined &&
+    (!Array.isArray(groups) ||
+      !groups.length ||
+      !groups.every(identifier) ||
+      new Set(groups).size !== groups.length)
   )
     return false;
   const { duration, inputs, after, delay, relation } = value;

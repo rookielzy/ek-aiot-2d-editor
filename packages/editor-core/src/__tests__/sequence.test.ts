@@ -2,6 +2,8 @@ import { createStage } from "../createStage";
 import { MaterialCategory } from "../types/schema";
 import { expect, it, vi } from "vitest";
 import {
+  createSequenceGroupCommand,
+  createReuseSequenceCommand,
   createDeleteNodesCommand,
   createPasteNodesCommand,
   checkMotionPublish,
@@ -107,6 +109,79 @@ it("starts the pump, flows forward at 500 ms and shows the valve at pipe complet
     vi.unstubAllGlobals();
   }
 });
+it("nests and ungroups tracks atomically without changing waits or repeats", () => {
+  const doc = demo();
+  doc.nodes[0]!.sequence!.cycles = 2;
+  doc.nodes[1]!.sequence!.relation = "finish";
+  const editor = createHeadlessEditor({ initialDocument: doc });
+  const group = (ids: string[]) => editor.execute(createSequenceGroupCommand({ ids }));
+  group(["device", "measured"]);
+  group(["device", "measured"]);
+  const saved = editor.exportDocument();
+  const path = saved.nodes[0]!.sequence!.groups!;
+  expect(path).toHaveLength(2);
+  expect(saved.nodes[1]!.sequence!.groups).toEqual(path);
+  expect(planSequence(saved).starts?.get("measured")).toBe(2100);
+  editor.execute(createSequenceGroupCommand({ ungroup: path[0]! }));
+  expect(editor.exportDocument().nodes[1]!.sequence!.groups).toEqual(path.slice(1));
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(saved);
+  editor.execute(createReuseSequenceCommand(saved, path[1]!));
+  const reused = editor.exportDocument();
+  expect(reused.nodes[2]!.sequence!.groups).toHaveLength(1);
+  expect(reused.nodes[3]!.sequence!.after).toEqual(reused.nodes[2]!.id);
+  editor.undo();
+  editor.setSelectedNodeIds(["device", "measured"]);
+  editor.copySelectedNodes();
+  editor.pasteClipboard();
+  const copy = editor.exportDocument();
+  expect(copy.nodes[2]!.sequence!.groups).not.toEqual(path);
+  expect(copy.nodes[3]!.sequence!.groups).toEqual(copy.nodes[2]!.sequence!.groups);
+  expect(planSequence(copy).starts?.get(copy.nodes[3]!.id)).toBe(2100);
+});
+it("freezes nested waits, ignores paused events and releases the entire run", () => {
+  const doc = demo();
+  for (const node of doc.nodes) node.sequence!.groups = ["process", "pump"];
+  Object.assign(doc.nodes[1]!.sequence!, { relation: "event", signal: "open" });
+  const { frame, pending } = manualFrames();
+  const seekSimulation = vi.fn(),
+    setMotionSimulation = vi.fn();
+  const player = createScenarioPlayer(
+    () => ({ seekSimulation, setMotionSimulation }),
+    () => {},
+  );
+  try {
+    player.playSequence(doc);
+    frame(0);
+    frame(200);
+    player.pauseSequence();
+    expect(pending.size).toBe(0);
+    player.emitSequenceEvent("open");
+    player.resumeSequence();
+    frame(2000);
+    frame(2100);
+    expect(seekSimulation).toHaveBeenLastCalledWith([expect.anything()], 300);
+    player.emitSequenceEvent("open");
+    expect(seekSimulation.mock.lastCall![0][1].at).toBe(800);
+    player.pauseSequence();
+    player.stopSequence();
+    seekSimulation.mockClear();
+    player.emitSequenceEvent("open");
+    player.resumeSequence();
+    expect(seekSimulation).not.toHaveBeenCalled();
+    expect(pending.size).toBe(0);
+    expect(setMotionSimulation).toHaveBeenLastCalledWith(null);
+  } finally {
+    player.close();
+    vi.unstubAllGlobals();
+  }
+});
+it("rejects group paths with contradictory parents on import", () => {
+  const doc = demo();
+  doc.nodes[0]!.sequence!.groups = ["A", "B"];
+  doc.nodes[1]!.sequence!.groups = ["B", "A"];
+  expect(() => createHeadlessEditor({ initialDocument: doc })).toThrow();
+});
 function demo() {
   const doc = structuredClone(playbackDocument(createHeadlessEditor().exportDocument()));
   const input = (propertyId: string, value: number) => ({
@@ -164,6 +239,8 @@ it("replays isolated target packets and distinguishes completion, stop and inter
 });
 it("keeps predecessor identity through deletion, undo and foreign paste and rejects cycles", () => {
   const doc = demo();
+  doc.nodes[0]!.sequence!.groups = ["process", "pump"];
+  doc.nodes[1]!.sequence!.groups = ["process", "pipe"];
   const valve = structuredClone(doc.nodes[0]!);
   valve.id = "valve";
   valve.businessData.dataBindings[0]!.id = "v";
@@ -202,6 +279,8 @@ it("keeps predecessor identity through deletion, undo and foreign paste and reje
 
 it("persists second-cycle waits and locates unreachable finish on the waiting step", () => {
   const doc = demo();
+  doc.nodes[0]!.sequence!.groups = ["process", "pump"];
+  doc.nodes[1]!.sequence!.groups = ["process"];
   doc.nodes[0]!.sequence!.cycles = 0;
   const step = doc.nodes[1]!.sequence!;
   Object.assign(step, { relation: "cycles", threshold: 2, delay: 0 });

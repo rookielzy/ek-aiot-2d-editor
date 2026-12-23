@@ -24,6 +24,7 @@ export {
   createSetCustomEffectCommand,
   createSetMechanicalCommand,
   createSetRangeFillCommand,
+  createSequenceGroupCommand,
   createSetSequenceStepCommand,
   createSaveScenarioCommand,
   createSetCanvasPurposeCommand,

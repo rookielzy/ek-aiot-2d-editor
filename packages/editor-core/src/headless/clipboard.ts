@@ -1,3 +1,4 @@
+import { createPasteNodesCommand } from "../commands/clipboardCommands";
 import type { DeepReadonly, ReadonlyEditorDocument } from "../commands/types";
 import { collectClipboardDataSourcesForNodes } from "../data-sources/clipboard";
 import type { EditorDataSources } from "../data-sources/types";
@@ -75,6 +76,17 @@ export function selectClipboardSubgraph(
   return hasDataSources
     ? { nodes, topologicalConnections, dataSources: dataSourcesFragment }
     : { nodes, topologicalConnections };
+}
+
+export function createReuseSequenceCommand(document: ReadonlyEditorDocument, groupId: string) {
+  const ids = document.nodes.filter((n) => n.sequence?.groups?.includes(groupId)).map((n) => n.id);
+  const source = selectClipboardSubgraph(document, ids);
+  const nodes = source.nodes.map((node) => {
+    const path = node.sequence?.groups;
+    if (!path?.includes(groupId) || !node.sequence) return node;
+    return { ...node, sequence: { ...node.sequence, groups: path.slice(path.indexOf(groupId)) } };
+  });
+  return createPasteNodesCommand({ ...source, nodes, pasteCount: 0 });
 }
 
 export function copySelectedNodes(
