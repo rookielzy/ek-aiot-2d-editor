@@ -102,15 +102,19 @@ it("closes an oversized decoded video frame before starting the encoder", async 
   vi.stubGlobal("VideoEncoder", class {});
   vi.stubGlobal("VideoFrame", class {});
   vi.stubGlobal("createImageBitmap", async () => ({ width: 4000, height: 2001, close }));
-  await expect(
-    exportFrames(
-      { ...request, transparent: true },
-      { ...settings, format: "mp4" },
-      async ({ transparent }) => {
-        expect(transparent).toBe(false);
-        return new Blob(["png"]);
-      },
-    ),
-  ).rejects.toThrow(RangeError);
-  expect(close).toHaveBeenCalledTimes(1);
+  try {
+    await expect(
+      exportFrames(
+        { ...request, transparent: true },
+        { ...settings, format: "mp4" },
+        async ({ transparent }) => {
+          expect(transparent).toBe(false);
+          return new Blob(["png"]);
+        },
+      ),
+    ).rejects.toThrow(RangeError);
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

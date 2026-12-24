@@ -29,6 +29,7 @@ export async function encodeVideo(
     target,
   });
   let source: VideoSampleSource | undefined;
+  let size = "";
   const total = count * loops;
   try {
     for (let i = 0; i < total; i++) {
@@ -36,14 +37,25 @@ export async function encodeVideo(
       const bitmap = await createImageBitmap(await capture(index));
       try {
         signal?.throwIfAborted();
-        if (bitmap.width * bitmap.height > 8_000_000) throw new RangeError(format + " · 8 MP");
+        const { width, height } = bitmap;
+        if (width * height > 8_000_000) throw new RangeError(format + " · 8 MP");
+        const dimensions = width + "x" + height;
+        if (size && size !== dimensions) throw Error(format + " size changed");
+        size = dimensions;
         if (!source) {
-          const { width, height } = bitmap;
           const options = { width, height, quality: QUALITY_HIGH };
           const codec =
-            format === "mp4" ? "avc" : (await canEncodeVideo("vp9", options)) ? "vp9" : "vp8";
-          if (!(await canEncodeVideo(codec, options)))
-            throw Error(codec + " · " + width + "×" + height);
+            format === "mp4"
+              ? (await canEncodeVideo("avc", options))
+                ? "avc"
+                : null
+              : (await canEncodeVideo("vp9", options))
+                ? "vp9"
+                : (await canEncodeVideo("vp8", options))
+                  ? "vp8"
+                  : null;
+          if (!codec)
+            throw Error((format === "mp4" ? "avc" : "vp9/vp8") + " · " + width + "×" + height);
           source = new VideoSampleSource({ codec, quality: QUALITY_HIGH });
           output.addVideoTrack(source);
           await output.start();
@@ -58,7 +70,7 @@ export async function encodeVideo(
           duration: (end - start) / 1000,
         });
         try {
-          await source.add(sample, { keyFrame: index === 0 });
+          await source.add(sample, index === 0 ? { keyFrame: true } : undefined);
         } finally {
           sample.close();
         }
@@ -73,7 +85,7 @@ export async function encodeVideo(
     signal?.throwIfAborted();
     return new Blob([target.buffer!], { type: "video/" + format });
   } catch (error) {
-    await output.cancel();
+    await output.cancel().catch(() => {});
     signal?.throwIfAborted();
     throw error;
   }

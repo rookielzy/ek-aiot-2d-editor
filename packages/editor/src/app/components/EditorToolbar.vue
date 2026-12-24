@@ -70,10 +70,13 @@ const scenarios = computed(() =>
     ? (store.canvas.motion?.scenarios ?? [])
     : [],
 );
+const simulationSelected = computed(() =>
+  scenarios.value.some((s) => "simulation:" + s.name === pngSource.value),
+);
 const choice = computed(() => parseStillSource(pngSource.value, pngTime.value, scenarios.value));
 
 const format = ref<"png" | FrameSettings["format"]>("png");
-const animation = computed(() => choice.value?.source === "simulation" && format.value !== "png");
+const animation = computed(() => simulationSelected.value && format.value !== "png");
 const end = ref(1000),
   fps = ref(10),
   loops = ref(1),
@@ -589,7 +592,7 @@ function onZoomOut(): void {
         </option>
       </select>
 
-      <template v-if="pngSource.startsWith('simulation:')">
+      <template v-if="simulationSelected">
         <select v-model="format" :aria-label="toolbarMessages.frameFormat" :disabled="exportingPng">
           <option value="png">PNG</option>
           <option value="zip">PNG ZIP</option>

@@ -3985,6 +3985,11 @@ it("seeks across delayed entry and hysteresis on the simulation clock", async ()
   expect(selection()).toEqual(before);
   expect(angle()).toBeCloseTo(180);
   expect(handle.stage.getLayers()[0]!.getChildren()[0]!.visible()).toBe(true);
+  await expect(
+    exportFrames(simulation, { ...settings, format: "webm" }, handle.exportPng),
+  ).rejects.toThrow(/PNG ZIP \/ GIF/);
+  expect(selection()).toEqual(before);
+  expect(angle()).toBeCloseTo(180);
   handle.setMotionSimulation(null);
   expect(angle()).toBe(0);
   for (let i = 0; i < 2; i++) {

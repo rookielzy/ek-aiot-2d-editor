@@ -223,6 +223,16 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
       expect.objectContaining({ source: "simulation", at: 900 }),
     );
     expect(stage.seekSimulation).not.toHaveBeenCalled();
+    await act(async () => {
+      format.value = "mp4";
+      format.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      root.render(
+        <ReactEditorShell initialDocument={doc} locale="en-US" mode={EditorMode.DISPLAY} />,
+      );
+    });
+    expect(container.querySelector('[aria-label="Export format"]')).toBeNull();
     await act(async () => root.unmount());
   });
   it("warns English viewers about live readings before and after exporting the frame", async () => {

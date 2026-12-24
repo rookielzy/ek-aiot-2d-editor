@@ -54,6 +54,15 @@ export async function exportFrames(
   }
   if (format === "webm" || format === "mp4") {
     if (count * loops > 600) throw new RangeError("≤600 frames");
+    let capturedError: unknown;
+    const captureVideoFrame = async (i: number) => {
+      try {
+        return await captureFrame(i);
+      } catch (error) {
+        capturedError = error;
+        throw error;
+      }
+    };
     try {
       if (
         typeof VideoEncoder === "undefined" ||
@@ -68,13 +77,14 @@ export async function exportFrames(
         fps,
         count,
         loops,
-        captureFrame,
+        captureVideoFrame,
         signal,
         progress,
       );
     } catch (error) {
       signal?.throwIfAborted();
-      if (error instanceof RangeError) throw error;
+      if (error instanceof RangeError || (capturedError !== undefined && error === capturedError))
+        throw error;
       throw Error(
         format + " → PNG ZIP / GIF · " + (error instanceof Error ? error.message : "WebCodecs"),
       );

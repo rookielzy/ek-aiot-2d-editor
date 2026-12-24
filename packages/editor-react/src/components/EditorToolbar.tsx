@@ -109,10 +109,11 @@ export function EditorToolbar({
     allowSimulation && snapshot.mode !== EditorMode.DISPLAY
       ? (snapshot.document.canvas.motion?.scenarios ?? [])
       : [];
+  const simulationSelected = scenarios.some((s) => "simulation:" + s.name === pngSource);
   const choice = parseStillSource(pngSource, pngTime, scenarios);
 
   const [format, setFormat] = useState<"png" | FrameSettings["format"]>("png");
-  const animation = choice?.source === "simulation" && format !== "png";
+  const animation = simulationSelected && format !== "png";
   const [end, setEnd] = useState(1000),
     [fps, setFps] = useState(10),
     [loops, setLoops] = useState(1),
@@ -614,7 +615,7 @@ export function EditorToolbar({
             </option>
           ))}
         </select>
-        {pngSource.startsWith("simulation:") && (
+        {simulationSelected && (
           <>
             <select
               value={format}

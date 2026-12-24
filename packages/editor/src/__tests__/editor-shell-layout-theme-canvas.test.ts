@@ -1732,6 +1732,7 @@ it("exports a saved scenario without seeking the active player", async () => {
     expect(stage.seekSimulation).not.toHaveBeenCalled();
     ui.state.allowSimulation = false;
     await nextTick();
+    expect(ui.container.querySelector('[aria-label="导出格式"]')).toBeNull();
     expect(ui.button("导出 PNG").disabled).toBe(true);
   } finally {
     ui.dispose();
