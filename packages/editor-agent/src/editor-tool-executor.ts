@@ -2127,15 +2127,191 @@ export function createEditorToolExecutor<TDocument>(
     });
   }
 
+  function canWrite(): boolean {
+    return options.port.canWrite?.() ?? true;
+  }
+
+  function executeMotionMutation(
+    toolCall: Extract<
+      AgentEditorToolCall,
+      {
+        name:
+          | "motion.rotation.set"
+          | "motion.style.upsert"
+          | "motion.preset.apply"
+          | "motion.rule.delete";
+      }
+    >,
+    context: AgentClientToolExecutionContext,
+    command: EditorToolCommand,
+    summaries: { changed: string; noop: string; failed: string },
+  ): AgentEditorToolResult {
+    const beforeRevision = snapshot().documentRevision;
+    if (toolCall.arguments.expectedRevision !== beforeRevision) {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "revision_conflict",
+        summary: `目标基于 revision ${toolCall.arguments.expectedRevision}，当前文档为 ${beforeRevision}。`,
+        data: {
+          documentRevision: beforeRevision,
+          error: {
+            code: "stale_revision",
+            message: "Resolved motion target is stale.",
+            details: {
+              expectedRevision: toolCall.arguments.expectedRevision,
+              documentRevision: beforeRevision,
+            },
+          },
+        },
+      });
+    }
+    if (!context.batchId) {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: "持久动效写入缺少执行批次。",
+        data: {
+          documentRevision: beforeRevision,
+          error: {
+            code: "missing_execution_batch",
+            message: "Execution Batch is required.",
+            details: {},
+          },
+        },
+      });
+    }
+    const execution = options.port.executeCommand(command);
+    const documentRevision = snapshot().documentRevision;
+    if (execution.status === "failed") {
+      const domainError = execution.domainError;
+      const details = domainError?.details;
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "failed",
+        summary: domainError?.message ?? summaries.failed,
+        data: {
+          documentRevision,
+          error: {
+            code: domainError?.code ?? "motion_command_failed",
+            message: domainError?.message ?? execution.message,
+            ...(details && Object.keys(details).length > 0 ? { details } : {}),
+          },
+        },
+      });
+    }
+    const motionOutput = execution.status === "changed" ? execution.output?.motion : undefined;
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: execution.status === "changed" ? "changed" : "noop",
+      summary: execution.status === "changed" ? summaries.changed : summaries.noop,
+      data: {
+        previousDocumentRevision: beforeRevision,
+        documentRevision,
+        targetId: motionOutput?.targetId ?? toolCall.arguments.targetId,
+        ...(motionOutput?.ruleKind === undefined ? {} : { ruleKind: motionOutput.ruleKind }),
+        ...(motionOutput?.ruleId === undefined ? {} : { ruleId: motionOutput.ruleId }),
+        ...(motionOutput?.appliedSource === undefined
+          ? {}
+          : { appliedSource: motionOutput.appliedSource }),
+        ...(motionOutput?.templateRef === undefined
+          ? {}
+          : { templateRef: motionOutput.templateRef }),
+      },
+    });
+  }
+
   function execute(
     candidate: AgentEditorToolCall,
     context: AgentClientToolExecutionContext = {},
   ): AgentEditorToolResult {
     const toolCall = parseAgentEditorToolCall(candidate);
+    if (isPersistentCanvasToolCall(toolCall) && !canWrite()) {
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: "rejected",
+        summary: "当前处于只读或非编辑模式，禁止执行画布写入。",
+        data: {
+          documentRevision: snapshot().documentRevision,
+          error: {
+            code: "read_only_mode",
+            message: "Write operations are disabled in read-only or non-edit mode.",
+          },
+        },
+      });
+    }
     if (toolCall.name === "motion.inspect") return inspectMotion(toolCall);
     if (toolCall.name === "motion.rules.find") return findMotionRules(toolCall);
     if (toolCall.name === "motion.fields.list") return listMotionFields(toolCall);
     if (toolCall.name === "motion.templates.list") return listMotionTemplates(toolCall);
+    if (toolCall.name === "motion.rotation.set") {
+      options.port.breakHistoryMerge();
+      const { expectedRevision: _rev, fencingToken: _token, ...args } = toolCall.arguments;
+      void _rev;
+      void _token;
+      return executeMotionMutation(
+        toolCall,
+        context,
+        { kind: "motion.rotation.set", batchId: context.batchId ?? "", ...args },
+        {
+          changed: `已${args.operation === "create" ? "创建" : "更新"}对象 ${args.targetId} 的旋转规则。`,
+          noop: `对象 ${args.targetId} 的旋转规则无变化。`,
+          failed: `无法更新对象 ${args.targetId} 的旋转规则。`,
+        },
+      );
+    }
+    if (toolCall.name === "motion.style.upsert") {
+      options.port.breakHistoryMerge();
+      const { expectedRevision: _rev, fencingToken: _token, ...args } = toolCall.arguments;
+      void _rev;
+      void _token;
+      return executeMotionMutation(
+        toolCall,
+        context,
+        { kind: "motion.style.upsert", batchId: context.batchId ?? "", ...args },
+        {
+          changed: `已配置对象 ${args.targetId} 的样式规则「${args.rule.name}」。`,
+          noop: `对象 ${args.targetId} 的样式规则「${args.rule.name}」无变化。`,
+          failed: `无法配置对象 ${args.targetId} 的样式规则。`,
+        },
+      );
+    }
+    if (toolCall.name === "motion.preset.apply") {
+      options.port.breakHistoryMerge();
+      const { expectedRevision: _rev, fencingToken: _token, ...args } = toolCall.arguments;
+      void _rev;
+      void _token;
+      return executeMotionMutation(
+        toolCall,
+        context,
+        { kind: "motion.preset.apply", batchId: context.batchId ?? "", ...args },
+        {
+          changed: `已更新对象 ${args.targetId} 的预设/模板配置。`,
+          noop: `对象 ${args.targetId} 的预设/模板配置无变化。`,
+          failed: `无法应用动效预设/模板。`,
+        },
+      );
+    }
+    if (toolCall.name === "motion.rule.delete") {
+      options.port.breakHistoryMerge();
+      const { expectedRevision: _rev, fencingToken: _token, ...args } = toolCall.arguments;
+      void _rev;
+      void _token;
+      return executeMotionMutation(
+        toolCall,
+        context,
+        { kind: "motion.rule.delete", batchId: context.batchId ?? "", ...args },
+        {
+          changed: `已删除对象 ${args.targetId} 的 ${args.ruleKind} 规则。`,
+          noop: `对象 ${args.targetId} 的 ${args.ruleKind} 规则无变化。`,
+          failed: `无法删除对象 ${args.targetId} 的动效规则。`,
+        },
+      );
+    }
     if (toolCall.name === "connections.find") return findConnections(toolCall);
     if (toolCall.name === "connections.get") return getConnections(toolCall);
     if (toolCall.name === "connections.create") {
@@ -2191,13 +2367,15 @@ export function createEditorToolExecutor<TDocument>(
 
   return {
     execute,
+    canWrite,
     getDocumentRevision: () => snapshot().documentRevision,
     getDocumentNodeCount: () => snapshot().nodes.length,
     exportDocument: () => options.port.exportDocument(),
-    restoreDocument: (document) => options.port.restoreDocument(document),
-    rollbackLatestBatchEntry: (batchId) => options.port.rollbackLatestBatchEntry(batchId),
-    canUndoBatch: (batchId) => options.port.canUndoBatch(batchId),
-    undoBatch: (batchId) => options.port.undoBatch(batchId),
+    restoreDocument: (document) => (canWrite() ? options.port.restoreDocument(document) : false),
+    rollbackLatestBatchEntry: (batchId) =>
+      canWrite() ? options.port.rollbackLatestBatchEntry(batchId) : false,
+    canUndoBatch: (batchId) => (canWrite() ? options.port.canUndoBatch(batchId) : false),
+    undoBatch: (batchId) => (canWrite() ? options.port.undoBatch(batchId) : false),
     clearHighlights: () => options.port.clearHighlights(),
   };
 }

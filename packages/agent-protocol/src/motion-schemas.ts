@@ -1,14 +1,22 @@
 import type { FromSchema, JSONSchema } from "json-schema-to-ts";
 
-import { clarificationDataSchema } from "./schema-primitives.js";
+import { clarificationDataSchema, writeLeaseFencingTokenSchema } from "./schema-primitives.js";
 
 export const MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION = 5 as const;
+export const MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION = 6 as const;
 
 export const MOTION_READ_ONLY_EDITOR_TOOL_NAMES = [
   "motion.inspect",
   "motion.rules.find",
   "motion.fields.list",
   "motion.templates.list",
+] as const;
+
+export const MOTION_PERSISTENT_CANVAS_TOOL_NAMES = [
+  "motion.rotation.set",
+  "motion.style.upsert",
+  "motion.preset.apply",
+  "motion.rule.delete",
 ] as const;
 
 const nonEmptyStringSchema = { type: "string", minLength: 1 } as const;
@@ -168,15 +176,568 @@ export const motionTemplatesListToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const motionDeviceInputSchema = {
+  type: "object",
+  properties: {
+    connectionId: nonEmptyStringSchema,
+    deviceId: nonEmptyStringSchema,
+  },
+  required: ["connectionId", "deviceId"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const dataParameterValueSchema = {
+  anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }],
+} as const satisfies JSONSchema;
+
+const motionCalculationInputSchema = {
+  type: "object",
+  properties: {
+    device: motionDeviceInputSchema,
+    propertyId: nonEmptyStringSchema,
+    unit: { type: "string" },
+  },
+  required: ["device", "propertyId", "unit"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionCalculationSchema = {
+  type: "object",
+  properties: {
+    expression: { type: "string", minLength: 1, maxLength: 512 },
+    unit: { type: "string" },
+    inputs: {
+      type: "array",
+      maxItems: 7,
+      items: motionCalculationInputSchema,
+    },
+  },
+  required: ["expression", "unit", "inputs"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const motionConditionOperatorSchema = {
+  enum: [
+    "eq",
+    "ne",
+    "gt",
+    "gte",
+    "lt",
+    "lte",
+    "inside",
+    "outside",
+    "oneOf",
+    "noneOf",
+    "contains",
+    "excludes",
+    "starts",
+    "ends",
+    "available",
+    "unavailable",
+    "missing",
+    "bad",
+    "expired",
+  ],
+} as const satisfies JSONSchema;
+
+const motionConditionLeafSchema = {
+  type: "object",
+  properties: {
+    device: motionDeviceInputSchema,
+    propertyId: nonEmptyStringSchema,
+    type: { enum: ["number", "string", "boolean"] },
+    op: motionConditionOperatorSchema,
+    values: {
+      type: "array",
+      maxItems: 128,
+      items: dataParameterValueSchema,
+    },
+    openLeft: { type: "boolean" },
+    openRight: { type: "boolean" },
+    calculation: motionCalculationSchema,
+  },
+  required: ["device", "propertyId", "type", "op", "values"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const motionConditionGroupSchema = {
+  type: "object",
+  properties: {
+    op: { enum: ["all", "any", "not"] },
+    children: {
+      type: "array",
+      minItems: 1,
+      maxItems: 32,
+      items: { type: "object", additionalProperties: true },
+    },
+  },
+  required: ["op", "children"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionConditionSchema = {
+  anyOf: [motionConditionLeafSchema, motionConditionGroupSchema],
+} as const satisfies JSONSchema;
+
+export const motionTemporalTriggerSchema = {
+  type: "object",
+  properties: {
+    mode: { enum: ["continuous", "enter", "exit", "change", "delta", "crossUp", "crossDown"] },
+    exitThreshold: { type: "number" },
+    minDelta: { type: "number" },
+    windowSamples: { type: "integer", minimum: 2, maximum: 1024 },
+    pulseMs: { type: "number", exclusiveMinimum: 0, maximum: 86_400_000 },
+    enterMs: { type: "number", minimum: 0, maximum: 86_400_000 },
+    exitMs: { type: "number", minimum: 0, maximum: 86_400_000 },
+    holdMs: { type: "number", minimum: 0, maximum: 86_400_000 },
+    cooldownMs: { type: "number", minimum: 0, maximum: 86_400_000 },
+  },
+  required: ["mode"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionFallbackActionSchema = {
+  anyOf: [
+    { enum: ["stop", "restore", "hold", "alert"] },
+    {
+      type: "object",
+      properties: {
+        substitute: dataParameterValueSchema,
+      },
+      required: ["substitute"],
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
+export const motionInputFallbackSchema = {
+  type: "object",
+  properties: {
+    missingDevice: motionFallbackActionSchema,
+    missingField: motionFallbackActionSchema,
+    empty: motionFallbackActionSchema,
+    wrongType: motionFallbackActionSchema,
+    expired: motionFallbackActionSchema,
+    unmatched: motionFallbackActionSchema,
+  },
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionRotationFallbackSchema = {
+  type: "object",
+  properties: {
+    feedback: motionInputFallbackSchema,
+    parameter: motionInputFallbackSchema,
+  },
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionRotationTimingSchema = {
+  type: "object",
+  properties: {
+    delayMs: { type: "number", minimum: 0 },
+    intervalMs: { type: "number", minimum: 0 },
+    rate: { type: "number", exclusiveMinimum: 0 },
+    initialPercent: { type: "number", minimum: 0, maximum: 100 },
+    iterations: { type: "number", minimum: 0 },
+    alternate: { type: "boolean" },
+    easing: {
+      enum: [
+        "linear",
+        "easeIn",
+        "easeOut",
+        "easeInOut",
+        "sine",
+        "quadratic",
+        "cubic",
+        "quartic",
+        "exponential",
+        "steps",
+      ],
+    },
+    finish: { enum: ["hold", "reset"] },
+    stop: { enum: ["hold", "reset", "decelerate", "cycle", "position", "transition"] },
+    stopPercent: { type: "number", minimum: 0, maximum: 100 },
+    stopMs: { type: "number", exclusiveMinimum: 0 },
+    retrigger: { enum: ["restart", "ignore"] },
+  },
+  required: [
+    "delayMs",
+    "intervalMs",
+    "rate",
+    "initialPercent",
+    "iterations",
+    "alternate",
+    "easing",
+    "finish",
+    "stop",
+    "stopPercent",
+    "stopMs",
+    "retrigger",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionRotationTargetSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: { kind: { const: "marker" } },
+      required: ["kind"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        kind: { const: "impeller" },
+        partId: nonEmptyStringSchema,
+        version: nonEmptyStringSchema,
+      },
+      required: ["kind", "partId", "version"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        kind: { const: "valve" },
+        partId: nonEmptyStringSchema,
+        version: nonEmptyStringSchema,
+        mode: { enum: ["limits", "percent"] },
+        device: motionDeviceInputSchema,
+        closedPropertyId: nonEmptyStringSchema,
+      },
+      required: ["kind", "partId", "version", "mode"],
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
+export const motionRotationFeedbackSchema = {
+  type: "object",
+  properties: {
+    device: motionDeviceInputSchema,
+    propertyId: nonEmptyStringSchema,
+    running: dataParameterValueSchema,
+    offline: dataParameterValueSchema,
+  },
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionRotationParameterSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        source: { const: "constant" },
+        target: { const: "angle" },
+        value: { type: "number" },
+      },
+      required: ["source", "target", "value"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        source: { const: "direct" },
+        target: { enum: ["angle", "rpm"] },
+        device: motionDeviceInputSchema,
+        propertyId: nonEmptyStringSchema,
+        followMs: { type: "number", minimum: 0 },
+        followEasing: { const: "easeInOut" },
+      },
+      required: ["source", "target", "propertyId", "followMs"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        source: { const: "linear" },
+        target: { enum: ["angle", "rpm"] },
+        device: motionDeviceInputSchema,
+        propertyId: nonEmptyStringSchema,
+        followMs: { type: "number", minimum: 0 },
+        followEasing: { const: "easeInOut" },
+        inputStart: { type: "number" },
+        inputEnd: { type: "number" },
+        outputStart: { type: "number" },
+        outputEnd: { type: "number" },
+      },
+      required: [
+        "source",
+        "target",
+        "propertyId",
+        "followMs",
+        "inputStart",
+        "inputEnd",
+        "outputStart",
+        "outputEnd",
+      ],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        source: { enum: ["piecewise", "curve"] },
+        target: { enum: ["angle", "rpm"] },
+        device: motionDeviceInputSchema,
+        propertyId: nonEmptyStringSchema,
+        followMs: { type: "number", minimum: 0 },
+        followEasing: { const: "easeInOut" },
+        points: { type: "string", minLength: 1, maxLength: 2048 },
+      },
+      required: ["source", "target", "propertyId", "followMs", "points"],
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
+export const motionDirectionInputSchema = {
+  type: "object",
+  properties: {
+    device: motionDeviceInputSchema,
+    propertyId: nonEmptyStringSchema,
+    source: { enum: ["direct", "linear", "curve", "piecewise"] },
+    points: { type: "string", maxLength: 2048 },
+  },
+  required: ["device", "propertyId", "source", "points"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionRotationRulePatchSchema = {
+  type: "object",
+  properties: {
+    enabled: { type: "boolean" },
+    direction: { enum: ["clockwise", "counterclockwise"] },
+    rpm: { type: "number", minimum: 0 },
+    pivotX: { type: "number" },
+    pivotY: { type: "number" },
+    target: motionRotationTargetSchema,
+    feedback: motionRotationFeedbackSchema,
+    conditions: motionConditionSchema,
+    trigger: motionTemporalTriggerSchema,
+    parameter: motionRotationParameterSchema,
+    parameterPending: { const: true },
+    directionInput: motionDirectionInputSchema,
+    timing: motionRotationTimingSchema,
+    fallback: motionRotationFallbackSchema,
+  },
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionStyleRuleInputSchema = {
+  type: "object",
+  properties: {
+    id: nonEmptyStringSchema,
+    name: nonEmptyStringSchema,
+    priority: { type: "number" },
+    enabled: { type: "boolean" },
+    device: motionDeviceInputSchema,
+    propertyId: nonEmptyStringSchema,
+    equals: dataParameterValueSchema,
+    min: { type: "number" },
+    max: { type: "number" },
+    fill: { type: "string" },
+    stroke: { type: "string" },
+    strokeWidth: { type: "number", minimum: 0 },
+    opacity: { type: "number", minimum: 0, maximum: 1 },
+    visible: { type: "boolean" },
+    gradientTo: { type: "string" },
+    alternateWith: { type: "string" },
+    periodMs: { type: "number", minimum: 1 },
+    lamp: { type: "string" },
+    signalText: { type: "string" },
+    signalIcon: { type: "string" },
+    signalSlot: { enum: ["hot", "cold", "running", "abnormal"] },
+    stateImage: { type: "string" },
+    panelVisible: { type: "boolean" },
+    loadPercent: { type: "boolean" },
+    fallback: motionInputFallbackSchema,
+  },
+  required: ["id", "name", "priority", "enabled", "propertyId"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const motionPresetFieldMappingItemSchema = {
+  type: "object",
+  properties: {
+    from: nonEmptyStringSchema,
+    to: nonEmptyStringSchema,
+  },
+  required: ["from", "to"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionPresetApplySourceSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        kind: { const: "builtin" },
+        preset: { enum: ["pump", "tower", "marker", "valve_percent", "valve_limits"] },
+        enabled: { type: "boolean" },
+        direction: { enum: ["clockwise", "counterclockwise"] },
+        rpm: { type: "number", minimum: 0 },
+        pivotX: { type: "number" },
+        pivotY: { type: "number" },
+        feedback: motionRotationFeedbackSchema,
+        parameter: motionRotationParameterSchema,
+      },
+      required: ["kind", "preset"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        kind: { const: "library" },
+        entryId: nonEmptyStringSchema,
+        mode: { enum: ["adapt", "visual", "full"] },
+        merge: { enum: ["append", "replace", "overwrite"] },
+        fieldMapping: {
+          type: "array",
+          maxItems: 50,
+          items: motionPresetFieldMappingItemSchema,
+        },
+      },
+      required: ["kind", "entryId"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        kind: { const: "detach_template" },
+      },
+      required: ["kind"],
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
+const motionWriteCommonArguments = {
+  expectedRevision: documentRevisionSchema,
+  fencingToken: writeLeaseFencingTokenSchema,
+} as const;
+
+export const motionRotationSetToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.rotation.set" },
+    arguments: {
+      type: "object",
+      properties: {
+        targetId: nonEmptyStringSchema,
+        operation: { enum: ["create", "replace", "update"] },
+        rule: motionRotationRulePatchSchema,
+        clearFields: {
+          type: "array",
+          minItems: 1,
+          maxItems: 9,
+          uniqueItems: true,
+          items: {
+            enum: [
+              "target",
+              "feedback",
+              "conditions",
+              "trigger",
+              "parameter",
+              "parameterPending",
+              "directionInput",
+              "timing",
+              "fallback",
+            ],
+          },
+        },
+        ...motionWriteCommonArguments,
+      },
+      required: ["targetId", "operation", "rule", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionStyleUpsertToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.style.upsert" },
+    arguments: {
+      type: "object",
+      properties: {
+        targetId: nonEmptyStringSchema,
+        rule: motionStyleRuleInputSchema,
+        ...motionWriteCommonArguments,
+      },
+      required: ["targetId", "rule", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionPresetApplyToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.preset.apply" },
+    arguments: {
+      type: "object",
+      properties: {
+        targetId: nonEmptyStringSchema,
+        source: motionPresetApplySourceSchema,
+        ...motionWriteCommonArguments,
+      },
+      required: ["targetId", "source", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionRuleDeleteToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.rule.delete" },
+    arguments: {
+      type: "object",
+      properties: {
+        targetId: nonEmptyStringSchema,
+        ruleKind: motionRuleKindSchema,
+        ruleId: nonEmptyStringSchema,
+        ...motionWriteCommonArguments,
+      },
+      required: ["targetId", "ruleKind", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionPersistentModelToolCallSchema = {
+  anyOf: [
+    motionRotationSetToolCallSchema,
+    motionStyleUpsertToolCallSchema,
+    motionPresetApplyToolCallSchema,
+    motionRuleDeleteToolCallSchema,
+  ],
+} as const satisfies JSONSchema;
+
 export const motionModelToolCallSchema = {
   anyOf: [
     motionInspectToolCallSchema,
     motionRulesFindToolCallSchema,
     motionFieldsListToolCallSchema,
     motionTemplatesListToolCallSchema,
+    ...motionPersistentModelToolCallSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
 
+export type MotionPersistentModelToolCall = FromSchema<typeof motionPersistentModelToolCallSchema>;
 export type MotionModelToolCall = FromSchema<typeof motionModelToolCallSchema>;
 
 const scalarValueSchema = {
@@ -781,6 +1342,7 @@ const motionErrorDataSchema = {
       properties: {
         code: nonEmptyStringSchema,
         message: { type: "string", minLength: 1, maxLength: 500 },
+        details: { type: "object", additionalProperties: true },
       },
       required: ["code", "message"],
       additionalProperties: false,
@@ -947,16 +1509,86 @@ export const motionTemplatesListToolResultSchema = {
   ],
 } as const satisfies JSONSchema;
 
+export const motionMutationResultDataSchema = {
+  type: "object",
+  properties: {
+    previousDocumentRevision: documentRevisionSchema,
+    documentRevision: documentRevisionSchema,
+    targetId: nonEmptyStringSchema,
+    ruleKind: motionRuleKindSchema,
+    ruleId: nonEmptyStringSchema,
+    appliedSource: nonEmptyStringSchema,
+    templateRef: { anyOf: [motionTemplateRefSchema, { type: "null" }] },
+  },
+  required: ["previousDocumentRevision", "documentRevision", "targetId"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+function createMotionMutationToolResultSchema<const Name extends string>(name: Name) {
+  return {
+    anyOf: [
+      {
+        type: "object",
+        properties: {
+          ...motionResultEnvelopeProperties,
+          name: { const: name },
+          status: { enum: ["changed", "noop"] },
+          data: motionMutationResultDataSchema,
+        },
+        required: motionResultRequired,
+        additionalProperties: false,
+      },
+      {
+        type: "object",
+        properties: {
+          ...motionResultEnvelopeProperties,
+          name: { const: name },
+          status: { enum: motionFailureStatuses },
+          data: motionErrorDataSchema,
+        },
+        required: motionResultRequired,
+        additionalProperties: false,
+      },
+    ],
+  } as const satisfies JSONSchema;
+}
+
+export const motionRotationSetToolResultSchema =
+  createMotionMutationToolResultSchema("motion.rotation.set");
+export const motionStyleUpsertToolResultSchema =
+  createMotionMutationToolResultSchema("motion.style.upsert");
+export const motionPresetApplyToolResultSchema =
+  createMotionMutationToolResultSchema("motion.preset.apply");
+export const motionRuleDeleteToolResultSchema =
+  createMotionMutationToolResultSchema("motion.rule.delete");
+
+export const motionPersistentAgentEditorToolResultSchema = {
+  anyOf: [
+    motionRotationSetToolResultSchema,
+    motionStyleUpsertToolResultSchema,
+    motionPresetApplyToolResultSchema,
+    motionRuleDeleteToolResultSchema,
+  ],
+} as const satisfies JSONSchema;
+
 export const motionAgentEditorToolResultSchema = {
   anyOf: [
     motionInspectToolResultSchema,
     motionRulesFindToolResultSchema,
     motionFieldsListToolResultSchema,
     motionTemplatesListToolResultSchema,
+    ...motionPersistentAgentEditorToolResultSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
 
+export type MotionPersistentAgentEditorToolResult = FromSchema<
+  typeof motionPersistentAgentEditorToolResultSchema
+>;
 export type MotionAgentEditorToolResult = FromSchema<typeof motionAgentEditorToolResultSchema>;
+export type MotionMutationResultData = FromSchema<typeof motionMutationResultDataSchema>;
+export type MotionRotationRulePatch = FromSchema<typeof motionRotationRulePatchSchema>;
+export type MotionStyleRuleInput = FromSchema<typeof motionStyleRuleInputSchema>;
+export type MotionPresetApplySource = FromSchema<typeof motionPresetApplySourceSchema>;
 export type MotionInspectResultData = FromSchema<typeof motionInspectResultDataSchema>;
 export type MotionRulesFindResultData = FromSchema<typeof motionRulesFindResultDataSchema>;
 export type MotionFieldsListResultData = FromSchema<typeof motionFieldsListResultDataSchema>;

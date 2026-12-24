@@ -36,6 +36,10 @@ import {
   inspectNodeMotionForAgent,
   listMotionFieldsForAgent,
   listMotionTemplatesForAgent,
+  prepareMotionPresetApplyForAgent,
+  prepareMotionRotationSetForAgent,
+  prepareMotionRuleDeleteForAgent,
+  prepareMotionStyleUpsertForAgent,
   projectConnectionPortPose,
   selectClipboardSubgraph,
   type DataDeviceRealtimeItem,
@@ -43,9 +47,13 @@ import {
   type DeepReadonly,
   type EditorDocument,
   type MaterialItem,
+  type MotionAgentMutationResult,
+  type MotionPresetApplyInputSource,
   type MotionReport,
   type MotionSources,
   type ReadingDiagnostic,
+  type RotationRule,
+  type StyleRule,
 } from "@ek-aiot/2d-editor-core";
 
 import type { EditorController } from "../controller/editorController";
@@ -73,6 +81,7 @@ export interface CreateReactEditorToolPortOptions {
   controller: EditorController;
   highlight: ReactEditorToolHighlightPort;
   motion?: ReactEditorToolMotionSource;
+  canWrite?: () => boolean;
 }
 
 export type ReactEditorToolExecutor = AgentClientToolPort<EditorDocument>;
@@ -147,9 +156,36 @@ function historyOptions(batchId: string) {
   return { history: { batchId, source: "agent" as const } };
 }
 
+function executePreparedMotionMutation(
+  controller: EditorController,
+  options: ReturnType<typeof historyOptions>,
+  prepared: MotionAgentMutationResult,
+): EditorToolCommandResult {
+  if (!prepared.ok) {
+    return {
+      status: "failed",
+      reason: prepared.error.code,
+      message: prepared.error.message,
+      domainError: {
+        code: prepared.error.code,
+        message: prepared.error.message,
+        details: structuredClone(prepared.error.details),
+      },
+    };
+  }
+  if (prepared.noop || !prepared.command) return { status: "no-op" };
+  const result = normalizeCommandResult(controller.actions.execute(prepared.command, options));
+  if (result.status !== "changed") return result;
+  return {
+    status: "changed",
+    output: { ...result.output, motion: structuredClone(prepared.output) },
+  };
+}
+
 function executeControllerCommand(
   controller: EditorController,
   command: EditorToolCommand,
+  motion?: ReactEditorToolMotionSource,
 ): EditorToolCommandResult {
   if (command.kind === "selection.set") {
     return {
@@ -158,6 +194,43 @@ function executeControllerCommand(
   }
 
   const options = historyOptions(command.batchId);
+  if (
+    command.kind === "motion.rotation.set" ||
+    command.kind === "motion.style.upsert" ||
+    command.kind === "motion.preset.apply" ||
+    command.kind === "motion.rule.delete"
+  ) {
+    const snapshot = controller.getSnapshot();
+    const context = {
+      document: snapshot.document,
+      materials: snapshot.materials,
+      lookupDevice: motion?.lookupDevice,
+    };
+    const prepared =
+      command.kind === "motion.rotation.set"
+        ? prepareMotionRotationSetForAgent(context, {
+            targetId: command.targetId,
+            operation: command.operation,
+            rule: command.rule as Partial<RotationRule>,
+            ...(command.clearFields === undefined ? {} : { clearFields: command.clearFields }),
+          })
+        : command.kind === "motion.style.upsert"
+          ? prepareMotionStyleUpsertForAgent(context, {
+              targetId: command.targetId,
+              rule: command.rule as StyleRule,
+            })
+          : command.kind === "motion.preset.apply"
+            ? prepareMotionPresetApplyForAgent(context, {
+                targetId: command.targetId,
+                source: command.source as MotionPresetApplyInputSource,
+              })
+            : prepareMotionRuleDeleteForAgent(context, {
+                targetId: command.targetId,
+                ruleKind: command.ruleKind,
+                ...(command.ruleId === undefined ? {} : { ruleId: command.ruleId }),
+              });
+    return executePreparedMotionMutation(controller, options, prepared);
+  }
   if (command.kind === "nodes.create") {
     const material = controller
       .getSnapshot()
@@ -495,24 +568,44 @@ export function createReactEditorToolPort(
         },
       };
     },
+    canWrite: () => options.canWrite?.() ?? true,
     motion: {
       inspectNode: (nodeId) => inspectNodeMotionForAgent(motionContext(), nodeId),
       findRules: (query) => findMotionRulesForAgent(motionContext(), query),
       listFields: (input) => listMotionFieldsForAgent(motionContext(), input),
       listTemplates: (filter) => listMotionTemplatesForAgent(motionContext(), filter),
     },
-    executeCommand: (command) => executeControllerCommand(options.controller, command),
+    executeCommand: (command) => {
+      if (command.kind !== "selection.set" && !(options.canWrite?.() ?? true)) {
+        return {
+          status: "failed",
+          reason: "read_only_mode",
+          message: "Write operations are disabled in read-only or non-edit mode.",
+          domainError: {
+            code: "read_only_mode",
+            message: "Write operations are disabled in read-only or non-edit mode.",
+            details: {},
+          },
+        };
+      }
+      return executeControllerCommand(options.controller, command, options.motion);
+    },
     breakHistoryMerge: () => options.controller.actions.breakMerge(),
     exportDocument: () => options.controller.exportDocument(),
     restoreDocument: (document) =>
+      (options.canWrite?.() ?? true) &&
       options.controller.resetDocument(document, {
         lifecycleType: "reset",
         reason: "Agent document commit failed",
       }).status === "applied",
     rollbackLatestBatchEntry: (batchId) =>
+      (options.canWrite?.() ?? true) &&
       options.controller.actions.rollbackLatestBatchEntry(batchId).status === "changed",
-    canUndoBatch: (batchId) => options.controller.actions.canUndoBatch(batchId),
-    undoBatch: (batchId) => options.controller.actions.undoBatch(batchId).status === "changed",
+    canUndoBatch: (batchId) =>
+      (options.canWrite?.() ?? true) && options.controller.actions.canUndoBatch(batchId),
+    undoBatch: (batchId) =>
+      (options.canWrite?.() ?? true) &&
+      options.controller.actions.undoBatch(batchId).status === "changed",
     showHighlights: (request) => options.highlight.show(request),
     clearHighlights: () => options.highlight.clear(),
   };

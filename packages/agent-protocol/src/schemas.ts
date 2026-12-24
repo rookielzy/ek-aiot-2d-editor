@@ -7,7 +7,8 @@ import {
   writeLeaseFencingTokenSchema,
 } from "./schema-primitives.js";
 import {
-  MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION,
+  MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION,
+  MOTION_PERSISTENT_CANVAS_TOOL_NAMES,
   MOTION_READ_ONLY_EDITOR_TOOL_NAMES,
   motionAgentEditorToolResultSchema,
   motionModelToolCallSchema,
@@ -37,7 +38,7 @@ type WithAgentProtocolVersion<T, Version extends SupportedAgentProtocolVersion> 
 }
   ? Omit<T, "protocolVersion"> & { protocolVersion: Version }
   : never;
-export const AGENT_TOOL_CATALOG_VERSION = MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION;
+export const AGENT_TOOL_CATALOG_VERSION = MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION;
 export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "nodes.create",
   "pipes.create",
@@ -56,6 +57,7 @@ export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "history.undo",
   "history.redo",
   ...TOPOLOGY_PERSISTENT_CANVAS_TOOL_NAMES,
+  ...MOTION_PERSISTENT_CANVAS_TOOL_NAMES,
 ] as const;
 export const READ_ONLY_EDITOR_TOOL_NAMES = [
   "workspace.get_summary",
@@ -1282,6 +1284,8 @@ export const agentEditorToolCallV4Schema = agentEditorToolCallSchema;
 export type AgentEditorToolCallV4 = AgentEditorToolCall;
 export const agentEditorToolCallV5Schema = agentEditorToolCallSchema;
 export type AgentEditorToolCallV5 = AgentEditorToolCall;
+export const agentEditorToolCallV6Schema = agentEditorToolCallSchema;
+export type AgentEditorToolCallV6 = AgentEditorToolCall;
 export type ReadOnlyEditorToolName = (typeof READ_ONLY_EDITOR_TOOL_NAMES)[number];
 export type ReadOnlyEditorToolCall = Extract<AgentEditorToolCall, { name: ReadOnlyEditorToolName }>;
 export type PersistentCanvasToolName = (typeof PERSISTENT_CANVAS_TOOL_NAMES)[number];
@@ -1587,6 +1591,8 @@ export const agentEditorToolResultV4Schema = agentEditorToolResultSchema;
 export type AgentEditorToolResultV4 = AgentEditorToolResult;
 export const agentEditorToolResultV5Schema = agentEditorToolResultSchema;
 export type AgentEditorToolResultV5 = AgentEditorToolResult;
+export const agentEditorToolResultV6Schema = agentEditorToolResultSchema;
+export type AgentEditorToolResultV6 = AgentEditorToolResult;
 
 export const actionProposalSchema = {
   type: "object",

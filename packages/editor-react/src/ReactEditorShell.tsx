@@ -199,6 +199,7 @@ export type ReactEditorShellProps = {
   initialBindingValues?: BindingValues;
   initialMaterials?: MaterialItem[];
   mode?: EditorMode;
+  readOnly?: boolean;
   motionPaused?: boolean;
   hostAlarms?: HostAlarms;
   allowSimulation?: boolean;
@@ -241,6 +242,7 @@ type ReactEditorShellContentProps = Pick<
   ReactEditorShellProps,
   | "theme"
   | "mode"
+  | "readOnly"
   | "canPublishMaterial"
   | "onMaterialImport"
   | "motionPaused"
@@ -294,6 +296,7 @@ function ReactEditorShellContent({
   onMaterialImport,
   theme = "system",
   mode,
+  readOnly = false,
   motionPaused,
   hostAlarms,
   allowSimulation = true,
@@ -331,6 +334,8 @@ function ReactEditorShellContent({
   const snapshot = useEditorSnapshot();
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   const shellMode = mode ?? snapshot.mode;
   const [viewer, setViewer] = useState<MotionViewer>({});
   const [target, setTarget] = useState("");
@@ -369,7 +374,7 @@ function ReactEditorShellContent({
   const [dataModalOpen, setDataModalOpen] = useState(false);
   const resourcesOpen = panels?.resources ?? localResourcesOpen;
   const propertiesOpen = panels?.properties ?? localPropertiesOpen;
-  const editable = shellMode === EditorMode.EDIT;
+  const editable = shellMode === EditorMode.EDIT && !readOnly;
   const effectiveLeftPanelView = editable ? leftPanelView : "resources";
 
   const requestPanels = useCallback(
@@ -647,7 +652,7 @@ function ReactEditorShellContent({
   const resolvedLayout =
     layout ?? (shellMode === EditorMode.DISPLAY ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL);
   const fullLayout = resolvedLayout === EditorLayout.FULL;
-  const agentWorkspaceEnabled = Boolean(agentConfig && editable && fullLayout);
+  const agentWorkspaceEnabled = Boolean(agentConfig && shellMode === EditorMode.EDIT && fullLayout);
   const agentHighlight = useMemo<ReactEditorToolHighlightPort>(
     () => ({
       show(request) {
@@ -710,6 +715,7 @@ function ReactEditorShellContent({
     (operation) => {
       if (
         (modeRef.current ?? controller.getSnapshot().mode) !== EditorMode.EDIT ||
+        readOnlyRef.current ||
         !shellRoot.current?.isConnected
       ) {
         return undefined;
@@ -1295,7 +1301,7 @@ function ReactEditorShellContent({
                         ...extensionContext,
                         document,
                         mode: currentMode,
-                        editable: currentMode === EditorMode.EDIT,
+                        editable: currentMode === EditorMode.EDIT && !readOnlyRef.current,
                         selectedNodeIds: current.selectedNodeIds,
                         selectedNodes: current.selectedNodeIds.flatMap((id) =>
                           document.nodes.filter((node) => node.id === id),
@@ -2067,6 +2073,9 @@ function ReactEditorShellContent({
                                   controller={controller}
                                   highlight={agentHighlight}
                                   motion={agentMotionSource}
+                                  canWrite={() =>
+                                    editableRef.current && Boolean(shellRoot.current?.isConnected)
+                                  }
                                   messages={messages.agentWorkspace}
                                   mobileOpen={mobileAgentOpen}
                                   onMobileClose={closeMobileAgent}
@@ -2236,6 +2245,7 @@ export function ReactEditorShell(props: ReactEditorShellProps) {
         onMaterialImport={onMaterialImport}
         theme={props.theme}
         mode={props.mode}
+        readOnly={props.readOnly}
         motionPaused={props.motionPaused}
         hostAlarms={props.hostAlarms}
         allowSimulation={props.allowSimulation}

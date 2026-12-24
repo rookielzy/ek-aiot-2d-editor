@@ -19,12 +19,10 @@ const DEFAULT_RELEVANT_FACT_LIMIT = 6;
 
 const DEFAULT_SYSTEM_CONSTRAINTS =
   "Use only the curated Agent Tool Catalog. Observe before writing, use stable target IDs, " +
-  "respect document revisions, and request at most one state-changing editor tool per model " +
-  "continuation. Wait for its result before requesting the next state change. Never request " +
-  "arbitrary document replacement or Konva access. For read-only motion questions, clarify " +
-  "duplicate targets before diagnosing, distinguish missing speed, overridden rules, and paused " +
-  "playback, never speculate on unauthorized raw readings when valueVisible is false, never read " +
-  "credentials or issue device control commands, and ground repair suggestions in actual diagnostics.";
+  "respect document revisions, and request at most one state-changing editor tool per call. " +
+  "Never replace the document, access Konva, read credentials, or issue device commands. " +
+  "Clarify duplicates, omit raw readings when valueVisible is false, verify real motion " +
+  "parts/fields/units before editing (never guess), disclose failures, and confirm rule deletes.";
 
 const DEFAULT_AGENT_TOOL_CATALOG = [
   ...agentPlanToolCallSchema.anyOf.map((schema) => schema.properties.name.const),

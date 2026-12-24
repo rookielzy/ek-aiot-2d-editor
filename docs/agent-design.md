@@ -78,6 +78,13 @@ Agent 只能调用结构化领域工具。画布写入最终落到现有 EditorS
 - 诊断原因明确区分缺转速（`missing_speed`）、被覆盖（`rule_overridden`）、已暂停（`playback_paused`）、静态/减少运动、缺部件、条件延迟、授权暂停（`auth_paused`）与原值受限（`value_redacted`），并给出基于实际诊断的修复建议；
 - 严格遵守只读与隐私边界：无权读取原值时省略 `value`、`degrees`、`current` 与非恒定 `parameter.value`，仅返回获准状态摘要；连接摘要仅包含 `id`、`name`、`enabled`，不暴露 `credentialRef`、`auth`、`headers` 或 `baseUrl`；纯查询回合不创建执行批次、不申请写执行租约、不调用文档提交，也不下发设备控制指令。
 
+### 2.6 第四个后续增量：单项动效创建、修改与删除（Catalog v6）
+
+- 工具目录版本 6 在 envelope 版本 1/2 上新增四项语义化持久动效写工具：`motion.rotation.set`、`motion.style.upsert`、`motion.preset.apply`、`motion.rule.delete`（保留 Catalog v4/v5 兼容常量与校验器）；
+- 四项写工具全部纳入 `PERSISTENT_CANVAS_TOOL_NAMES`，自动复用 server-owned `fencingToken`、写执行租约、执行批次、宿主 `DocumentCommitAdapter`、执行回执与批次撤销；`motion.rule.delete` 默认基础风险为 `approval_required`，必须先经用户批准精确操作提案，目标（含 `ruleId`）或文档 revision 变化即触发 `stale_approval`；
+- Vue 与 React 双壳共享 `editor-core` 的 `prepareMotionRotationSetForAgent`、`prepareMotionStyleUpsertForAgent`、`prepareMotionPresetApplyForAgent`、`prepareMotionRuleDeleteForAgent`，严格核对真实部件、数据源连接、设备、字段类型、单位与枚举值，受控计算调用 `calculate()` 校验表达式语法、单位兼容与字面除零，禁止猜测缺项；最终全部落到正式命令与 Schema v6 校验；
+- 双壳新增可选 `readOnly` 属性（`editable = mode === "edit" && !readOnly`），并在 `AgentClient`、`EditorToolExecutor` 与壳层 `EditorToolPort` 三层同时强制 `canWrite()` 写守卫：只读编辑与非编辑模式拒绝任何持久写操作（返回 `read_only_mode`），只读查询（如 `motion.inspect`）仍可正常工作且 React 切换 `readOnly` 不重建 `AgentClient`。
+
 ## 3. 总体架构
 
 ```mermaid

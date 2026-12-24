@@ -101,6 +101,10 @@ describe("Model Context Projection", () => {
         "motion.rules.find",
         "motion.fields.list",
         "motion.templates.list",
+        "motion.rotation.set",
+        "motion.style.upsert",
+        "motion.preset.apply",
+        "motion.rule.delete",
       ]),
     );
     expect(projection.rollingSummary.coveredEventCursor).toBe("2");

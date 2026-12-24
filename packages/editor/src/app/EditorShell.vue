@@ -163,6 +163,7 @@ const props = withDefaults(
     toolbarActions?: readonly EditorToolbarAction[];
     panels?: EditorShellPanels;
     mode?: EditorModeValue;
+    readOnly?: boolean;
     motionPaused?: boolean;
     hostAlarms?: HostAlarms;
     allowSimulation?: boolean;
@@ -195,6 +196,7 @@ const props = withDefaults(
     panels: undefined,
     allowSimulation: true,
     mode: EditorMode.EDIT,
+    readOnly: false,
     hostAlarms: undefined,
     motionViewer: undefined,
     canReadMotionValue: undefined,
@@ -320,7 +322,7 @@ const resolvedLayout = computed<EditorLayoutValue>(() => {
   if (props.layout) return props.layout;
   return props.mode === EditorMode.DISPLAY ? EditorLayout.CANVAS_ONLY : EditorLayout.FULL;
 });
-const editable = computed(() => props.mode === EditorMode.EDIT);
+const editable = computed(() => props.mode === EditorMode.EDIT && !props.readOnly);
 const agentWorkspaceEnabled = computed(
   () =>
     resolvedAgentConfig.value.enabled &&
@@ -763,6 +765,7 @@ watch(
       editorTools: createEditorToolExecutor({
         store,
         highlight: agentHighlightPort,
+        canWrite: () => editable.value && Boolean(shellRoot.value?.isConnected),
         motion: {
           inspectMotion: (id) => stageHandle.value?.inspectMotion?.(id),
           getReadings: () => dataSourcesRuntime.readingDiagnostics.value,

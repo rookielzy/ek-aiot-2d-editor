@@ -50,6 +50,10 @@ export const AGENT_TOOL_BASE_RISKS: Readonly<Record<PersistentCanvasToolName, Ag
     "connections.reconnect": "auto",
     "connections.reroute": "auto",
     "connections.create_branch": "auto",
+    "motion.rotation.set": "auto",
+    "motion.style.upsert": "auto",
+    "motion.preset.apply": "auto",
+    "motion.rule.delete": "approval_required",
   });
 
 function expectedRevision(toolCall: PersistentCanvasToolCall): number {
@@ -58,6 +62,21 @@ function expectedRevision(toolCall: PersistentCanvasToolCall): number {
 
 function impactSummary(toolCall: PersistentCanvasToolCall, affected: number): string {
   if (toolCall.name === "nodes.delete") return `将删除 ${affected} 个对象。`;
+  if (toolCall.name === "motion.rule.delete") {
+    const ruleLabel = toolCall.arguments.ruleId
+      ? `${toolCall.arguments.ruleKind} (${toolCall.arguments.ruleId})`
+      : toolCall.arguments.ruleKind;
+    return `将删除对象 ${toolCall.arguments.targetId} 的动效规则 ${ruleLabel}。`;
+  }
+  if (toolCall.name === "motion.rotation.set") {
+    return `将${toolCall.arguments.operation === "create" ? "创建" : "修改"}对象 ${toolCall.arguments.targetId} 的旋转动效规则。`;
+  }
+  if (toolCall.name === "motion.style.upsert") {
+    return `将配置对象 ${toolCall.arguments.targetId} 的样式规则「${toolCall.arguments.rule.name}」。`;
+  }
+  if (toolCall.name === "motion.preset.apply") {
+    return `将更新对象 ${toolCall.arguments.targetId} 的动效预设/模板配置。`;
+  }
   if (
     toolCall.name === "nodes.create" ||
     toolCall.name === "pipes.create" ||

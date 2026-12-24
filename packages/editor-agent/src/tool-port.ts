@@ -302,6 +302,14 @@ export interface EditorToolCommandDomainError {
   details: Readonly<Record<string, unknown>>;
 }
 
+export interface EditorToolCommandMotionOutput {
+  targetId: string;
+  ruleKind?: string;
+  ruleId?: string;
+  appliedSource?: string;
+  templateRef?: { id: string; version: string } | null;
+}
+
 export interface EditorToolCommandOutput {
   nodeId?: string;
   pipeId?: string;
@@ -312,6 +320,7 @@ export interface EditorToolCommandOutput {
   affectedNodeIds?: readonly string[];
   affectedConnectionIds?: readonly string[];
   affectedRouteNodeIds?: readonly string[];
+  motion?: EditorToolCommandMotionOutput;
 }
 
 export type EditorToolCommand =
@@ -430,7 +439,27 @@ export type EditorToolCommand =
   | (EditorToolCommandBase & {
       kind: "history.redo";
       target: EditorToolHistoryTarget;
-    });
+    })
+  | (EditorToolCommandBase &
+      Omit<
+        Extract<AgentEditorToolCall, { name: "motion.rotation.set" }>["arguments"],
+        "expectedRevision" | "fencingToken"
+      > & { kind: "motion.rotation.set" })
+  | (EditorToolCommandBase &
+      Omit<
+        Extract<AgentEditorToolCall, { name: "motion.style.upsert" }>["arguments"],
+        "expectedRevision" | "fencingToken"
+      > & { kind: "motion.style.upsert" })
+  | (EditorToolCommandBase &
+      Omit<
+        Extract<AgentEditorToolCall, { name: "motion.preset.apply" }>["arguments"],
+        "expectedRevision" | "fencingToken"
+      > & { kind: "motion.preset.apply" })
+  | (EditorToolCommandBase &
+      Omit<
+        Extract<AgentEditorToolCall, { name: "motion.rule.delete" }>["arguments"],
+        "expectedRevision" | "fencingToken"
+      > & { kind: "motion.rule.delete" });
 
 export type EditorToolCommandResult =
   | {
@@ -478,6 +507,7 @@ export interface EditorToolMotionPort {
 
 export interface EditorToolPort<TDocument = unknown> {
   getSnapshot(): EditorToolSnapshot;
+  canWrite?(): boolean;
   motion?: EditorToolMotionPort;
   executeCommand(command: EditorToolCommand): EditorToolCommandResult;
   breakHistoryMerge(): void;
@@ -499,6 +529,7 @@ export interface AgentClientToolPort<TDocument = unknown> {
     candidate: AgentEditorToolCall,
     context?: AgentClientToolExecutionContext,
   ): AgentEditorToolResult;
+  canWrite?(): boolean;
   getDocumentRevision?(): number;
   getDocumentNodeCount(): number;
   exportDocument?(): TDocument;

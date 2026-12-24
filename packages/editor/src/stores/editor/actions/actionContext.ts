@@ -165,7 +165,10 @@ function selectedIds(context: EditorActionContext): string[] {
 }
 
 export function createEditorActions(context: EditorActionContext) {
-  const executeMotionCommand = (command: DocumentCommand) => execute(context, () => command);
+  const executeMotionCommand = (
+    command: DocumentCommand,
+    options: CommandManagerExecuteOptions = {},
+  ) => execute(context, () => command, options);
   return {
     setCanvasSizeMode: (mode: EditorDocument["canvas"]["sizeMode"]) =>
       execute(context, () => createSetCanvasSizeModeCommand(mode)),

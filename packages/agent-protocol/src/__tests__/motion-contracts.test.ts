@@ -3,21 +3,29 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
+  MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION,
   MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION,
+  MOTION_PERSISTENT_CANVAS_TOOL_NAMES,
   MOTION_READ_ONLY_EDITOR_TOOL_NAMES,
   PERSISTENT_CANVAS_TOOL_NAMES,
   READ_ONLY_EDITOR_TOOL_NAMES,
   TOPOLOGY_AGENT_TOOL_CATALOG_VERSION,
   agentEditorToolCallSchema,
   agentEditorToolCallV5Schema,
+  agentEditorToolCallV6Schema,
   agentEditorToolResultSchema,
   agentEditorToolResultV5Schema,
+  agentEditorToolResultV6Schema,
+  agentToolAffectedObjectCount,
   isPersistentCanvasToolCall,
   isReadOnlyEditorToolCall,
   parseAgentEditorToolCall,
   parseAgentEditorToolCallV5,
+  parseAgentEditorToolCallV6,
   parseAgentEditorToolResult,
   parseAgentEditorToolResultV5,
+  parseAgentEditorToolResultV6,
+  persistentCanvasToolTargetIds,
 } from "../index";
 
 const motionCalls = [
@@ -72,19 +80,26 @@ const motionCalls = [
   },
 ] as const;
 
-describe("active Agent tool catalog v5 motion inspection contracts", () => {
-  it("activates catalog v5 with read-only motion inspection tools and keeps topology constant at v4", () => {
+describe("active Agent tool catalog v6 motion inspection & edit contracts", () => {
+  it("activates catalog v6 with read-only + persistent motion tools and preserves v4/v5 constants", () => {
     expect(AGENT_PROTOCOL_VERSION).toBe(1);
     expect(TOPOLOGY_AGENT_TOOL_CATALOG_VERSION).toBe(4);
     expect(MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION).toBe(5);
-    expect(AGENT_TOOL_CATALOG_VERSION).toBe(5);
+    expect(MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION).toBe(6);
+    expect(AGENT_TOOL_CATALOG_VERSION).toBe(6);
 
     expect(agentEditorToolCallV5Schema).toBe(agentEditorToolCallSchema);
     expect(agentEditorToolResultV5Schema).toBe(agentEditorToolResultSchema);
+    expect(agentEditorToolCallV6Schema).toBe(agentEditorToolCallSchema);
+    expect(agentEditorToolResultV6Schema).toBe(agentEditorToolResultSchema);
 
     for (const toolName of MOTION_READ_ONLY_EDITOR_TOOL_NAMES) {
       expect(READ_ONLY_EDITOR_TOOL_NAMES).toContain(toolName);
       expect(PERSISTENT_CANVAS_TOOL_NAMES).not.toContain(toolName);
+    }
+    for (const toolName of MOTION_PERSISTENT_CANVAS_TOOL_NAMES) {
+      expect(PERSISTENT_CANVAS_TOOL_NAMES).toContain(toolName);
+      expect(READ_ONLY_EDITOR_TOOL_NAMES).not.toContain(toolName);
     }
   });
 
@@ -397,5 +412,190 @@ describe("active Agent tool catalog v5 motion inspection contracts", () => {
       },
     } as const;
     expect(parseAgentEditorToolResult(templatesResult)).toEqual(templatesResult);
+  });
+
+  it("parses all 4 persistent motion edit tools with fencing, revision, and single-target impact", () => {
+    const persistentCalls = [
+      {
+        toolCallId: "motion-rot-1",
+        name: "motion.rotation.set",
+        arguments: {
+          targetId: "pump-1",
+          operation: "create",
+          rule: {
+            enabled: true,
+            direction: "clockwise",
+            rpm: 30,
+            pivotX: 50,
+            pivotY: 50,
+            target: { kind: "impeller", partId: "impeller-1", version: "1" },
+            conditions: {
+              op: "all",
+              children: [
+                {
+                  device: { connectionId: "conn-1", deviceId: "dev-1" },
+                  propertyId: "actualPower",
+                  type: "number",
+                  op: "gt",
+                  values: [0.5],
+                  calculation: {
+                    expression: "A / B",
+                    unit: "kW",
+                    inputs: [
+                      {
+                        device: { connectionId: "conn-1", deviceId: "dev-1" },
+                        propertyId: "ratedPower",
+                        unit: "kW",
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+            parameter: {
+              source: "piecewise",
+              target: "rpm",
+              propertyId: "freq",
+              followMs: 200,
+              points: "0,20,0;20,50,30;50,100,60",
+            },
+            directionInput: {
+              device: { connectionId: "conn-1", deviceId: "dev-1" },
+              propertyId: "dir",
+              source: "direct",
+              points: "",
+            },
+          },
+          expectedRevision: 3,
+          fencingToken: 7,
+        },
+      },
+      {
+        toolCallId: "motion-style-1",
+        name: "motion.style.upsert",
+        arguments: {
+          targetId: "pump-1",
+          rule: {
+            id: "fault-red",
+            name: "故障红",
+            priority: 100,
+            enabled: true,
+            propertyId: "fault",
+            equals: true,
+            fill: "#dc2626",
+          },
+          expectedRevision: 3,
+          fencingToken: 7,
+        },
+      },
+      {
+        toolCallId: "motion-preset-1",
+        name: "motion.preset.apply",
+        arguments: {
+          targetId: "pump-1",
+          source: {
+            kind: "library",
+            entryId: "tpl-pump",
+            mode: "adapt",
+            merge: "overwrite",
+            fieldMapping: [{ from: "speed", to: "rpm" }],
+          },
+          expectedRevision: 3,
+          fencingToken: 7,
+        },
+      },
+      {
+        toolCallId: "motion-delete-1",
+        name: "motion.rule.delete",
+        arguments: {
+          targetId: "pump-1",
+          ruleKind: "styles",
+          ruleId: "fault-red",
+          expectedRevision: 3,
+          fencingToken: 7,
+        },
+      },
+    ] as const;
+
+    for (const toolCall of persistentCalls) {
+      const parsed = parseAgentEditorToolCall(toolCall);
+      expect(parseAgentEditorToolCallV6(toolCall)).toEqual(parsed);
+      expect(isPersistentCanvasToolCall(parsed)).toBe(true);
+      expect(isReadOnlyEditorToolCall(parsed)).toBe(false);
+      expect(persistentCanvasToolTargetIds(parsed)).toEqual(["pump-1"]);
+      expect(agentToolAffectedObjectCount(parsed)).toBe(1);
+    }
+
+    const changedResult = {
+      toolCallId: "motion-rot-1",
+      name: "motion.rotation.set",
+      status: "changed",
+      summary: "已创建泵旋转规则。",
+      data: {
+        previousDocumentRevision: 3,
+        documentRevision: 4,
+        targetId: "pump-1",
+        ruleKind: "rotation",
+        templateRef: null,
+      },
+    } as const;
+    expect(parseAgentEditorToolResult(changedResult)).toEqual(changedResult);
+    expect(parseAgentEditorToolResultV6(changedResult)).toEqual(changedResult);
+
+    const errorWithDetails = {
+      toolCallId: "motion-rot-1",
+      name: "motion.rotation.set",
+      status: "failed",
+      summary: "单位不兼容。",
+      data: {
+        documentRevision: 3,
+        error: {
+          code: "incompatible_motion_unit",
+          message: "kW cannot be divided by °C",
+          details: { field: "ratedPower", expectedUnit: "kW", actualUnit: "°C" },
+        },
+      },
+    } as const;
+    expect(parseAgentEditorToolResult(errorWithDetails)).toEqual(errorWithDetails);
+  });
+
+  it("rejects persistent motion edit calls missing fencingToken or expectedRevision or containing extra properties", () => {
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-rot-1",
+        name: "motion.rotation.set",
+        arguments: {
+          targetId: "pump-1",
+          operation: "create",
+          rule: { enabled: true, direction: "clockwise", rpm: 30, pivotX: 50, pivotY: 50 },
+          expectedRevision: 1,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-rot-2",
+        name: "motion.rule.delete",
+        arguments: {
+          targetId: "pump-1",
+          ruleKind: "rotation",
+          fencingToken: 1,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-preset-1",
+        name: "motion.preset.apply",
+        arguments: {
+          targetId: "pump-1",
+          source: { kind: "detach_template", extra: true },
+          expectedRevision: 1,
+          fencingToken: 1,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
   });
 });

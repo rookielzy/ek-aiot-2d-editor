@@ -499,6 +499,7 @@ export function planMotionEntry(
   materials: Materials,
   lookup: DeviceLookup,
   publishFrom?: string,
+  options: CopyOptions = {},
 ) {
   const doc = cloneEditorDocument(document);
   const saved = doc.canvas.motion?.library?.find((x) => x.id === id);
@@ -522,7 +523,7 @@ export function planMotionEntry(
     entry.device,
     materials,
     lookup,
-    { merge: "overwrite" },
+    { merge: "overwrite", ...options },
     entry,
     publishFrom === undefined ? undefined : saved.version,
   );

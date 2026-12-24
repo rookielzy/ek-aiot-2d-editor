@@ -286,7 +286,7 @@ describe("react playground App host wiring", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       Response.json({
         protocolVersion: 2,
-        toolCatalogVersion: 5,
+        toolCatalogVersion: 6,
         capabilities: {
           rawReasoning: true,
           thinking: {
@@ -307,7 +307,7 @@ describe("react playground App host wiring", () => {
       );
       await agent?.transport?.negotiateCapabilities({
         supportedProtocolVersions: [1, 2],
-        toolCatalogVersion: 5,
+        toolCatalogVersion: 6,
       });
       expect(fetchSpy).toHaveBeenCalledWith(
         "/api/agent/v1/capabilities",

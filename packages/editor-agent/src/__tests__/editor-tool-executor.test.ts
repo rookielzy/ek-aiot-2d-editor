@@ -1429,3 +1429,243 @@ describe("EditorToolExecutor motion inspection (catalog v5)", () => {
     });
   });
 });
+
+describe("EditorToolExecutor motion edits and read-only guard (catalog v6)", () => {
+  function motionWriteFixture(options?: { canWrite?: boolean }) {
+    let revision = 4;
+    let writable = options?.canWrite ?? true;
+    const executeCommand = vi.fn((command: { kind: string }) => {
+      if (command.kind === "motion.rotation.set") {
+        revision += 1;
+        return {
+          status: "changed" as const,
+          output: { motion: { targetId: "pump-1", ruleKind: "rotation", templateRef: null } },
+        };
+      }
+      if (command.kind === "motion.style.upsert") {
+        return {
+          status: "failed" as const,
+          reason: "domain",
+          message: "unit mismatch",
+          domainError: {
+            code: "incompatible_motion_unit",
+            message: "字段 unit 不兼容",
+            details: { propertyId: "temp", actualUnit: "°C" },
+          },
+        };
+      }
+      if (command.kind === "motion.preset.apply") {
+        revision += 1;
+        return {
+          status: "changed" as const,
+          output: {
+            motion: {
+              targetId: "pump-1",
+              appliedSource: "library:template:tpl-1",
+              templateRef: { id: "tpl-1", version: "2" },
+            },
+          },
+        };
+      }
+      if (command.kind === "motion.rule.delete") {
+        revision += 1;
+        return {
+          status: "changed" as const,
+          output: { motion: { targetId: "pump-1", ruleKind: "styles", ruleId: "fault-red" } },
+        };
+      }
+      return { status: "no-op" as const };
+    });
+    const breakHistoryMerge = vi.fn();
+    const canUndoBatch = vi.fn(() => true);
+    const undoBatch = vi.fn(() => true);
+    const port: EditorToolPort<{ id: string; revision: number }> = {
+      getSnapshot: () => ({
+        documentRevision: revision,
+        snapshotRevision: revision,
+        nodes: [toolNode("pump-1", "循环泵", 10)],
+        selectedNodeIds: [],
+        materials: [],
+        canvas: toolCanvas,
+        snapping: { enabled: false },
+        history: { canUndo: false, canRedo: false, undoTarget: null, redoTarget: null },
+      }),
+      canWrite: () => writable,
+      executeCommand,
+      breakHistoryMerge,
+      exportDocument: () => ({ id: "doc-1", revision }),
+      restoreDocument: vi.fn(() => true),
+      rollbackLatestBatchEntry: vi.fn(() => true),
+      canUndoBatch,
+      undoBatch,
+      showHighlights: vi.fn(),
+      clearHighlights: vi.fn(),
+    };
+    return {
+      port,
+      executor: createEditorToolExecutor({ port }),
+      executeCommand,
+      breakHistoryMerge,
+      canUndoBatch,
+      undoBatch,
+      setWritable: (next: boolean) => {
+        writable = next;
+      },
+    };
+  }
+
+  it("executes motion write tools, surfaces domainError details, and rejects stale revisions", () => {
+    const fixture = motionWriteFixture();
+
+    const changed = fixture.executor.execute(
+      {
+        toolCallId: "rot-1",
+        name: "motion.rotation.set",
+        arguments: {
+          targetId: "pump-1",
+          operation: "create",
+          rule: { enabled: true, direction: "clockwise", rpm: 30, pivotX: 50, pivotY: 50 },
+          expectedRevision: 4,
+          fencingToken: 1,
+        },
+      },
+      { batchId: "batch-1" },
+    );
+    expect(changed).toMatchObject({
+      name: "motion.rotation.set",
+      status: "changed",
+      data: {
+        previousDocumentRevision: 4,
+        documentRevision: 5,
+        targetId: "pump-1",
+        ruleKind: "rotation",
+        templateRef: null,
+      },
+    });
+
+    const stale = fixture.executor.execute(
+      {
+        toolCallId: "rot-stale",
+        name: "motion.rotation.set",
+        arguments: {
+          targetId: "pump-1",
+          operation: "update",
+          rule: { rpm: 40 },
+          expectedRevision: 4,
+          fencingToken: 1,
+        },
+      },
+      { batchId: "batch-1" },
+    );
+    expect(stale).toMatchObject({
+      status: "revision_conflict",
+      data: { documentRevision: 5, error: { code: "stale_revision" } },
+    });
+
+    const domainFailure = fixture.executor.execute(
+      {
+        toolCallId: "style-fail",
+        name: "motion.style.upsert",
+        arguments: {
+          targetId: "pump-1",
+          rule: {
+            id: "fault-red",
+            name: "故障红",
+            priority: 100,
+            enabled: true,
+            propertyId: "temp",
+          },
+          expectedRevision: 5,
+          fencingToken: 1,
+        },
+      },
+      { batchId: "batch-1" },
+    );
+    expect(domainFailure).toMatchObject({
+      status: "failed",
+      data: {
+        documentRevision: 5,
+        error: {
+          code: "incompatible_motion_unit",
+          details: { propertyId: "temp", actualUnit: "°C" },
+        },
+      },
+    });
+
+    const preset = fixture.executor.execute(
+      {
+        toolCallId: "preset-1",
+        name: "motion.preset.apply",
+        arguments: {
+          targetId: "pump-1",
+          source: { kind: "library", entryId: "tpl-1" },
+          expectedRevision: 5,
+          fencingToken: 1,
+        },
+      },
+      { batchId: "batch-1" },
+    );
+    expect(preset).toMatchObject({
+      status: "changed",
+      data: {
+        previousDocumentRevision: 5,
+        documentRevision: 6,
+        appliedSource: "library:template:tpl-1",
+        templateRef: { id: "tpl-1", version: "2" },
+      },
+    });
+
+    const deleted = fixture.executor.execute(
+      {
+        toolCallId: "del-1",
+        name: "motion.rule.delete",
+        arguments: {
+          targetId: "pump-1",
+          ruleKind: "styles",
+          ruleId: "fault-red",
+          expectedRevision: 6,
+          fencingToken: 1,
+        },
+      },
+      { batchId: "batch-1" },
+    );
+    expect(deleted).toMatchObject({
+      status: "changed",
+      data: {
+        previousDocumentRevision: 6,
+        documentRevision: 7,
+        ruleKind: "styles",
+        ruleId: "fault-red",
+      },
+    });
+  });
+
+  it("rejects persistent writes and disables batch undo when canWrite returns false", () => {
+    const fixture = motionWriteFixture({ canWrite: false });
+
+    const rejected = fixture.executor.execute(
+      {
+        toolCallId: "ro-rot",
+        name: "motion.rotation.set",
+        arguments: {
+          targetId: "pump-1",
+          operation: "create",
+          rule: { enabled: true, direction: "clockwise", rpm: 30, pivotX: 50, pivotY: 50 },
+          expectedRevision: 4,
+          fencingToken: 1,
+        },
+      },
+      { batchId: "batch-ro" },
+    );
+    expect(rejected).toMatchObject({
+      status: "rejected",
+      data: { documentRevision: 4, error: { code: "read_only_mode" } },
+    });
+    expect(fixture.breakHistoryMerge).not.toHaveBeenCalled();
+    expect(fixture.executeCommand).not.toHaveBeenCalled();
+    expect(fixture.executor.canUndoBatch?.("batch-ro")).toBe(false);
+    expect(fixture.executor.undoBatch?.("batch-ro")).toBe(false);
+    expect(fixture.canUndoBatch).not.toHaveBeenCalled();
+    expect(fixture.undoBatch).not.toHaveBeenCalled();
+  });
+});

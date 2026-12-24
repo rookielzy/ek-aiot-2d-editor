@@ -5,6 +5,7 @@ import type { AgentEditorToolCall } from "./schemas.js";
 export function persistentCanvasToolTargetIds(toolCall: AgentEditorToolCall): string[] {
   if (!isPersistentCanvasToolCall(toolCall)) return [];
   if ("targetIds" in toolCall.arguments) return [...toolCall.arguments.targetIds].sort();
+  if ("targetId" in toolCall.arguments) return [toolCall.arguments.targetId];
   if (toolCall.name === "connections.create") {
     return [
       ...new Set([toolCall.arguments.source.nodeId, toolCall.arguments.target.nodeId]),

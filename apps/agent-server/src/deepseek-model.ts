@@ -80,6 +80,14 @@ const TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
     "Read-only listing of bindable device fields, effective sources, and safe connection summaries (no credentials) for a resolved object or explicit device. Redacts raw values when unauthorized.",
   "motion.templates.list":
     "Read-only listing of motion presets and shared templates, including reference counts, version mismatches, and missing template references.",
+  "motion.rotation.set":
+    "Create, replace, or update one node's rotation rule (impeller/valve/marker/body, feedback, conditions with safe arithmetic calculations, temporal trigger, parameter mappings, directionInput, timing, and fallback). Inspect real parts, fields, units, and enums first; never guess missing items. Uses formal commands, write lease, and host document commit.",
+  "motion.style.upsert":
+    "Create or update one style rule by rule.id on a colorable or state-capable node. Verify real devices, field types, and enum entries first; never guess missing fields.",
+  "motion.preset.apply":
+    "Apply a verified builtin motion preset, apply an existing document library preset or shared template (preserving or adapting real inputs), or detach a node from a shared template.",
+  "motion.rule.delete":
+    "Delete one specific motion rule on a node (requires ruleId for styles, events, and transform; omits ruleId for singleton rules). Always requires explicit user confirmation bound to target, arguments, and document revision.",
 });
 
 export interface CreateDeepSeekModelOptions {

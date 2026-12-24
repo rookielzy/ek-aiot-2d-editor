@@ -1076,5 +1076,118 @@ export function defineEditorToolPortContract<TDocument>(
 
       expect(harness.port.getSnapshot().documentRevision).toBe(revisionBefore);
     });
+
+    it("supports catalog v6 single-item motion mutation and batch undo on rect nodes", () => {
+      const harness = options.createHarness();
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const startRevision = harness.port.getSnapshot().documentRevision;
+
+      const createdNode = executor.execute(
+        {
+          toolCallId: "motion-rect-node",
+          name: "nodes.create",
+          arguments: {
+            materialType: "rect",
+            worldPosition: { x: 260, y: 120 },
+            expectedRevision: startRevision,
+            fencingToken: 1,
+          },
+        },
+        { batchId: "motion-setup-batch" },
+      );
+      expect(createdNode.status).toBe("changed");
+      const rectId =
+        harness.port.getSnapshot().nodes.find((node) => node.type === "rect")?.id ?? "";
+      expect(rectId).toBeTruthy();
+
+      const batchId = "motion-edit-contract-batch";
+      const baseRevision = harness.port.getSnapshot().documentRevision;
+      const created = executor.execute(
+        {
+          toolCallId: "motion-rot-create",
+          name: "motion.rotation.set",
+          arguments: {
+            targetId: rectId,
+            operation: "create",
+            rule: {
+              enabled: true,
+              direction: "clockwise",
+              rpm: 24,
+              pivotX: 50,
+              pivotY: 50,
+            },
+            expectedRevision: baseRevision,
+            fencingToken: 1,
+          },
+        },
+        { batchId },
+      );
+      expect(created).toMatchObject({
+        name: "motion.rotation.set",
+        status: "changed",
+        data: {
+          previousDocumentRevision: baseRevision,
+          documentRevision: baseRevision + 1,
+          targetId: rectId,
+          ruleKind: "rotation",
+        },
+      });
+
+      const updated = executor.execute(
+        {
+          toolCallId: "motion-rot-update",
+          name: "motion.rotation.set",
+          arguments: {
+            targetId: rectId,
+            operation: "update",
+            rule: { rpm: 48, direction: "counterclockwise" },
+            expectedRevision: baseRevision + 1,
+            fencingToken: 1,
+          },
+        },
+        { batchId },
+      );
+      expect(updated).toMatchObject({
+        name: "motion.rotation.set",
+        status: "changed",
+        data: {
+          previousDocumentRevision: baseRevision + 1,
+          documentRevision: baseRevision + 2,
+          targetId: rectId,
+          ruleKind: "rotation",
+        },
+      });
+
+      const deleted = executor.execute(
+        {
+          toolCallId: "motion-rot-delete",
+          name: "motion.rule.delete",
+          arguments: {
+            targetId: rectId,
+            ruleKind: "rotation",
+            expectedRevision: baseRevision + 2,
+            fencingToken: 1,
+          },
+        },
+        { batchId },
+      );
+      expect(deleted).toMatchObject({
+        name: "motion.rule.delete",
+        status: "changed",
+        data: {
+          previousDocumentRevision: baseRevision + 2,
+          documentRevision: baseRevision + 3,
+          targetId: rectId,
+          ruleKind: "rotation",
+        },
+      });
+
+      expect(executor.canUndoBatch?.(batchId)).toBe(true);
+      expect(executor.undoBatch?.(batchId)).toBe(true);
+      expect(executor.canUndoBatch?.(batchId)).toBe(false);
+      const undoneNode = harness.port.getSnapshot().nodes.find((node) => node.id === rectId);
+      expect(undoneNode).toBeDefined();
+      expect((undoneNode as { motion?: unknown }).motion).toBeUndefined();
+    });
   });
 }

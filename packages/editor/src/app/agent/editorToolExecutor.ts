@@ -16,12 +16,20 @@ import {
   inspectNodeMotionForAgent,
   listMotionFieldsForAgent,
   listMotionTemplatesForAgent,
+  prepareMotionPresetApplyForAgent,
+  prepareMotionRotationSetForAgent,
+  prepareMotionRuleDeleteForAgent,
+  prepareMotionStyleUpsertForAgent,
   projectConnectionPortPose,
   type DataDeviceRealtimeItem,
   type DocumentCommandExecutionResult,
+  type MotionAgentMutationResult,
+  type MotionPresetApplyInputSource,
   type MotionReport,
   type MotionSources,
   type ReadingDiagnostic,
+  type RotationRule,
+  type StyleRule,
 } from "@ek-aiot/2d-editor-core";
 
 import type { EditorStore } from "../../stores/editor.store";
@@ -64,6 +72,7 @@ type VueEditorToolStore = Pick<
   | "setNodesAppearance"
   | "setNodesVisibility"
   | "updateCanvasSettings"
+  | "executeMotionCommand"
   | "getResolvedHistoryTargets"
   | "undoResolved"
   | "redoResolved"
@@ -89,6 +98,7 @@ export interface CreateEditorToolPortOptions {
   store: VueEditorToolStore;
   highlight: AgentHighlightPort;
   motion?: VueEditorToolMotionSource;
+  canWrite?: () => boolean;
 }
 
 export type CreateEditorToolExecutorOptions = CreateEditorToolPortOptions;
@@ -163,14 +173,79 @@ function historyMetadata(batchId: string) {
   return { batchId, source: "agent" as const };
 }
 
+function executePreparedMotionMutation(
+  store: VueEditorToolStore,
+  batchId: string,
+  prepared: MotionAgentMutationResult,
+): EditorToolCommandResult {
+  if (!prepared.ok) {
+    return {
+      status: "failed",
+      reason: prepared.error.code,
+      message: prepared.error.message,
+      domainError: {
+        code: prepared.error.code,
+        message: prepared.error.message,
+        details: structuredClone(prepared.error.details),
+      },
+    };
+  }
+  if (prepared.noop || !prepared.command) return { status: "no-op" };
+  const result = normalizeCommandResult(
+    store.executeMotionCommand(prepared.command, { history: historyMetadata(batchId) }),
+  );
+  if (result.status !== "changed") return result;
+  return {
+    status: "changed",
+    output: { ...result.output, motion: structuredClone(prepared.output) },
+  };
+}
+
 function executeStoreCommand(
   store: VueEditorToolStore,
   command: EditorToolCommand,
+  motion?: VueEditorToolMotionSource,
 ): EditorToolCommandResult {
   if (command.kind === "selection.set") {
     return { status: store.setSelectedNodeIds(command.targetIds) ? "changed" : "no-op" };
   }
   const history = historyMetadata(command.batchId);
+  if (
+    command.kind === "motion.rotation.set" ||
+    command.kind === "motion.style.upsert" ||
+    command.kind === "motion.preset.apply" ||
+    command.kind === "motion.rule.delete"
+  ) {
+    const context = {
+      document: store.document,
+      materials: store.materials,
+      lookupDevice: motion?.lookupDevice,
+    };
+    const prepared =
+      command.kind === "motion.rotation.set"
+        ? prepareMotionRotationSetForAgent(context, {
+            targetId: command.targetId,
+            operation: command.operation,
+            rule: command.rule as Partial<RotationRule>,
+            ...(command.clearFields === undefined ? {} : { clearFields: command.clearFields }),
+          })
+        : command.kind === "motion.style.upsert"
+          ? prepareMotionStyleUpsertForAgent(context, {
+              targetId: command.targetId,
+              rule: command.rule as StyleRule,
+            })
+          : command.kind === "motion.preset.apply"
+            ? prepareMotionPresetApplyForAgent(context, {
+                targetId: command.targetId,
+                source: command.source as MotionPresetApplyInputSource,
+              })
+            : prepareMotionRuleDeleteForAgent(context, {
+                targetId: command.targetId,
+                ruleKind: command.ruleKind,
+                ...(command.ruleId === undefined ? {} : { ruleId: command.ruleId }),
+              });
+    return executePreparedMotionMutation(store, command.batchId, prepared);
+  }
   if (command.kind === "nodes.create") {
     return normalizeCommandResult(
       store.addNodeFromMaterial({
@@ -422,21 +497,40 @@ export function createVueEditorToolPort(
         },
       };
     },
+    canWrite: () => options.canWrite?.() ?? true,
     motion: {
       inspectNode: (nodeId) => inspectNodeMotionForAgent(motionContext(), nodeId),
       findRules: (query) => findMotionRulesForAgent(motionContext(), query),
       listFields: (input) => listMotionFieldsForAgent(motionContext(), input),
       listTemplates: (filter) => listMotionTemplatesForAgent(motionContext(), filter),
     },
-    executeCommand: (command) => executeStoreCommand(options.store, command),
+    executeCommand: (command) => {
+      if (command.kind !== "selection.set" && !(options.canWrite?.() ?? true)) {
+        return {
+          status: "failed",
+          reason: "read_only_mode",
+          message: "Write operations are disabled in read-only or non-edit mode.",
+          domainError: {
+            code: "read_only_mode",
+            message: "Write operations are disabled in read-only or non-edit mode.",
+            details: {},
+          },
+        };
+      }
+      return executeStoreCommand(options.store, command, options.motion);
+    },
     breakHistoryMerge: () => options.store.breakHistoryMerge(),
     exportDocument: () => options.store.exportDocument(),
     restoreDocument: (document) =>
+      (options.canWrite?.() ?? true) &&
       options.store.resetDocument(document, "Agent document commit failed").status === "applied",
     rollbackLatestBatchEntry: (batchId) =>
+      (options.canWrite?.() ?? true) &&
       options.store.rollbackLatestBatchEntry(batchId).status === "changed",
-    canUndoBatch: (batchId) => options.store.canUndoBatch(batchId),
-    undoBatch: (batchId) => options.store.undoBatch(batchId).status === "changed",
+    canUndoBatch: (batchId) =>
+      (options.canWrite?.() ?? true) && options.store.canUndoBatch(batchId),
+    undoBatch: (batchId) =>
+      (options.canWrite?.() ?? true) && options.store.undoBatch(batchId).status === "changed",
     showHighlights: (request) => options.highlight.show(request),
     clearHighlights: () => options.highlight.clear(),
   };

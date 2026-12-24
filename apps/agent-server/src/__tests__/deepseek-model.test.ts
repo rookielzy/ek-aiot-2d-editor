@@ -917,4 +917,101 @@ describe("DeepSeekModelAdapter", () => {
       ],
     });
   });
+
+  it("exports persistent motion edit tools without fencingToken and parses motion__rotation__set calls", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+      streamResponse([
+        `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                reasoning_content: "Configure rotation with verified impeller and rpm field.",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call-motion-edit-1",
+                    type: "function",
+                    function: {
+                      name: "motion__rotation__set",
+                      arguments: JSON.stringify({
+                        targetId: "pump-1",
+                        operation: "create",
+                        rule: {
+                          enabled: true,
+                          direction: "clockwise",
+                          rpm: 30,
+                          pivotX: 50,
+                          pivotY: 50,
+                        },
+                        expectedRevision: 2,
+                      }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+          ],
+        })}\n\n`,
+        "data: [DONE]\n\n",
+      ]),
+    );
+    const projection = projectModelContext({
+      currentTurnId: "turn-motion-edit",
+      currentUserMessage: "给泵配置旋转动效",
+      events: [],
+      toolCalls: [],
+      contentBlocks: [],
+    });
+    const model = createDeepSeekModel({ apiKey: "server-secret", fetch });
+    const result = await model.generate(
+      {
+        ...input(),
+        userMessage: "给泵配置旋转动效",
+        context: projection,
+      },
+      { emit: async () => undefined },
+    );
+
+    const [, init] = fetch.mock.calls[0] ?? [];
+    const body = JSON.parse(String(init?.body)) as {
+      tools: Array<{
+        function: {
+          name: string;
+          parameters: { properties?: Record<string, unknown>; required?: string[] };
+        };
+      }>;
+    };
+    const writeToolNames = [
+      "motion__rotation__set",
+      "motion__style__upsert",
+      "motion__preset__apply",
+      "motion__rule__delete",
+    ];
+    for (const name of writeToolNames) {
+      const tool = body.tools.find((item) => item.function.name === name);
+      expect(tool).toBeDefined();
+      expect(tool?.function.parameters.properties).not.toHaveProperty("fencingToken");
+      expect(tool?.function.parameters.required).not.toContain("fencingToken");
+      expect(tool?.function.parameters.properties).toHaveProperty("expectedRevision");
+    }
+
+    expect(result).toMatchObject({
+      status: "continue",
+      toolCalls: [
+        {
+          toolCallId: "call-motion-edit-1",
+          name: "motion.rotation.set",
+          arguments: {
+            targetId: "pump-1",
+            operation: "create",
+            expectedRevision: 2,
+          },
+        },
+      ],
+    });
+    expect(result.status === "continue" && result.toolCalls[0]?.arguments).not.toHaveProperty(
+      "fencingToken",
+    );
+  });
 });

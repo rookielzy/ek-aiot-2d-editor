@@ -22,6 +22,7 @@ export function ReactAgentRuntime({
   controller,
   highlight,
   motion,
+  canWrite,
   messages,
   mobileOpen,
   onMobileClose,
@@ -38,9 +39,12 @@ export function ReactAgentRuntime({
   controller: EditorController;
   highlight: ReactEditorToolHighlightPort;
   motion?: ReactEditorToolMotionSource;
+  canWrite?: () => boolean;
   messages: ReactEditorMessages["agentWorkspace"];
 }) {
   const mobileContent = useRef<HTMLDivElement>(null);
+  const canWriteRef = useRef(canWrite);
+  canWriteRef.current = canWrite;
   const [client, setClient] = useState<AgentClient | null>(null);
   const composerState = useAgentComposer();
   const { setDraft, setSending } = composerState;
@@ -51,7 +55,12 @@ export function ReactAgentRuntime({
     const runtime = createAgentClient<EditorDocument>({
       config,
       toolPort: createEditorToolExecutor({
-        port: createReactEditorToolPort({ controller, highlight, motion }),
+        port: createReactEditorToolPort({
+          controller,
+          highlight,
+          motion,
+          canWrite: () => canWriteRef.current?.() ?? true,
+        }),
       }),
     });
     const unsubscribeDocumentChanges = controller.subscribeDocumentChanges((event) => {

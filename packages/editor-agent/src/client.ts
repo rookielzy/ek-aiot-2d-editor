@@ -11,6 +11,7 @@ import {
   parseAgentStreamItem,
   type ActionProposal,
   type ActiveContentBlock,
+  type ActiveContentSnapshot,
   type AgentAutonomyBudget,
   type AgentCommand,
   type AgentConversationSettings,
@@ -750,7 +751,7 @@ export function createAgentClient<TDocument = unknown>(
 
   function rejectedByRiskPolicy(
     toolCall: AgentEditorToolCall,
-    code: "risk_policy_rejected" | "stale_approval",
+    code: "risk_policy_rejected" | "stale_approval" | "read_only_mode",
     summary: string,
   ): AgentEditorToolResult {
     return parseAgentEditorToolResult({
@@ -838,8 +839,15 @@ export function createAgentClient<TDocument = unknown>(
     if (!result) {
       try {
         if (isPersistentCanvasToolCall(toolCall)) {
+          if (options.toolPort.canWrite && !options.toolPort.canWrite()) {
+            result = rejectedByRiskPolicy(
+              toolCall,
+              "read_only_mode",
+              "当前处于只读或非编辑模式，禁止执行画布写入。",
+            );
+          }
           const approvedProposalId = event.payload.approvedProposalId;
-          if (approvedProposalId) {
+          if (!result && approvedProposalId) {
             const approval = approvalRecords.get(approvedProposalId);
             const currentRevision = options.toolPort.getDocumentRevision?.() ?? 0;
             if (
@@ -852,7 +860,7 @@ export function createAgentClient<TDocument = unknown>(
                 "批准的操作提案已过期或与当前请求不一致。",
               );
             }
-          } else {
+          } else if (!result) {
             const assessment = evaluateAgentToolRisk(toolCall, currentRiskContext());
             if (assessment.decision === "approval_required") {
               await requestActionApproval(event, timeline);
@@ -1436,9 +1444,7 @@ export function createAgentClient<TDocument = unknown>(
     if (state.value.activeConversationId === block.conversationId) syncState();
   }
 
-  function projectActiveSnapshot(
-    item: Extract<AgentStreamItem, { streamItemType: "active_content_snapshot" }>,
-  ): void {
+  function projectActiveSnapshot(item: ActiveContentSnapshot): void {
     const currentBlockIds = new Set(item.blocks.map((block) => block.blockId));
     for (const [blockId, block] of activeBlocks) {
       if (currentBlockIds.has(blockId)) continue;

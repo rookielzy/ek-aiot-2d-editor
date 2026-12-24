@@ -528,6 +528,24 @@ export type {
   MotionTemplatesObservation,
 } from "./runtime/motionAgentObservation";
 export {
+  prepareMotionPresetApplyForAgent,
+  prepareMotionRotationSetForAgent,
+  prepareMotionRuleDeleteForAgent,
+  prepareMotionStyleUpsertForAgent,
+} from "./runtime/motionAgentMutation";
+export type {
+  MotionAgentMutationContext,
+  MotionAgentMutationError,
+  MotionAgentMutationOutput,
+  MotionAgentMutationResult,
+  MotionPresetApplyInput,
+  MotionPresetApplyInputSource,
+  MotionRotationClearField,
+  MotionRotationSetInput,
+  MotionRuleDeleteInput,
+  MotionStyleUpsertInput,
+} from "./runtime/motionAgentMutation";
+export {
   showMotionManager,
   selectionMotionNotice,
   MOTION_MANAGER_LABELS,

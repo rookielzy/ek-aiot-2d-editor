@@ -61,7 +61,7 @@ describe("Agent server HTTP boundary", () => {
     expect(capabilities.statusCode).toBe(200);
     expect(capabilities.json()).toEqual({
       protocolVersion: 2,
-      toolCatalogVersion: 5,
+      toolCatalogVersion: 6,
       capabilities: {
         rawReasoning: true,
         thinking: {

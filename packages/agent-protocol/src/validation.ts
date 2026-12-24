@@ -15,9 +15,11 @@ import {
   agentEditorToolCallSchema,
   agentEditorToolCallV4Schema,
   agentEditorToolCallV5Schema,
+  agentEditorToolCallV6Schema,
   agentEditorToolResultSchema,
   agentEditorToolResultV4Schema,
   agentEditorToolResultV5Schema,
+  agentEditorToolResultV6Schema,
   agentPlanToolCallSchema,
   agentStreamItemSchema,
   agentStreamItemV1Schema,
@@ -36,9 +38,11 @@ import {
   type AgentEditorToolCall,
   type AgentEditorToolCallV4,
   type AgentEditorToolCallV5,
+  type AgentEditorToolCallV6,
   type AgentEditorToolResult,
   type AgentEditorToolResultV4,
   type AgentEditorToolResultV5,
+  type AgentEditorToolResultV6,
   type AgentPlanToolCall,
   type AgentStreamItem,
   type AgentStreamItemV1,
@@ -64,6 +68,8 @@ const validateEditorToolCallV4 = ajv.compile(agentEditorToolCallV4Schema);
 const validateEditorToolResultV4 = ajv.compile(agentEditorToolResultV4Schema);
 const validateEditorToolCallV5 = ajv.compile(agentEditorToolCallV5Schema);
 const validateEditorToolResultV5 = ajv.compile(agentEditorToolResultV5Schema);
+const validateEditorToolCallV6 = ajv.compile(agentEditorToolCallV6Schema);
+const validateEditorToolResultV6 = ajv.compile(agentEditorToolResultV6Schema);
 const validatePlanToolCall = ajv.compile(agentPlanToolCallSchema);
 const validateStreamItem = ajv.compile(agentStreamItemSchema);
 const validateStreamItemV1 = ajv.compile(agentStreamItemV1Schema);
@@ -157,6 +163,14 @@ export function parseAgentEditorToolCallV5(value: unknown): AgentEditorToolCallV
 
 export function parseAgentEditorToolResultV5(value: unknown): AgentEditorToolResultV5 {
   return parseWithSchema(value, "Agent editor tool result v5", validateEditorToolResultV5);
+}
+
+export function parseAgentEditorToolCallV6(value: unknown): AgentEditorToolCallV6 {
+  return parseWithSchema(value, "Agent editor tool call v6", validateEditorToolCallV6);
+}
+
+export function parseAgentEditorToolResultV6(value: unknown): AgentEditorToolResultV6 {
+  return parseWithSchema(value, "Agent editor tool result v6", validateEditorToolResultV6);
 }
 
 export function parseAgentPlanToolCall(value: unknown): AgentPlanToolCall {

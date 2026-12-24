@@ -7,6 +7,7 @@ import {
   type AgentCapabilityRequirements,
   type AgentCommand,
   type AgentCommandAcceptance,
+  type AgentEditorToolCall,
   type AgentEventSubscriber,
   type AgentEventSubscriptionRequest,
   type AgentTransport,
@@ -892,6 +893,255 @@ describe("Agent Client Core public lifecycle", () => {
     expect(client.getSnapshot().timeline.some((item) => item.kind === "batch")).toBe(false);
     expect(commitAgentDocument).not.toHaveBeenCalled();
     expect(transport.commands.some((cmd) => cmd.commandType === "tool.receipt")).toBe(false);
+    client.dispose();
+  });
+
+  it("enforces read_only_mode, delete approval gate, stale approval invalidation, lease, and receipt for motion edits", async () => {
+    const transport = new FakeAgentTransport();
+    const commitAgentDocument = vi.fn(async (req: { afterRevision: number }) => ({
+      commitId: `commit-${req.afterRevision}`,
+      revision: req.afterRevision,
+    }));
+    let revision = 2;
+    let writable = false;
+    const execute = vi.fn((toolCall: AgentEditorToolCall) => {
+      if (toolCall.name === "motion.rule.delete") {
+        revision += 1;
+        return {
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "changed" as const,
+          summary: "已删除规则。",
+          data: {
+            previousDocumentRevision: revision - 1,
+            documentRevision: revision,
+            targetId: toolCall.arguments.targetId,
+            ruleKind: toolCall.arguments.ruleKind,
+            ...(toolCall.arguments.ruleId ? { ruleId: toolCall.arguments.ruleId } : {}),
+          },
+        };
+      }
+      throw new Error(`Unexpected tool ${toolCall.name}`);
+    });
+    const client = createAgentClient({
+      config: {
+        documentRef: "document-1",
+        transport,
+        serverCapabilities: v1Capabilities,
+        documentCommitAdapter: { commitAgentDocument },
+        onDiagnostic: vi.fn(),
+      },
+      ownerId: "owner-1",
+      toolPort: {
+        execute,
+        canWrite: () => writable,
+        getDocumentRevision: () => revision,
+        getDocumentNodeCount: () => 2,
+        exportDocument: () => ({ revision }),
+        restoreDocument: () => true,
+        clearHighlights: () => undefined,
+      },
+      createId: (() => {
+        let i = 0;
+        return () => `id-${++i}`;
+      })(),
+      clock: () => new Date("2026-12-24T00:00:00.000Z"),
+    });
+    await client.start();
+    transport.subscriber?.onItem(
+      event("c-1", "cursor-1", "conversation.created", { title: "编辑会话" }),
+    );
+    transport.subscriber?.onItem(event("c-2", "cursor-2", "conversation.selected", {}));
+    transport.subscriber?.onItem(
+      event("l-1", "cursor-3", "write_lease.acquired", {
+        ownerId: "owner-1",
+        fencingToken: 5,
+        renewedAt: "2026-12-24T00:00:00.000Z",
+        expiresAt: "2026-12-24T00:10:00.000Z",
+      }),
+    );
+
+    // Read-only mode blocks persistent motion tool before approval or commit
+    transport.subscriber?.onItem(
+      event(
+        "ro-1",
+        "cursor-4",
+        "tool_call.requested",
+        {
+          summary: "删除旋转规则",
+          argumentsHash: "a".repeat(64),
+          toolCall: {
+            toolCallId: "tc-ro",
+            name: "motion.rule.delete",
+            arguments: {
+              targetId: "pump-1",
+              ruleKind: "rotation",
+              expectedRevision: 2,
+              fencingToken: 5,
+            },
+          },
+        },
+        "turn-ro",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) => cmd.commandType === "tool.result" && cmd.payload.result.toolCallId === "tc-ro",
+        ),
+      ).toBe(true),
+    );
+    expect(transport.commands.at(-1)).toMatchObject({
+      commandType: "tool.result",
+      payload: {
+        result: { status: "rejected", data: { error: { code: "read_only_mode" } } },
+      },
+    });
+    expect(transport.commands.some((cmd) => cmd.commandType === "tool.request_approval")).toBe(
+      false,
+    );
+    expect(execute).not.toHaveBeenCalled();
+
+    // Writable mode: motion.rule.delete requests approval first
+    writable = true;
+    const deleteToolCall = {
+      toolCallId: "tc-del-1",
+      name: "motion.rule.delete",
+      arguments: {
+        targetId: "pump-1",
+        ruleKind: "styles",
+        ruleId: "fault-red",
+        expectedRevision: 2,
+        fencingToken: 5,
+      },
+    } as const;
+    transport.subscriber?.onItem(
+      event(
+        "del-1",
+        "cursor-5",
+        "tool_call.requested",
+        {
+          summary: "删除故障红样式",
+          argumentsHash: "b".repeat(64),
+          toolCall: deleteToolCall,
+        },
+        "turn-del",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(transport.commands.some((cmd) => cmd.commandType === "tool.request_approval")).toBe(
+        true,
+      ),
+    );
+    const approvalCmd = transport.commands.find(
+      (cmd) => cmd.commandType === "tool.request_approval",
+    )!;
+    if (approvalCmd.commandType !== "tool.request_approval") throw new Error("expected approval");
+    const proposal = approvalCmd.payload.proposal;
+    expect(proposal.targetIds).toEqual(["pump-1"]);
+    transport.subscriber?.onItem(
+      event(
+        "del-2",
+        "cursor-6",
+        "tool_call.approval_resolved",
+        {
+          proposalId: proposal.proposalId,
+          toolCallId: "tc-del-1",
+          decision: "approved",
+        },
+        "turn-del",
+      ),
+    );
+
+    // Changing ruleId invalidates old approval (stale_approval)
+    const tamperedDeleteCall = {
+      ...deleteToolCall,
+      toolCallId: "tc-del-tampered",
+      arguments: { ...deleteToolCall.arguments, ruleId: "other-rule" },
+    } as const;
+    transport.subscriber?.onItem(
+      event(
+        "del-3",
+        "cursor-7",
+        "tool_call.requested",
+        {
+          summary: "尝试篡改目标规则",
+          approvedProposalId: proposal.proposalId,
+          argumentsHash: "c".repeat(64),
+          toolCall: tamperedDeleteCall,
+        },
+        "turn-del",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.result" &&
+            cmd.payload.result.toolCallId === "tc-del-tampered" &&
+            cmd.payload.result.status === "rejected" &&
+            "error" in cmd.payload.result.data &&
+            cmd.payload.result.data.error.code === "stale_approval",
+        ),
+      ).toBe(true),
+    );
+    expect(execute).not.toHaveBeenCalled();
+
+    // Changing revision also invalidates old approval
+    revision = 3;
+    const staleRevCall = {
+      ...deleteToolCall,
+      toolCallId: "tc-del-stale-rev",
+    } as const;
+    transport.subscriber?.onItem(
+      event(
+        "del-3b",
+        "cursor-8",
+        "tool_call.requested",
+        {
+          summary: "尝试在过期 revision 执行批准",
+          approvedProposalId: proposal.proposalId,
+          argumentsHash: "b".repeat(64),
+          toolCall: staleRevCall,
+        },
+        "turn-del",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.result" &&
+            cmd.payload.result.toolCallId === "tc-del-stale-rev" &&
+            cmd.payload.result.status === "rejected" &&
+            "error" in cmd.payload.result.data &&
+            cmd.payload.result.data.error.code === "stale_approval",
+        ),
+      ).toBe(true),
+    );
+    expect(execute).not.toHaveBeenCalled();
+
+    // Exact approved target + revision executes and produces Execution Receipt
+    revision = 2;
+    transport.subscriber?.onItem(
+      event(
+        "del-4",
+        "cursor-9",
+        "tool_call.requested",
+        {
+          summary: "执行已批准删除",
+          approvedProposalId: proposal.proposalId,
+          argumentsHash: "b".repeat(64),
+          toolCall: deleteToolCall,
+        },
+        "turn-del",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(transport.commands.some((cmd) => cmd.commandType === "tool.receipt")).toBe(true),
+    );
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(commitAgentDocument).toHaveBeenCalledTimes(1);
     client.dispose();
   });
 });
