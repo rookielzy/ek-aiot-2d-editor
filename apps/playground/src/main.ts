@@ -7,23 +7,27 @@ import App from "./App.vue";
 
 import { createEditorStore, EditorShell } from "@ek-aiot/2d-editor";
 
-import { createStationDocument } from "../../shared/station";
-import { mountStationControls, type StationProps } from "../../shared/stationControls";
+import { getDemoCase } from "../../shared/demoCatalog";
+import { mountDemoControls, type DemoShellProps } from "../../shared/demoControls";
 import { mountMotionShell } from "./mountMotionShell";
 import { mountMotionHost } from "../../shared/motionHostControls";
-if (new URLSearchParams(location.search).get("demo") === "motion-host") {
+
+const demoParam = new URLSearchParams(location.search).get("demo");
+const demoCase = getDemoCase(demoParam);
+
+if (demoParam === "motion-host") {
   const root = document.getElementById("app")!;
   mountMotionHost(root, mountMotionShell(root));
-} else if (new URLSearchParams(location.search).get("demo") === "station") {
-  const props = shallowRef<StationProps>();
-  const initialDocument = createStationDocument();
-  mountStationControls(document.getElementById("app")!, initialDocument, (value) => {
+} else if (demoCase) {
+  const props = shallowRef<DemoShellProps>();
+  const initialDocument = demoCase.createDocument();
+  mountDemoControls(document.getElementById("app")!, demoCase, initialDocument, (value) => {
     props.value = value;
   });
   createApp({
     setup() {
-      const storeId = "station";
-      createEditorStore(storeId)().resetDocument(initialDocument, "station", "replace");
+      const storeId = demoCase.id;
+      createEditorStore(storeId)().resetDocument(initialDocument, demoCase.id, "replace");
       return () => h(EditorShell, { ...props.value, storeId });
     },
   })

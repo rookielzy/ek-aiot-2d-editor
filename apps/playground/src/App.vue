@@ -399,6 +399,7 @@ const behaviorHints = computed<string[]>(() => {
             <p class="mt-1 text-xs text-slate-500">EditorShell props、演示数据与行为说明</p>
             <a href="?demo=motion-host">宿主动效控制</a>
             <a href="?demo=station">智慧冷站 · 模拟</a>
+            <a href="?demo=air">空压机站 · 模拟</a>
           </div>
           <button
             type="button"

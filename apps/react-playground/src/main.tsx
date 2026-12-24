@@ -2,8 +2,8 @@ import { createRef } from "react";
 import type { ReactEditorShellHandle } from "@ek-aiot/2d-editor-react";
 import { mountMotionHost, type HostProps } from "../../shared/motionHostControls";
 import { ReactEditorShell } from "@ek-aiot/2d-editor-react";
-import { createStationDocument } from "../../shared/station";
-import { mountStationControls } from "../../shared/stationControls";
+import { getDemoCase } from "../../shared/demoCatalog";
+import { mountDemoControls } from "../../shared/demoControls";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
@@ -15,7 +15,10 @@ if (!root) {
   throw new Error("Missing #root element");
 }
 
-if (new URLSearchParams(location.search).get("demo") === "motion-host") {
+const demoParam = new URLSearchParams(location.search).get("demo");
+const demoCase = getDemoCase(demoParam);
+
+if (demoParam === "motion-host") {
   mountMotionHost(root, (doc, initial, ready) => {
     const app = createRoot(root);
     const ref = createRef<ReactEditorShellHandle>();
@@ -33,9 +36,9 @@ if (new URLSearchParams(location.search).get("demo") === "motion-host") {
   });
 } else {
   const app = createRoot(root);
-  if (new URLSearchParams(location.search).get("demo") === "station") {
-    const initialDocument = createStationDocument();
-    mountStationControls(root, initialDocument, (props) =>
+  if (demoCase) {
+    const initialDocument = demoCase.createDocument();
+    mountDemoControls(root, demoCase, initialDocument, (props) =>
       app.render(<ReactEditorShell initialDocument={initialDocument} {...props} />),
     );
   } else app.render(<App />);

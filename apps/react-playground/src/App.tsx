@@ -266,6 +266,7 @@ export function App() {
               <p>ReactEditorShell props、运行态数据与示例状态</p>
               <a href="?demo=motion-host">宿主动效控制</a>
               <a href="?demo=station">智慧冷站 · 模拟</a>
+              <a href="?demo=air">空压机站 · 模拟</a>
             </div>
             <button
               className="react-playground__drawer-close"
