@@ -46,11 +46,12 @@ import {
   projectConnectionPortPose,
   selectClipboardSubgraph,
   type DataDeviceRealtimeItem,
+  type DocumentCommand,
   type DocumentCommandExecutionResult,
   type DeepReadonly,
   type EditorDocument,
   type MaterialItem,
-  type MotionAgentMutationResult,
+  type MotionAgentMutationError,
   type MotionBatchApplyInput,
   type MotionBatchPreviewInput,
   type MotionPresetApplyInputSource,
@@ -161,10 +162,19 @@ function historyOptions(batchId: string) {
   return { history: { batchId, source: "agent" as const } };
 }
 
-function executePreparedMotionMutation(
+type PreparedMotionCommand<TOutput> =
+  | { ok: true; noop?: true; command?: DocumentCommand; output: TOutput }
+  | { ok: false; error: MotionAgentMutationError };
+
+function executePreparedMotionCommand<
+  TKey extends "motion" | "motionPresetSave" | "motionBatchApply",
+>(
   controller: EditorController,
   options: ReturnType<typeof historyOptions>,
-  prepared: MotionAgentMutationResult,
+  outputKey: TKey,
+  prepared: PreparedMotionCommand<
+    NonNullable<Extract<EditorToolCommandResult, { status: "changed" }>["output"]>[TKey]
+  >,
 ): EditorToolCommandResult {
   if (!prepared.ok) {
     return {
@@ -183,7 +193,7 @@ function executePreparedMotionMutation(
   if (result.status !== "changed") return result;
   return {
     status: "changed",
-    output: { ...result.output, motion: structuredClone(prepared.output) },
+    output: { ...result.output, [outputKey]: structuredClone(prepared.output) },
   };
 }
 
@@ -199,48 +209,32 @@ function executeControllerCommand(
   }
 
   const options = historyOptions(command.batchId);
-  if (command.kind === "motion.preset.save") {
+  const motionMutationContext = () => {
     const snapshot = controller.getSnapshot();
-    const prepared = prepareMotionPresetSaveForAgent(
-      {
-        document: snapshot.document,
-        materials: snapshot.materials,
-        lookupDevice: motion?.lookupDevice,
-      },
-      {
+    return {
+      document: snapshot.document,
+      materials: snapshot.materials,
+      lookupDevice: motion?.lookupDevice,
+    };
+  };
+  if (command.kind === "motion.preset.save") {
+    return executePreparedMotionCommand(
+      controller,
+      options,
+      "motionPresetSave",
+      prepareMotionPresetSaveForAgent(motionMutationContext(), {
         sourceNodeId: command.sourceNodeId,
         name: command.name,
         kind: command.entryKind,
-      },
+      }),
     );
-    if (!prepared.ok) {
-      return {
-        status: "failed",
-        reason: prepared.error.code,
-        message: prepared.error.message,
-        domainError: {
-          code: prepared.error.code,
-          message: prepared.error.message,
-          details: structuredClone(prepared.error.details),
-        },
-      };
-    }
-    const result = normalizeCommandResult(controller.actions.execute(prepared.command, options));
-    if (result.status !== "changed") return result;
-    return {
-      status: "changed",
-      output: { ...result.output, motionPresetSave: structuredClone(prepared.output) },
-    };
   }
   if (command.kind === "motion.batch.apply") {
-    const snapshot = controller.getSnapshot();
-    const prepared = prepareMotionBatchApplyForAgent(
-      {
-        document: snapshot.document,
-        materials: snapshot.materials,
-        lookupDevice: motion?.lookupDevice,
-      },
-      {
+    return executePreparedMotionCommand(
+      controller,
+      options,
+      "motionBatchApply",
+      prepareMotionBatchApplyForAgent(motionMutationContext(), {
         source: command.source as MotionBatchApplyInput["source"],
         targetIds: command.targetIds,
         ...(command.mode === undefined ? {} : { mode: command.mode }),
@@ -249,26 +243,8 @@ function executeControllerCommand(
         ...(command.skippedSubscribers === undefined
           ? {}
           : { skippedSubscribers: command.skippedSubscribers }),
-      },
+      }),
     );
-    if (!prepared.ok) {
-      return {
-        status: "failed",
-        reason: prepared.error.code,
-        message: prepared.error.message,
-        domainError: {
-          code: prepared.error.code,
-          message: prepared.error.message,
-          details: structuredClone(prepared.error.details),
-        },
-      };
-    }
-    const result = normalizeCommandResult(controller.actions.execute(prepared.command, options));
-    if (result.status !== "changed") return result;
-    return {
-      status: "changed",
-      output: { ...result.output, motionBatchApply: structuredClone(prepared.output) },
-    };
   }
   if (
     command.kind === "motion.rotation.set" ||
@@ -276,12 +252,7 @@ function executeControllerCommand(
     command.kind === "motion.preset.apply" ||
     command.kind === "motion.rule.delete"
   ) {
-    const snapshot = controller.getSnapshot();
-    const context = {
-      document: snapshot.document,
-      materials: snapshot.materials,
-      lookupDevice: motion?.lookupDevice,
-    };
+    const context = motionMutationContext();
     const prepared =
       command.kind === "motion.rotation.set"
         ? prepareMotionRotationSetForAgent(context, {
@@ -305,7 +276,7 @@ function executeControllerCommand(
                 ruleKind: command.ruleKind,
                 ...(command.ruleId === undefined ? {} : { ruleId: command.ruleId }),
               });
-    return executePreparedMotionMutation(controller, options, prepared);
+    return executePreparedMotionCommand(controller, options, "motion", prepared);
   }
   if (command.kind === "nodes.create") {
     const material = controller

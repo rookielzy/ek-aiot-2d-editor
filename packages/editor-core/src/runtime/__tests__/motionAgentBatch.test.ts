@@ -701,4 +701,84 @@ describe("motionAgentBatch core helpers", () => {
       });
     }
   });
+
+  it("omits ghost bindings in visual mode, scopes external/connection refs accurately for needsRepair targets, and counts omitted template_publish subscribers", () => {
+    const { editor, devices, lookupDevice } = makePumpGroup(3, [1, 2]);
+    devices.set(
+      "conn-header:header-1",
+      makeDevice("header-1", {
+        data: [{ key: "dir", desc: "总管流向", valueType: "number", value: 1, unit: "" }],
+      }),
+    );
+    const doc = editor.exportDocument();
+    doc.nodes[0]!.motion!.rotation!.directionInput = {
+      device: { connectionId: "conn-header", deviceId: "header-1" },
+      propertyId: "dir",
+      source: "direct",
+      points: "",
+    };
+    const h = createHeadlessEditor({ initialDocument: doc });
+    const ctx = () => ({
+      document: h.exportDocument(),
+      materials: [pumpMaterial, rectMaterial],
+      lookupDevice,
+    });
+
+    // Visual mode: no ghost adaptedInputs or ghost connectionIds
+    const visualPreview = previewMotionBatchForAgent(ctx(), {
+      source: { kind: "node", nodeId: "pump-src" },
+      targetIds: ["pump-1", "pump-2"],
+      mode: "visual",
+    });
+    expect(visualPreview.ok).toBe(true);
+    if (!visualPreview.ok) throw new Error("expected ok");
+    expect(visualPreview.data.compatible[0]?.adaptedInputs).toEqual([]);
+    expect(visualPreview.data.referenceChanges.connectionIds).toEqual([]);
+    expect(visualPreview.data.referenceChanges.localFields).toEqual([]);
+    expect(visualPreview.data.referenceChanges.externalReferences).toEqual([]);
+
+    // Needs-repair-only targets in adapt mode still preserve connectionIds & externalReferences
+    const repairOnly = previewMotionBatchForAgent(ctx(), {
+      source: { kind: "node", nodeId: "pump-src" },
+      targetIds: ["pump-1", "pump-2"],
+      mode: "adapt",
+    });
+    expect(repairOnly.ok).toBe(true);
+    if (!repairOnly.ok) throw new Error("expected ok");
+    expect(repairOnly.data.counts).toEqual({ requested: 2, compatible: 0, needsRepair: 2 });
+    expect(repairOnly.data.referenceChanges.connectionIds).toEqual(["conn-1", "conn-header"]);
+    expect(repairOnly.data.referenceChanges.externalReferences).toContain(
+      "conn-header / header-1 / dir",
+    );
+
+    // template_publish subset preview counts omitted subscribers in skippedConflict
+    const saveTpl = prepareMotionPresetSaveForAgent(ctx(), {
+      sourceNodeId: "pump-src",
+      name: "子集发布模板",
+      kind: "template",
+    });
+    expect(saveTpl.ok).toBe(true);
+    if (!saveTpl.ok) throw new Error("expected ok");
+    expect(h.execute(saveTpl.command).status).toBe("changed");
+    const attach = prepareMotionBatchApplyForAgent(ctx(), {
+      source: { kind: "library", entryId: saveTpl.output.entryId },
+      targetIds: ["pump-3"],
+    });
+    expect(attach.ok).toBe(true);
+    if (!attach.ok) throw new Error("expected ok");
+    expect(h.execute(attach.command).status).toBe("changed");
+
+    const subsetPreview = previewMotionBatchForAgent(ctx(), {
+      source: {
+        kind: "template_publish",
+        entryId: saveTpl.output.entryId,
+        sourceNodeId: "pump-src",
+      },
+      targetIds: ["pump-src"],
+    });
+    expect(subsetPreview.ok).toBe(true);
+    if (!subsetPreview.ok) throw new Error("expected ok");
+    expect(subsetPreview.data.referenceChanges.updated).toBe(1);
+    expect(subsetPreview.data.referenceChanges.skippedConflict).toBe(1);
+  });
 });

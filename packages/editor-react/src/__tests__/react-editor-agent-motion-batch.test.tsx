@@ -8,6 +8,7 @@ import {
   type AgentCommand,
   type AgentCommandAcceptance,
   type AgentEventSubscriber,
+  type AgentEventSubscriptionRequest,
   type AgentTransport,
 } from "@ek-aiot/agent-protocol";
 import { createAgentClient, createEditorToolExecutor } from "@ek-aiot/2d-editor-agent";
@@ -28,13 +29,23 @@ import { createReactEditorToolPort } from "../agent/editorToolPort";
 import { createEditorController } from "../controller/editorController";
 import { ReactEditorShell, type ReactEditorAgentConfigInput } from "../ReactEditorShell";
 
-const stageRef = vi.hoisted(() => ({ current: null as StageHandle | null }));
+type TestStageStub = Pick<
+  StageHandle,
+  | "setAgentHighlights"
+  | "clearAgentHighlights"
+  | "setConnectionPortClarification"
+  | "setConnectionPortEditTarget"
+  | "setMotionSources"
+  | "fitToWorld"
+  | "inspectMotion"
+>;
+const stageRef = vi.hoisted(() => ({ current: null as TestStageStub | null }));
 
 vi.mock("../CanvasHost", () => ({
   CanvasHost: ({
     onStageHandleChange,
   }: {
-    onStageHandleChange?: (handle: StageHandle | null) => void;
+    onStageHandleChange?: (handle: TestStageStub | null) => void;
   }) => {
     if (stageRef.current) onStageHandleChange?.(stageRef.current);
     return <main data-testid="canvas-host" />;
@@ -112,7 +123,7 @@ class MotionBatchTransport implements AgentTransport {
     return { status: "accepted", conversationId: command.conversationId };
   }
 
-  subscribe(_request: unknown, subscriber: AgentEventSubscriber) {
+  subscribe(_request: AgentEventSubscriptionRequest, subscriber: AgentEventSubscriber) {
     this.subscriber = subscriber;
     subscriber.onCaughtUp?.();
     return { unsubscribe: () => undefined };
@@ -320,7 +331,7 @@ describe("React ReactEditorShell Agent batch motion adaptation & presets (#71)",
       setMotionSources: vi.fn(),
       fitToWorld: vi.fn(),
       inspectMotion: () => undefined,
-    } as unknown as StageHandle;
+    };
 
     const host = document.createElement("div");
     document.body.append(host);

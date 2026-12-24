@@ -25,8 +25,9 @@ import {
   previewMotionBatchForAgent,
   projectConnectionPortPose,
   type DataDeviceRealtimeItem,
+  type DocumentCommand,
   type DocumentCommandExecutionResult,
-  type MotionAgentMutationResult,
+  type MotionAgentMutationError,
   type MotionBatchApplyInput,
   type MotionBatchPreviewInput,
   type MotionPresetApplyInputSource,
@@ -178,10 +179,19 @@ function historyMetadata(batchId: string) {
   return { batchId, source: "agent" as const };
 }
 
-function executePreparedMotionMutation(
+type PreparedMotionCommand<TOutput> =
+  | { ok: true; noop?: true; command?: DocumentCommand; output: TOutput }
+  | { ok: false; error: MotionAgentMutationError };
+
+function executePreparedMotionCommand<
+  TKey extends "motion" | "motionPresetSave" | "motionBatchApply",
+>(
   store: VueEditorToolStore,
   batchId: string,
-  prepared: MotionAgentMutationResult,
+  outputKey: TKey,
+  prepared: PreparedMotionCommand<
+    NonNullable<Extract<EditorToolCommandResult, { status: "changed" }>["output"]>[TKey]
+  >,
 ): EditorToolCommandResult {
   if (!prepared.ok) {
     return {
@@ -202,7 +212,7 @@ function executePreparedMotionMutation(
   if (result.status !== "changed") return result;
   return {
     status: "changed",
-    output: { ...result.output, motion: structuredClone(prepared.output) },
+    output: { ...result.output, [outputKey]: structuredClone(prepared.output) },
   };
 }
 
@@ -215,48 +225,29 @@ function executeStoreCommand(
     return { status: store.setSelectedNodeIds(command.targetIds) ? "changed" : "no-op" };
   }
   const history = historyMetadata(command.batchId);
+  const motionMutationContext = () => ({
+    document: store.document,
+    materials: store.materials,
+    lookupDevice: motion?.lookupDevice,
+  });
   if (command.kind === "motion.preset.save") {
-    const prepared = prepareMotionPresetSaveForAgent(
-      {
-        document: store.document,
-        materials: store.materials,
-        lookupDevice: motion?.lookupDevice,
-      },
-      {
+    return executePreparedMotionCommand(
+      store,
+      command.batchId,
+      "motionPresetSave",
+      prepareMotionPresetSaveForAgent(motionMutationContext(), {
         sourceNodeId: command.sourceNodeId,
         name: command.name,
         kind: command.entryKind,
-      },
+      }),
     );
-    if (!prepared.ok) {
-      return {
-        status: "failed",
-        reason: prepared.error.code,
-        message: prepared.error.message,
-        domainError: {
-          code: prepared.error.code,
-          message: prepared.error.message,
-          details: structuredClone(prepared.error.details),
-        },
-      };
-    }
-    const result = normalizeCommandResult(
-      store.executeMotionCommand(prepared.command, { history }),
-    );
-    if (result.status !== "changed") return result;
-    return {
-      status: "changed",
-      output: { ...result.output, motionPresetSave: structuredClone(prepared.output) },
-    };
   }
   if (command.kind === "motion.batch.apply") {
-    const prepared = prepareMotionBatchApplyForAgent(
-      {
-        document: store.document,
-        materials: store.materials,
-        lookupDevice: motion?.lookupDevice,
-      },
-      {
+    return executePreparedMotionCommand(
+      store,
+      command.batchId,
+      "motionBatchApply",
+      prepareMotionBatchApplyForAgent(motionMutationContext(), {
         source: command.source as MotionBatchApplyInput["source"],
         targetIds: command.targetIds,
         ...(command.mode === undefined ? {} : { mode: command.mode }),
@@ -265,28 +256,8 @@ function executeStoreCommand(
         ...(command.skippedSubscribers === undefined
           ? {}
           : { skippedSubscribers: command.skippedSubscribers }),
-      },
+      }),
     );
-    if (!prepared.ok) {
-      return {
-        status: "failed",
-        reason: prepared.error.code,
-        message: prepared.error.message,
-        domainError: {
-          code: prepared.error.code,
-          message: prepared.error.message,
-          details: structuredClone(prepared.error.details),
-        },
-      };
-    }
-    const result = normalizeCommandResult(
-      store.executeMotionCommand(prepared.command, { history }),
-    );
-    if (result.status !== "changed") return result;
-    return {
-      status: "changed",
-      output: { ...result.output, motionBatchApply: structuredClone(prepared.output) },
-    };
   }
   if (
     command.kind === "motion.rotation.set" ||
@@ -294,11 +265,7 @@ function executeStoreCommand(
     command.kind === "motion.preset.apply" ||
     command.kind === "motion.rule.delete"
   ) {
-    const context = {
-      document: store.document,
-      materials: store.materials,
-      lookupDevice: motion?.lookupDevice,
-    };
+    const context = motionMutationContext();
     const prepared =
       command.kind === "motion.rotation.set"
         ? prepareMotionRotationSetForAgent(context, {
@@ -322,7 +289,7 @@ function executeStoreCommand(
                 ruleKind: command.ruleKind,
                 ...(command.ruleId === undefined ? {} : { ruleId: command.ruleId }),
               });
-    return executePreparedMotionMutation(store, command.batchId, prepared);
+    return executePreparedMotionCommand(store, command.batchId, "motion", prepared);
   }
   if (command.kind === "nodes.create") {
     return normalizeCommandResult(

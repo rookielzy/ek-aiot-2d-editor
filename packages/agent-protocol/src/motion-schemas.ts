@@ -1648,7 +1648,10 @@ export const motionMutationResultDataSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
-function createMotionMutationToolResultSchema<const Name extends string>(name: Name) {
+function createMotionMutationToolResultSchema<
+  const Name extends string,
+  const DataSchema extends JSONSchema,
+>(name: Name, dataSchema: DataSchema) {
   return {
     anyOf: [
       {
@@ -1657,7 +1660,7 @@ function createMotionMutationToolResultSchema<const Name extends string>(name: N
           ...motionResultEnvelopeProperties,
           name: { const: name },
           status: { enum: ["changed", "noop"] },
-          data: motionMutationResultDataSchema,
+          data: dataSchema,
         },
         required: motionResultRequired,
         additionalProperties: false,
@@ -1674,7 +1677,7 @@ function createMotionMutationToolResultSchema<const Name extends string>(name: N
         additionalProperties: false,
       },
     ],
-  } as const satisfies JSONSchema;
+  } as const;
 }
 
 const motionTemplateRefPairSchema = {
@@ -1944,32 +1947,10 @@ export const motionPresetSaveResultDataSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
-export const motionPresetSaveToolResultSchema = {
-  anyOf: [
-    {
-      type: "object",
-      properties: {
-        ...motionResultEnvelopeProperties,
-        name: { const: "motion.preset.save" },
-        status: { enum: ["changed", "noop"] },
-        data: motionPresetSaveResultDataSchema,
-      },
-      required: motionResultRequired,
-      additionalProperties: false,
-    },
-    {
-      type: "object",
-      properties: {
-        ...motionResultEnvelopeProperties,
-        name: { const: "motion.preset.save" },
-        status: { enum: motionFailureStatuses },
-        data: motionErrorDataSchema,
-      },
-      required: motionResultRequired,
-      additionalProperties: false,
-    },
-  ],
-} as const satisfies JSONSchema;
+export const motionPresetSaveToolResultSchema = createMotionMutationToolResultSchema(
+  "motion.preset.save",
+  motionPresetSaveResultDataSchema,
+);
 
 export const motionBatchApplyResultDataSchema = {
   type: "object",
@@ -2001,41 +1982,27 @@ export const motionBatchApplyResultDataSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
-export const motionBatchApplyToolResultSchema = {
-  anyOf: [
-    {
-      type: "object",
-      properties: {
-        ...motionResultEnvelopeProperties,
-        name: { const: "motion.batch.apply" },
-        status: { enum: ["changed", "noop"] },
-        data: motionBatchApplyResultDataSchema,
-      },
-      required: motionResultRequired,
-      additionalProperties: false,
-    },
-    {
-      type: "object",
-      properties: {
-        ...motionResultEnvelopeProperties,
-        name: { const: "motion.batch.apply" },
-        status: { enum: motionFailureStatuses },
-        data: motionErrorDataSchema,
-      },
-      required: motionResultRequired,
-      additionalProperties: false,
-    },
-  ],
-} as const satisfies JSONSchema;
+export const motionBatchApplyToolResultSchema = createMotionMutationToolResultSchema(
+  "motion.batch.apply",
+  motionBatchApplyResultDataSchema,
+);
 
-export const motionRotationSetToolResultSchema =
-  createMotionMutationToolResultSchema("motion.rotation.set");
-export const motionStyleUpsertToolResultSchema =
-  createMotionMutationToolResultSchema("motion.style.upsert");
-export const motionPresetApplyToolResultSchema =
-  createMotionMutationToolResultSchema("motion.preset.apply");
-export const motionRuleDeleteToolResultSchema =
-  createMotionMutationToolResultSchema("motion.rule.delete");
+export const motionRotationSetToolResultSchema = createMotionMutationToolResultSchema(
+  "motion.rotation.set",
+  motionMutationResultDataSchema,
+);
+export const motionStyleUpsertToolResultSchema = createMotionMutationToolResultSchema(
+  "motion.style.upsert",
+  motionMutationResultDataSchema,
+);
+export const motionPresetApplyToolResultSchema = createMotionMutationToolResultSchema(
+  "motion.preset.apply",
+  motionMutationResultDataSchema,
+);
+export const motionRuleDeleteToolResultSchema = createMotionMutationToolResultSchema(
+  "motion.rule.delete",
+  motionMutationResultDataSchema,
+);
 
 export const motionPersistentAgentEditorToolResultSchema = {
   anyOf: [

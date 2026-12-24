@@ -202,14 +202,7 @@ export type MotionBatchApplyPreparationResult =
       error: MotionAgentMutationError;
     };
 
-function failPreview(
-  code: string,
-  message: string,
-  details: Record<string, unknown> = {},
-  status: "failed" | "rejected" = "failed",
-): MotionBatchPreviewResult {
-  return { ok: false, status, error: { code, message, details } };
-}
+const MAX_BATCH_TARGETS = 50;
 
 function ownerDeviceFor(document: ReadonlyEditorDocument, nodeId: string): MotionDevice | null {
   const bindings = document.dataSources.bindings;
@@ -304,7 +297,7 @@ function recordReferenceChange(
 }
 
 function extractAdaptedInputs(
-  candidate: DeepReadonly<NodeInstance>,
+  candidate: DeepReadonly<Pick<NodeInstance, "motion" | "geometryData">>,
   ownerDevice: MotionDevice | null,
   reverseMapping: ReadonlyMap<string, string>,
 ): MotionBatchAdaptedInputItem[] {
@@ -314,7 +307,7 @@ function extractAdaptedInputs(
     propertyId: string | undefined,
     explicitDevice: DeepReadonly<MotionDevice> | undefined,
   ) => {
-    if (propertyId === undefined) return;
+    if (!propertyId) return;
     const inheritedFromOwner = explicitDevice === undefined;
     const device = explicitDevice
       ? { connectionId: explicitDevice.connectionId, deviceId: explicitDevice.deviceId }
@@ -421,6 +414,8 @@ interface ResolvedBatchPlan {
   merge: NonNullable<CopyOptions["merge"]>;
   reverseMapping: Map<string, string>;
   sourceMeta: MotionBatchPreviewData["source"];
+  sourceSnapshot: DeepReadonly<Pick<NodeInstance, "motion" | "geometryData">>;
+  sourceOwnerDevice: MotionDevice | null;
   targetIds: string[];
   allSubscriberIds: string[];
 }
@@ -468,6 +463,8 @@ function resolveBatchPlan(
 
   let plan: ReturnType<typeof planMotionCopy>;
   let sourceMeta: MotionBatchPreviewData["source"];
+  let sourceSnapshot: DeepReadonly<Pick<NodeInstance, "motion" | "geometryData">>;
+  let sourceOwnerDevice: MotionDevice | null;
   let excludedSourceNodeId: string | undefined;
   let allSubscriberIds: string[] = [];
 
@@ -498,6 +495,8 @@ function resolveBatchPlan(
     }
     excludedSourceNodeId = sourceNode.id;
     plan = planMotionCopy(context.document, sourceNode.id, materials, lookup, options);
+    sourceSnapshot = { motion: sourceNode.motion, geometryData: sourceNode.geometryData };
+    sourceOwnerDevice = ownerDeviceFor(context.document, sourceNode.id);
     sourceMeta = {
       kind: "node",
       nodeId: sourceNode.id,
@@ -519,6 +518,13 @@ function resolveBatchPlan(
       };
     }
     plan = planMotionEntry(context.document, saved.id, materials, lookup, undefined, options);
+    sourceSnapshot = {
+      motion: saved.motion,
+      geometryData: saved.flow as DeepReadonly<NodeInstance["geometryData"]>,
+    };
+    sourceOwnerDevice = saved.device
+      ? { connectionId: saved.device.connectionId, deviceId: saved.device.deviceId }
+      : null;
     sourceMeta = {
       kind: "library",
       entryId: saved.id,
@@ -572,6 +578,8 @@ function resolveBatchPlan(
     }
     plan = planMotionEntry(context.document, saved.id, materials, lookup, sourceNodeId, options);
     allSubscriberIds = plan.rows.map((row) => row.id);
+    sourceSnapshot = { motion: sourceNode.motion, geometryData: sourceNode.geometryData };
+    sourceOwnerDevice = ownerDeviceFor(context.document, sourceNode.id);
     sourceMeta = {
       kind: "template_publish",
       nodeId: sourceNode.id,
@@ -660,27 +668,27 @@ function resolveBatchPlan(
         },
       };
     }
-    if (matches.length > 50) {
+    if (matches.length > MAX_BATCH_TARGETS) {
       return {
         ok: false,
         status: "rejected",
         error: {
           code: "too_many_target_candidates",
-          message: `匹配到 ${matches.length} 个目标对象，超过单次批量上限 50，请收紧查询条件。`,
-          details: { matchCount: matches.length, limit: 50 },
+          message: `匹配到 ${matches.length} 个目标对象，超过单次批量上限 ${MAX_BATCH_TARGETS}，请收紧查询条件。`,
+          details: { matchCount: matches.length, limit: MAX_BATCH_TARGETS },
         },
       };
     }
     resolvedTargetIds = matches.map((node) => node.id);
   } else if (input.source.kind === "template_publish") {
-    if (allSubscriberIds.length > 50) {
+    if (allSubscriberIds.length > MAX_BATCH_TARGETS) {
       return {
         ok: false,
         status: "rejected",
         error: {
           code: "too_many_target_candidates",
-          message: `共享模板引用对象有 ${allSubscriberIds.length} 个，超过单次批量上限 50。`,
-          details: { matchCount: allSubscriberIds.length, limit: 50 },
+          message: `共享模板引用对象有 ${allSubscriberIds.length} 个，超过单次批量上限 ${MAX_BATCH_TARGETS}。`,
+          details: { matchCount: allSubscriberIds.length, limit: MAX_BATCH_TARGETS },
         },
       };
     }
@@ -705,6 +713,8 @@ function resolveBatchPlan(
       merge,
       reverseMapping: mappingResult.reverse,
       sourceMeta,
+      sourceSnapshot,
+      sourceOwnerDevice,
       targetIds: resolvedTargetIds,
       allSubscriberIds,
     },
@@ -715,14 +725,48 @@ function buildPreviewData(
   document: ReadonlyEditorDocument,
   resolved: ResolvedBatchPlan,
 ): MotionBatchPreviewData {
-  const { plan, reverseMapping, sourceMeta, targetIds } = resolved;
+  const {
+    plan,
+    mode,
+    reverseMapping,
+    sourceMeta,
+    sourceSnapshot,
+    sourceOwnerDevice,
+    targetIds,
+    allSubscriberIds,
+  } = resolved;
   const rowsById = new Map(plan.rows.map((row) => [row.id, row]));
   const nodesById = new Map(document.nodes.map((node) => [node.id, node]));
+  const sourceInputs =
+    mode === "visual" ? [] : extractAdaptedInputs(sourceSnapshot, sourceOwnerDevice, new Map());
 
   const compatible: MotionBatchPreviewCompatibleRow[] = [];
   const needsRepair: MotionBatchPreviewNeedsRepairRow[] = [];
   const refCounts = emptyReferenceCounts();
+  const localFields = new Set<string>();
+  const externalReferences = new Set<string>();
   const connectionIds = new Set<string>();
+
+  for (const inputItem of sourceInputs) {
+    if (inputItem.inheritedFromOwner && mode === "adapt") {
+      localFields.add(inputItem.propertyId);
+    }
+    if (!inputItem.inheritedFromOwner || mode === "full") {
+      if (inputItem.device) {
+        externalReferences.add(
+          [inputItem.device.connectionId, inputItem.device.deviceId, inputItem.propertyId].join(
+            " / ",
+          ),
+        );
+        connectionIds.add(inputItem.device.connectionId);
+      }
+    }
+  }
+  if (mode !== "visual") {
+    for (const eventRule of sourceSnapshot.motion?.events ?? []) {
+      if (eventRule.sourceId) externalReferences.add(eventRule.sourceId);
+    }
+  }
 
   for (const targetId of targetIds) {
     const node = nodesById.get(targetId)!;
@@ -744,6 +788,9 @@ function buildPreviewData(
           ? { before: beforeRef, after: beforeRef, change: "keep_previous_conflict" }
           : { before: beforeRef, after: beforeRef, change: "none" };
       recordReferenceChange(refCounts, referenceChange.change);
+      if (mode !== "visual" && ownerDevice && localFields.size > 0) {
+        connectionIds.add(ownerDevice.connectionId);
+      }
       needsRepair.push({
         targetId: node.id,
         targetName: node.name,
@@ -766,7 +813,16 @@ function buildPreviewData(
       ? extractAdaptedInputs(candidate, ownerDevice, reverseMapping)
       : [];
     for (const inputItem of adaptedInputs) {
-      if (inputItem.device) connectionIds.add(inputItem.device.connectionId);
+      if (inputItem.device) {
+        connectionIds.add(inputItem.device.connectionId);
+        if (!inputItem.inheritedFromOwner) {
+          externalReferences.add(
+            [inputItem.device.connectionId, inputItem.device.deviceId, inputItem.propertyId].join(
+              " / ",
+            ),
+          );
+        }
+      }
     }
     compatible.push({
       targetId: node.id,
@@ -776,6 +832,12 @@ function buildPreviewData(
       adaptedInputs,
       referenceChange,
     });
+  }
+
+  if (sourceMeta.kind === "template_publish") {
+    const requestedSet = new Set(targetIds);
+    const omittedCount = allSubscriberIds.filter((id) => !requestedSet.has(id)).length;
+    refCounts.skippedConflict += omittedCount;
   }
 
   const affectedObjectCount = compatible.length;
@@ -801,8 +863,8 @@ function buildPreviewData(
     },
     referenceChanges: {
       ...refCounts,
-      localFields: [...plan.local],
-      externalReferences: [...plan.external],
+      localFields: [...localFields],
+      externalReferences: [...externalReferences],
       connectionIds: [...connectionIds].sort(),
     },
     impact: {
@@ -821,12 +883,7 @@ export function previewMotionBatchForAgent(
 ): MotionBatchPreviewResult {
   const resolution = resolveBatchPlan(context, input);
   if (!resolution.ok) {
-    return failPreview(
-      resolution.error.code,
-      resolution.error.message,
-      resolution.error.details,
-      resolution.status,
-    );
+    return { ok: false, status: resolution.status, error: resolution.error };
   }
   const data = buildPreviewData(context.document, resolution.resolved);
   const approvalNote = data.impact.requiresApproval ? "，执行前需要用户确认" : "";

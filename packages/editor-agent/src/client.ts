@@ -426,6 +426,11 @@ export function createAgentClient<TDocument = unknown>(
     }
   }
 
+  function markTurnStopped(turnId: string): void {
+    stoppedTurnIds.add(turnId);
+    expireTurnApprovals(turnId);
+  }
+
   function runAgentDocumentMutation<T>(mutation: () => T): T {
     agentDocumentMutationDepth += 1;
     try {
@@ -608,8 +613,7 @@ export function createAgentClient<TDocument = unknown>(
     else if (event.eventType === "turn.interrupted") status = "interrupted";
     else if (event.eventType === "turn.stop_requested") {
       status = "stopping";
-      stoppedTurnIds.add(event.turnId);
-      expireTurnApprovals(event.turnId);
+      markTurnStopped(event.turnId);
     }
     if (status) {
       if (status === "interrupted") interruptedTurnIds.add(event.turnId);
@@ -650,8 +654,7 @@ export function createAgentClient<TDocument = unknown>(
       event.eventType === "turn.reconciliation_required"
     ) {
       if (event.eventType === "turn.stopped") {
-        stoppedTurnIds.add(event.turnId);
-        expireTurnApprovals(event.turnId);
+        markTurnStopped(event.turnId);
       }
       interruptedTurnIds.delete(event.turnId);
       clearToolAttention();
@@ -1221,10 +1224,11 @@ export function createAgentClient<TDocument = unknown>(
       }
     } else if (event.eventType === "tool_call.approval_requested") {
       const proposal = structuredClone(event.payload.proposal);
+      const turnBlocked = interruptedTurnIds.has(event.turnId) || stoppedTurnIds.has(event.turnId);
       approvalRecords.set(proposal.proposalId, {
         turnId: event.turnId,
         proposal,
-        decision: "pending",
+        decision: turnBlocked ? "expired" : "pending",
       });
       proposalIdsByToolCall.set(proposal.toolCallId, proposal.proposalId);
       replayEditorRequests.delete(proposal.toolCallId);
@@ -1235,7 +1239,7 @@ export function createAgentClient<TDocument = unknown>(
         timeline.splice(timeline.indexOf(existing), 1, {
           ...existing,
           summary: proposal.impact.summary,
-          status: "awaiting_approval",
+          status: turnBlocked ? "expired" : "awaiting_approval",
           proposal,
         });
       } else {
@@ -1245,20 +1249,28 @@ export function createAgentClient<TDocument = unknown>(
           kind: "execution",
           name: proposal.toolName,
           summary: proposal.impact.summary,
-          status: "awaiting_approval",
+          status: turnBlocked ? "expired" : "awaiting_approval",
           arguments: structuredClone(proposal.arguments) as AgentEditorToolCall["arguments"],
           proposal,
         });
       }
-      if (state.value.activeConversationId === event.conversationId) {
+      if (!turnBlocked && state.value.activeConversationId === event.conversationId) {
         state.value.pendingApproval = { turnId: event.turnId, proposal };
       }
     } else if (event.eventType === "tool_call.approval_resolved") {
+      const turnBlocked = interruptedTurnIds.has(event.turnId) || stoppedTurnIds.has(event.turnId);
       const record = approvalRecords.get(event.payload.proposalId);
+      const locallyTerminated = record?.decision === "rejected" || record?.decision === "expired";
+      const effectiveDecision =
+        event.payload.decision === "approved" && (turnBlocked || locallyTerminated)
+          ? record?.decision === "rejected"
+            ? "rejected"
+            : "expired"
+          : event.payload.decision;
       if (record) {
         approvalRecords.set(event.payload.proposalId, {
           ...record,
-          decision: event.payload.decision,
+          decision: effectiveDecision,
         });
       }
       const existing = timeline.find(
@@ -1269,9 +1281,9 @@ export function createAgentClient<TDocument = unknown>(
           ...existing,
           summary: event.payload.reason ?? existing.summary,
           status:
-            event.payload.decision === "approved"
+            effectiveDecision === "approved"
               ? "running"
-              : event.payload.decision === "expired"
+              : effectiveDecision === "expired"
                 ? "expired"
                 : "rejected",
         });
@@ -1988,8 +2000,7 @@ export function createAgentClient<TDocument = unknown>(
       payload: { turnId: activeTurn.id },
     });
     if (accepted) {
-      stoppedTurnIds.add(activeTurn.id);
-      expireTurnApprovals(activeTurn.id);
+      markTurnStopped(activeTurn.id);
       clearToolAttention();
     }
     return accepted;
@@ -2238,7 +2249,7 @@ export function createAgentClient<TDocument = unknown>(
     if (!activeTurn || activeTurn.status === "stopping") return sendMessage(content);
     const normalizedContent = content.trim();
     if (!normalizedContent) throw new Error("Agent message cannot be empty.");
-    return sendManagementCommand({
+    const accepted = await sendManagementCommand({
       protocolVersion: negotiatedProtocolVersion(),
       commandId: createId(),
       commandType: "turn.stop_and_start",
@@ -2246,6 +2257,11 @@ export function createAgentClient<TDocument = unknown>(
       conversationId,
       payload: { turnId: activeTurn.id, content: normalizedContent },
     });
+    if (accepted) {
+      markTurnStopped(activeTurn.id);
+      clearToolAttention();
+    }
+    return accepted;
   }
 
   async function stopAndSelectConversation(conversationId: string): Promise<boolean> {

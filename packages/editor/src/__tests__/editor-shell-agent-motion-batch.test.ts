@@ -8,6 +8,7 @@ import {
   type AgentCommand,
   type AgentCommandAcceptance,
   type AgentEventSubscriber,
+  type AgentEventSubscriptionRequest,
   type AgentTransport,
 } from "@ek-aiot/agent-protocol";
 import { createAgentClient, createEditorToolExecutor } from "@ek-aiot/2d-editor-agent";
@@ -29,12 +30,25 @@ import { createVueEditorToolPort } from "../app/agent/editorToolExecutor";
 import { createEditorStore } from "../stores/editor.store";
 import { EditorMode } from "../types/interaction";
 
-const stageRef = vi.hoisted(() => ({ current: null as StageHandle | null }));
+type TestStageStub = Pick<
+  StageHandle,
+  | "setAgentHighlights"
+  | "clearAgentHighlights"
+  | "setConnectionPortClarification"
+  | "setConnectionPortEditTarget"
+  | "setMotionSources"
+  | "fitToWorld"
+  | "inspectMotion"
+>;
+const stageRef = vi.hoisted(() => ({ current: null as TestStageStub | null }));
 
 vi.mock("../canvas/CanvasHost.vue", () => ({
   default: {
     emits: ["ready"],
-    setup(_props: unknown, { emit }: { emit: (event: "ready", handle: StageHandle) => void }) {
+    setup(
+      _props: Record<string, never>,
+      { emit }: { emit: (event: "ready", handle: TestStageStub) => void },
+    ) {
       if (stageRef.current) emit("ready", stageRef.current);
       return () => h("main", { "data-testid": "canvas-host" });
     },
@@ -112,7 +126,7 @@ class MotionBatchTransport implements AgentTransport {
     return { status: "accepted", conversationId: command.conversationId };
   }
 
-  subscribe(_request: unknown, subscriber: AgentEventSubscriber) {
+  subscribe(_request: AgentEventSubscriptionRequest, subscriber: AgentEventSubscriber) {
     this.subscriber = subscriber;
     subscriber.onCaughtUp?.();
     return { unsubscribe: () => undefined };
@@ -323,7 +337,7 @@ describe("Vue EditorShell Agent batch motion adaptation & presets (#71)", () => 
       setMotionSources: vi.fn(),
       fitToWorld: vi.fn(),
       inspectMotion: () => undefined,
-    } as unknown as StageHandle;
+    };
 
     const modeRef = ref<
       typeof EditorMode.EDIT | typeof EditorMode.PREVIEW | typeof EditorMode.DISPLAY

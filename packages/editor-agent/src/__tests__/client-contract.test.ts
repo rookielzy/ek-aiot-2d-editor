@@ -1461,6 +1461,138 @@ describe("Agent Client Core public lifecycle", () => {
     expect(client.undoPartialResults()).toBe(true);
     expect(undoBatch).toHaveBeenCalledWith(batchId);
     expect(client.canUndoPartialResults()).toBe(false);
+
+    // 4. Steering expires pending approval monotonically so late approval_resolved("approved") cannot re-approve or execute
+    const steerCall = {
+      toolCallId: "tc-batch-steer",
+      name: "motion.batch.apply",
+      arguments: {
+        source: { kind: "library", entryId: "preset-custom-1" },
+        targetIds: ["pump-1", "pump-2", "pump-3"],
+        expectedRevision: revision,
+        fencingToken: 7,
+      },
+    } as const;
+    const executedCountBeforeSteer = executedIds.length;
+    transport.subscriber?.onItem(
+      event("bs-0", "cursor-14", "turn.started", { status: "running" }, "turn-steer"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "bs-1",
+        "cursor-15",
+        "tool_call.requested",
+        {
+          summary: "等待确认后转向",
+          argumentsHash: "e".repeat(64),
+          toolCall: steerCall,
+        },
+        "turn-steer",
+      ),
+    );
+    await vi.waitFor(() => expect(client.getSnapshot().pendingApproval).toBeDefined());
+    const steerProposalId = client.getSnapshot().pendingApproval!.proposal.proposalId;
+    transport.subscriber?.onItem(
+      event(
+        "bs-2",
+        "cursor-16",
+        "steering_message.created",
+        { messageId: "steer-msg-1", content: "改成只配置前两台" },
+        "turn-steer",
+      ),
+    );
+    expect(client.getSnapshot().pendingApproval).toBeUndefined();
+    // Late approval_resolved("approved") must NOT resurrect the steered proposal
+    transport.subscriber?.onItem(
+      event(
+        "bs-3",
+        "cursor-17",
+        "tool_call.approval_resolved",
+        {
+          proposalId: steerProposalId,
+          toolCallId: "tc-batch-steer",
+          decision: "approved",
+        },
+        "turn-steer",
+      ),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "bs-4",
+        "cursor-18",
+        "tool_call.requested",
+        {
+          summary: "转向后迟到执行",
+          approvedProposalId: steerProposalId,
+          argumentsHash: "e".repeat(64),
+          toolCall: steerCall,
+        },
+        "turn-steer",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.result" &&
+            cmd.payload.result.toolCallId === "tc-batch-steer" &&
+            cmd.payload.result.status === "rejected" &&
+            "error" in cmd.payload.result.data &&
+            cmd.payload.result.data.error.code === "stale_approval",
+        ),
+      ).toBe(true),
+    );
+    expect(executedIds.length).toBe(executedCountBeforeSteer);
+
+    // 5. stopAndStartNewTurn immediately stops turn and blocks late approval_requested resurrection
+    const stopStartCall = { ...steerCall, toolCallId: "tc-batch-stop-start" } as const;
+    transport.subscriber?.onItem(
+      event("bss-0", "cursor-19", "turn.started", { status: "running" }, "turn-stop-start"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "bss-1",
+        "cursor-20",
+        "tool_call.requested",
+        {
+          summary: "等待确认后切换新意图",
+          argumentsHash: "f".repeat(64),
+          toolCall: stopStartCall,
+        },
+        "turn-stop-start",
+      ),
+    );
+    await vi.waitFor(() => expect(client.getSnapshot().pendingApproval).toBeDefined());
+    const stoppedProposal = client.getSnapshot().pendingApproval!.proposal;
+    await expect(client.stopAndStartNewTurn("重新规划泵组")).resolves.toBe(true);
+    expect(client.getSnapshot().pendingApproval).toBeUndefined();
+    // Late approval_requested for the stopped turn must NOT resurrect pendingApproval
+    transport.subscriber?.onItem(
+      event(
+        "bss-2",
+        "cursor-21",
+        "tool_call.approval_requested",
+        { proposal: stoppedProposal },
+        "turn-stop-start",
+      ),
+    );
+    expect(client.getSnapshot().pendingApproval).toBeUndefined();
+    transport.subscriber?.onItem(
+      event(
+        "bss-3",
+        "cursor-22",
+        "tool_call.requested",
+        {
+          summary: "停止并新开回合后的迟到调用",
+          approvedProposalId: stoppedProposal.proposalId,
+          argumentsHash: "f".repeat(64),
+          toolCall: stopStartCall,
+        },
+        "turn-stop-start",
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(executedIds.length).toBe(executedCountBeforeSteer);
     client.dispose();
   });
 });
