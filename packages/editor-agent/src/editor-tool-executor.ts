@@ -1751,7 +1751,8 @@ export function createEditorToolExecutor<TDocument>(
           | "motion.fields.list"
           | "motion.templates.list"
           | "motion.batch.preview"
-          | "motion.scenario.preview";
+          | "motion.scenario.preview"
+          | "motion.audit";
       }
     >,
     status: "failed" | "rejected",
@@ -2211,6 +2212,43 @@ export function createEditorToolExecutor<TDocument>(
     });
   }
 
+  function auditMotion(
+    toolCall: Extract<AgentEditorToolCall, { name: "motion.audit" }>,
+  ): AgentEditorToolResult {
+    const motionPort = options.port.motion;
+    if (!motionPort?.audit) {
+      return motionError(
+        toolCall,
+        "failed",
+        "motion_audit_unavailable",
+        "当前编辑器未提供工程风险审计能力。",
+        "Motion audit port is not available.",
+      );
+    }
+    const current = snapshot();
+    const audit = motionPort.audit(toolCall.arguments);
+    if (!audit.ok) {
+      return motionError(
+        toolCall,
+        audit.status,
+        audit.error.code,
+        audit.error.message,
+        audit.error.message,
+        audit.error.details,
+      );
+    }
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary: audit.summary,
+      data: {
+        documentRevision: current.documentRevision,
+        ...structuredClone(audit.data),
+      },
+    });
+  }
+
   function canWrite(): boolean {
     return options.port.canWrite?.() ?? true;
   }
@@ -2588,6 +2626,7 @@ export function createEditorToolExecutor<TDocument>(
     if (toolCall.name === "motion.templates.list") return listMotionTemplates(toolCall);
     if (toolCall.name === "motion.batch.preview") return previewMotionBatch(toolCall);
     if (toolCall.name === "motion.scenario.preview") return previewMotionScenario(toolCall);
+    if (toolCall.name === "motion.audit") return auditMotion(toolCall);
     if (
       toolCall.name === "motion.rotation.set" ||
       toolCall.name === "motion.style.upsert" ||

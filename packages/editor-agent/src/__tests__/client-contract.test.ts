@@ -1875,4 +1875,263 @@ describe("Agent Client Core public lifecycle", () => {
     expect(executedIds).toEqual(["tc-scn-ow", "tc-seq-fail"]);
     client.dispose();
   });
+
+  it("executes motion.audit as a pure query turn in read-only mode without lease, batch, or commit, then repairs via controlled write tool", async () => {
+    const transport = new FakeAgentTransport();
+    let revision = 2;
+    let writable = false;
+    const commitAgentDocument = vi.fn(async () => ({ commitId: `commit-${revision}`, revision }));
+    const undoBatch = vi.fn(() => true);
+    const execute = vi.fn((toolCall: { toolCallId: string; name: string }) => {
+      if (toolCall.name === "motion.audit") {
+        return {
+          toolCallId: toolCall.toolCallId,
+          name: "motion.audit" as const,
+          status: "noop" as const,
+          summary: "审计完成：发现 1 个静态替代警告（估计）。",
+          data: {
+            documentRevision: revision,
+            scope: { limit: 100, totalFindings: 0, truncated: false },
+            summaryCounts: {
+              total: 0,
+              error: 0,
+              warning: 0,
+              affectedNodeCount: 0,
+              byCategory: {
+                conflict: 0,
+                binding: 0,
+                static_alternative: 0,
+                package_resource: 0,
+                performance: 0,
+                safety: 0,
+                sequence: 0,
+                target: 0,
+                illustration: 0,
+                fallback: 0,
+              },
+            },
+            affectedNodes: [],
+            findings: [],
+            manager: {
+              totalRules: 0,
+              enabledRules: 0,
+              activeRules: 0,
+              disabledRules: 0,
+              pendingRules: 0,
+              errorRules: 0,
+              byKind: {
+                rotation: 0,
+                styles: 0,
+                rangeFill: 0,
+                mechanical: 0,
+                transform: 0,
+                emphasis: 0,
+                travel: 0,
+                trace: 0,
+                events: 0,
+                custom: 0,
+                flow: 0,
+              },
+              flaggedRows: [],
+            },
+            publishCheck: {
+              canPublish: true,
+              policyModified: false as const,
+              activeRuleBudget: 100,
+              errorCount: 0,
+              warningCount: 0,
+              countsByCode: {
+                sequence: 0,
+                invalid: 0,
+                calculation: 0,
+                target: 0,
+                binding: 0,
+                unverified: 0,
+                unit: 0,
+                fallback: 0,
+                staticAlternative: 0,
+                illustration: 0,
+                performance: 0,
+                flash: 0,
+                conflict: 0,
+              },
+            },
+            projectPackage: {
+              readyForExport: true,
+              missingResourceCount: 0,
+              missingPartCount: 0,
+              missingExtensionCount: 0,
+              safetyIssueCount: 0,
+              estimatedPayloadBytes: 512,
+              packageLimitBytes: 33554432,
+              sizeIsEstimate: true,
+              preflightItems: [],
+            },
+            performance: {
+              evidenceBasis: "estimated" as const,
+              isEstimate: true,
+              hasMeasuredFrameTime: false,
+              complianceStatus: "unverified_estimate" as const,
+              disclaimer: "无帧耗时实测数据：估计结果。",
+              measuredMetrics: null,
+              staticLoad: {
+                nodeCount: 2,
+                totalRuleCount: 0,
+                enabledRuleCount: 0,
+                activeRuleBudget: 100,
+                estimatedActiveMotionCount: 0,
+                blinkCount: 0,
+                heavyEffectCount: 0,
+                budgetExceeded: false,
+              },
+              hotspotNodeIds: [],
+            },
+            bindingDiagnostics: [],
+            privacy: {
+              credentialsIncluded: false as const,
+              rawValuesRedacted: true,
+              redactedInputCount: 0,
+              authorizedInputCount: 0,
+            },
+            readOnlyAudit: {
+              mutatedDocument: false as const,
+              modifiedPublishPolicy: false as const,
+              repairRequiresWriteTool: true as const,
+            },
+          },
+        };
+      }
+      if (toolCall.name === "motion.style.upsert") {
+        const prev = revision;
+        revision += 1;
+        return {
+          toolCallId: toolCall.toolCallId,
+          name: "motion.style.upsert" as const,
+          status: "changed" as const,
+          summary: "已补充静态替代文字标记。",
+          data: {
+            previousDocumentRevision: prev,
+            documentRevision: revision,
+            targetId: "rect-1",
+            ruleKind: "styles" as const,
+            ruleId: "static-text",
+          },
+        };
+      }
+      throw new Error(`Unexpected tool ${toolCall.name}`);
+    });
+
+    const client = createAgentClient({
+      config: { ...config(transport), documentCommitAdapter: { commitAgentDocument } },
+      toolPort: {
+        execute,
+        canWrite: () => writable,
+        getDocumentRevision: () => revision,
+        getDocumentNodeCount: () => 5,
+        exportDocument: () => ({ revision }),
+        restoreDocument: () => true,
+        rollbackLatestBatchEntry: () => true,
+        canUndoBatch: () => true,
+        undoBatch,
+        clearHighlights: () => {},
+      },
+      ownerId: "owner-audit",
+      clock: () => new Date("2026-12-24T00:00:00.000Z"),
+    });
+
+    await client.start();
+    transport.subscriber?.onItem(
+      event("au-1", "cursor-1", "conversation.created", { title: "审计会话" }),
+    );
+    transport.subscriber?.onItem(event("au-2", "cursor-2", "conversation.selected", {}));
+
+    // Pure query in read-only mode succeeds without lease, batch, or document commit
+    transport.subscriber?.onItem(
+      event(
+        "au-3",
+        "cursor-3",
+        "tool_call.requested",
+        {
+          summary: "执行工程风险审计",
+          toolCall: {
+            toolCallId: "tc-audit-ro",
+            name: "motion.audit",
+            arguments: {},
+          },
+        },
+        "turn-audit",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.result" &&
+            cmd.payload.result.toolCallId === "tc-audit-ro" &&
+            cmd.payload.result.status === "noop",
+        ),
+      ).toBe(true),
+    );
+    expect(commitAgentDocument).not.toHaveBeenCalled();
+    expect(transport.commands.some((cmd) => cmd.commandType === "tool.receipt")).toBe(false);
+    expect(revision).toBe(2);
+
+    // Follow-up user-requested repair goes through controlled write path with lease & commit
+    writable = true;
+    transport.subscriber?.onItem(
+      event("au-4", "cursor-4", "write_lease.acquired", {
+        ownerId: "owner-audit",
+        fencingToken: 11,
+        renewedAt: "2026-12-24T00:00:00.000Z",
+        expiresAt: "2026-12-24T01:00:00.000Z",
+      }),
+    );
+    transport.subscriber?.onItem(
+      event("au-4b", "cursor-4b", "turn.started", { status: "running" }, "turn-repair"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "au-5",
+        "cursor-5",
+        "tool_call.requested",
+        {
+          summary: "补充静态替代提示",
+          argumentsHash: "4".repeat(64),
+          toolCall: {
+            toolCallId: "tc-repair-style",
+            name: "motion.style.upsert",
+            arguments: {
+              targetId: "rect-1",
+              rule: {
+                id: "static-text",
+                name: "运行状态文字",
+                enabled: true,
+                priority: 50,
+                device: { connectionId: "conn-1", deviceId: "dev-1" },
+                propertyId: "runningStatus",
+                equals: 42,
+                signalText: "运行",
+              },
+              expectedRevision: 2,
+              fencingToken: 11,
+            },
+          },
+        },
+        "turn-repair",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.receipt" &&
+            cmd.payload.receipt.toolCallId === "tc-repair-style" &&
+            cmd.payload.receipt.result.status === "changed",
+        ),
+      ).toBe(true),
+    );
+    expect(commitAgentDocument).toHaveBeenCalledTimes(1);
+    expect(revision).toBe(3);
+    client.dispose();
+  });
 });

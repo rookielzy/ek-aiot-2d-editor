@@ -100,6 +100,8 @@ const TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
     "Atomically apply a validated, replayable artificial demo sequence (with optional nested groups, keyframes/easing, waits, timeouts, and optional clearTargetIds) onto resolved targets using a single undoable formal command. Preview with motion.scenario.preview first. Clearing existing steps or large changes (>= 10 objects, or >= 3 objects and >= 25% of document objects) require explicit user confirmation. Never saves live snapshots or controls devices.",
   "motion.scenario.save":
     "Save a validated, deterministic artificial multi-device simulation scenario (including fault/recovery kinds) into canvas.motion.scenarios. Preview with motion.scenario.preview first. Never copies live readings or controls devices; overwriting an existing scenario requires overwriteExisting: true and explicit user confirmation.",
+  "motion.audit":
+    "Read-only project risk audit combining global motion manager evidence, default publish checks (never relaxed), project package preflight (missing resources, parts, extensions, unsafe SVG/underlay/connection URLs, size budget), and live frame-time metrics when available. Always labels unmeasured performance as an estimate without claiming compliance, omits unauthorized raw values and credentials, and never mutates the document or publish policy. When the user requests fixes, invoke the appropriate controlled write tool separately.",
 });
 
 export interface CreateDeepSeekModelOptions {

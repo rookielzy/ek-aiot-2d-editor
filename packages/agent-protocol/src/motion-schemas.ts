@@ -6,6 +6,7 @@ export const MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION = 5 as const;
 export const MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION = 6 as const;
 export const MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION = 7 as const;
 export const MOTION_SCENARIO_AGENT_TOOL_CATALOG_VERSION = 8 as const;
+export const MOTION_AUDIT_AGENT_TOOL_CATALOG_VERSION = 9 as const;
 
 export const MOTION_READ_ONLY_EDITOR_TOOL_NAMES = [
   "motion.inspect",
@@ -14,6 +15,7 @@ export const MOTION_READ_ONLY_EDITOR_TOOL_NAMES = [
   "motion.templates.list",
   "motion.batch.preview",
   "motion.scenario.preview",
+  "motion.audit",
 ] as const;
 
 export const MOTION_PERSISTENT_CANVAS_TOOL_NAMES = [
@@ -1095,6 +1097,101 @@ export const motionScenarioSaveToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const motionAuditCategorySchema = {
+  enum: [
+    "conflict",
+    "binding",
+    "static_alternative",
+    "package_resource",
+    "performance",
+    "safety",
+    "sequence",
+    "target",
+    "illustration",
+    "fallback",
+  ],
+} as const satisfies JSONSchema;
+
+export const motionAuditSeveritySchema = {
+  enum: ["error", "warning"],
+} as const satisfies JSONSchema;
+
+export const motionAuditSourceSchema = {
+  enum: [
+    "manager",
+    "publish_check",
+    "project_package",
+    "performance_metrics",
+    "performance_estimate",
+  ],
+} as const satisfies JSONSchema;
+
+export const motionAuditRepairToolSchema = {
+  enum: [
+    "motion.rotation.set",
+    "motion.style.upsert",
+    "motion.preset.apply",
+    "motion.rule.delete",
+    "motion.batch.apply",
+    "motion.sequence.apply",
+  ],
+} as const satisfies JSONSchema;
+
+export const motionAuditPreflightKindSchema = {
+  enum: [
+    "missing_material_resource",
+    "missing_motion_part",
+    "missing_custom_effect",
+    "missing_template_reference",
+    "template_version_mismatch",
+    "invalid_frame_asset",
+    "invalid_svg_part",
+    "unsafe_svg_resource",
+    "unsafe_underlay_src",
+    "unsafe_connection_url",
+    "unsafe_endpoint_path",
+    "package_budget_exceeded",
+  ],
+} as const satisfies JSONSchema;
+
+export const motionAuditToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.audit" },
+    arguments: {
+      type: "object",
+      properties: {
+        targetIds: {
+          type: "array",
+          minItems: 1,
+          maxItems: 50,
+          uniqueItems: true,
+          items: nonEmptyStringSchema,
+        },
+        categories: {
+          type: "array",
+          minItems: 1,
+          maxItems: 10,
+          uniqueItems: true,
+          items: motionAuditCategorySchema,
+        },
+        severities: {
+          type: "array",
+          minItems: 1,
+          maxItems: 2,
+          uniqueItems: true,
+          items: motionAuditSeveritySchema,
+        },
+        limit: { type: "integer", minimum: 1, maximum: 200 },
+      },
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const motionPersistentModelToolCallSchema = {
   anyOf: [
     motionRotationSetToolCallSchema,
@@ -1116,6 +1213,7 @@ export const motionModelToolCallSchema = {
     motionTemplatesListToolCallSchema,
     motionBatchPreviewToolCallSchema,
     motionScenarioPreviewToolCallSchema,
+    motionAuditToolCallSchema,
     ...motionPersistentModelToolCallSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
@@ -2573,6 +2671,496 @@ export const motionScenarioSaveToolResultSchema = createMotionMutationToolResult
   motionScenarioSaveResultDataSchema,
 );
 
+export const motionAuditFindingSchema = {
+  type: "object",
+  properties: {
+    id: nonEmptyStringSchema,
+    source: motionAuditSourceSchema,
+    category: motionAuditCategorySchema,
+    severity: motionAuditSeveritySchema,
+    code: nonEmptyStringSchema,
+    scope: { enum: ["node", "canvas"] },
+    nodeId: nonEmptyStringSchema,
+    nodeName: { type: "string" },
+    nodeType: { type: "string" },
+    affectedNodeIds: { type: "array", items: nonEmptyStringSchema },
+    ruleKey: nonEmptyStringSchema,
+    ruleKind: motionRuleKindSchema,
+    detail: { type: "string" },
+    explanation: { type: "string" },
+    repairHint: {
+      type: "object",
+      properties: {
+        message: { type: "string" },
+        actionKind: { enum: ["controlled_write_tool", "manual_repair"] },
+        suggestedTool: motionAuditRepairToolSchema,
+      },
+      required: ["message", "actionKind"],
+      additionalProperties: false,
+    },
+  },
+  required: [
+    "id",
+    "source",
+    "category",
+    "severity",
+    "code",
+    "scope",
+    "detail",
+    "explanation",
+    "repairHint",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionAuditAffectedNodeSchema = {
+  type: "object",
+  properties: {
+    nodeId: nonEmptyStringSchema,
+    nodeName: { type: "string" },
+    nodeType: { type: "string" },
+    errorCount: { type: "integer", minimum: 0 },
+    warningCount: { type: "integer", minimum: 0 },
+    categories: { type: "array", items: motionAuditCategorySchema },
+    ruleKeys: { type: "array", items: nonEmptyStringSchema },
+  },
+  required: [
+    "nodeId",
+    "nodeName",
+    "nodeType",
+    "errorCount",
+    "warningCount",
+    "categories",
+    "ruleKeys",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const nonNegIntSchema = { type: "integer", minimum: 0 } as const;
+
+export const motionAuditManagerEvidenceSchema = {
+  type: "object",
+  properties: {
+    totalRules: nonNegIntSchema,
+    enabledRules: nonNegIntSchema,
+    activeRules: nonNegIntSchema,
+    disabledRules: nonNegIntSchema,
+    pendingRules: nonNegIntSchema,
+    errorRules: nonNegIntSchema,
+    byKind: {
+      type: "object",
+      properties: {
+        rotation: nonNegIntSchema,
+        styles: nonNegIntSchema,
+        rangeFill: nonNegIntSchema,
+        mechanical: nonNegIntSchema,
+        transform: nonNegIntSchema,
+        emphasis: nonNegIntSchema,
+        travel: nonNegIntSchema,
+        trace: nonNegIntSchema,
+        events: nonNegIntSchema,
+        custom: nonNegIntSchema,
+        flow: nonNegIntSchema,
+      },
+      required: [
+        "rotation",
+        "styles",
+        "rangeFill",
+        "mechanical",
+        "transform",
+        "emphasis",
+        "travel",
+        "trace",
+        "events",
+        "custom",
+        "flow",
+      ],
+      additionalProperties: false,
+    },
+    flaggedRows: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          ruleKey: nonEmptyStringSchema,
+          nodeId: nonEmptyStringSchema,
+          nodeName: { type: "string" },
+          kind: motionRuleKindSchema,
+          detail: { type: "string" },
+          enabled: { type: "boolean" },
+          status: motionRuleStatusSchema,
+          playback: { type: "string" },
+          devices: { type: "array", items: motionDeviceSummarySchema },
+          fieldKeys: { type: "array", items: { type: "string" } },
+        },
+        required: [
+          "ruleKey",
+          "nodeId",
+          "nodeName",
+          "kind",
+          "detail",
+          "enabled",
+          "status",
+          "devices",
+          "fieldKeys",
+        ],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: [
+    "totalRules",
+    "enabledRules",
+    "activeRules",
+    "disabledRules",
+    "pendingRules",
+    "errorRules",
+    "byKind",
+    "flaggedRows",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionAuditPublishCheckEvidenceSchema = {
+  type: "object",
+  properties: {
+    canPublish: { type: "boolean" },
+    policyModified: { const: false },
+    activeRuleBudget: nonNegIntSchema,
+    errorCount: nonNegIntSchema,
+    warningCount: nonNegIntSchema,
+    countsByCode: {
+      type: "object",
+      properties: {
+        sequence: nonNegIntSchema,
+        invalid: nonNegIntSchema,
+        calculation: nonNegIntSchema,
+        target: nonNegIntSchema,
+        binding: nonNegIntSchema,
+        unverified: nonNegIntSchema,
+        unit: nonNegIntSchema,
+        fallback: nonNegIntSchema,
+        staticAlternative: nonNegIntSchema,
+        illustration: nonNegIntSchema,
+        performance: nonNegIntSchema,
+        flash: nonNegIntSchema,
+        conflict: nonNegIntSchema,
+      },
+      required: [
+        "sequence",
+        "invalid",
+        "calculation",
+        "target",
+        "binding",
+        "unverified",
+        "unit",
+        "fallback",
+        "staticAlternative",
+        "illustration",
+        "performance",
+        "flash",
+        "conflict",
+      ],
+      additionalProperties: false,
+    },
+  },
+  required: [
+    "canPublish",
+    "policyModified",
+    "activeRuleBudget",
+    "errorCount",
+    "warningCount",
+    "countsByCode",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionAuditProjectPackageEvidenceSchema = {
+  type: "object",
+  properties: {
+    readyForExport: { type: "boolean" },
+    missingResourceCount: nonNegIntSchema,
+    missingPartCount: nonNegIntSchema,
+    missingExtensionCount: nonNegIntSchema,
+    safetyIssueCount: nonNegIntSchema,
+    estimatedPayloadBytes: nonNegIntSchema,
+    packageLimitBytes: nonNegIntSchema,
+    sizeIsEstimate: { type: "boolean" },
+    preflightItems: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          kind: motionAuditPreflightKindSchema,
+          severity: motionAuditSeveritySchema,
+          resourceRef: { type: "string" },
+          affectedNodeIds: { type: "array", items: nonEmptyStringSchema },
+          message: { type: "string" },
+        },
+        required: ["kind", "severity", "resourceRef", "affectedNodeIds", "message"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: [
+    "readyForExport",
+    "missingResourceCount",
+    "missingPartCount",
+    "missingExtensionCount",
+    "safetyIssueCount",
+    "estimatedPayloadBytes",
+    "packageLimitBytes",
+    "sizeIsEstimate",
+    "preflightItems",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionAuditPerformanceEvidenceSchema = {
+  type: "object",
+  properties: {
+    evidenceBasis: { enum: ["measured", "estimated"] },
+    isEstimate: { type: "boolean" },
+    hasMeasuredFrameTime: { type: "boolean" },
+    complianceStatus: {
+      enum: ["unverified_estimate", "observed_within_budget_not_benchmarked", "risk_detected"],
+    },
+    disclaimer: { type: "string" },
+    measuredMetrics: {
+      anyOf: [
+        { type: "null" },
+        {
+          type: "object",
+          properties: {
+            level: { enum: ["high", "balanced", "performance", "transitions", "static"] },
+            reason: {
+              anyOf: [
+                { type: "null" },
+                { enum: ["manual", "slow", "zoom", "hidden", "offscreen"] },
+              ],
+            },
+            activeCount: nonNegIntSchema,
+            frameIntervalMs: { anyOf: [{ type: "null" }, { type: "number" }] },
+            updateLatencyMs: { anyOf: [{ type: "null" }, { type: "number" }] },
+            degradations: nonNegIntSchema,
+          },
+          required: [
+            "level",
+            "reason",
+            "activeCount",
+            "frameIntervalMs",
+            "updateLatencyMs",
+            "degradations",
+          ],
+          additionalProperties: false,
+        },
+      ],
+    },
+    staticLoad: {
+      type: "object",
+      properties: {
+        nodeCount: nonNegIntSchema,
+        totalRuleCount: nonNegIntSchema,
+        enabledRuleCount: nonNegIntSchema,
+        activeRuleBudget: nonNegIntSchema,
+        estimatedActiveMotionCount: nonNegIntSchema,
+        blinkCount: nonNegIntSchema,
+        heavyEffectCount: nonNegIntSchema,
+        budgetExceeded: { type: "boolean" },
+      },
+      required: [
+        "nodeCount",
+        "totalRuleCount",
+        "enabledRuleCount",
+        "activeRuleBudget",
+        "estimatedActiveMotionCount",
+        "blinkCount",
+        "heavyEffectCount",
+        "budgetExceeded",
+      ],
+      additionalProperties: false,
+    },
+    hotspotNodeIds: { type: "array", items: nonEmptyStringSchema },
+  },
+  required: [
+    "evidenceBasis",
+    "isEstimate",
+    "hasMeasuredFrameTime",
+    "complianceStatus",
+    "disclaimer",
+    "measuredMetrics",
+    "staticLoad",
+    "hotspotNodeIds",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionAuditBindingDiagnosticSchema = {
+  type: "object",
+  properties: {
+    nodeId: nonEmptyStringSchema,
+    nodeName: { type: "string" },
+    ruleKey: nonEmptyStringSchema,
+    ruleKind: motionRuleKindSchema,
+    propertyId: nonEmptyStringSchema,
+    device: { anyOf: [{ type: "null" }, motionDeviceSummarySchema] },
+    quality: { type: "string" },
+    valueVisible: { type: "boolean" },
+    value: scalarValueSchema,
+    authorizedSummary: { type: "string" },
+  },
+  required: [
+    "nodeId",
+    "nodeName",
+    "ruleKey",
+    "ruleKind",
+    "propertyId",
+    "device",
+    "quality",
+    "valueVisible",
+    "authorizedSummary",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionAuditPrivacySchema = {
+  type: "object",
+  properties: {
+    credentialsIncluded: { const: false },
+    rawValuesRedacted: { type: "boolean" },
+    redactedInputCount: nonNegIntSchema,
+    authorizedInputCount: nonNegIntSchema,
+  },
+  required: [
+    "credentialsIncluded",
+    "rawValuesRedacted",
+    "redactedInputCount",
+    "authorizedInputCount",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionAuditReadOnlyContractSchema = {
+  type: "object",
+  properties: {
+    mutatedDocument: { const: false },
+    modifiedPublishPolicy: { const: false },
+    repairRequiresWriteTool: { const: true },
+  },
+  required: ["mutatedDocument", "modifiedPublishPolicy", "repairRequiresWriteTool"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionAuditResultDataSchema = {
+  type: "object",
+  properties: {
+    documentRevision: documentRevisionSchema,
+    scope: {
+      type: "object",
+      properties: {
+        targetIds: { type: "array", items: nonEmptyStringSchema },
+        categories: { type: "array", items: motionAuditCategorySchema },
+        severities: { type: "array", items: motionAuditSeveritySchema },
+        limit: { type: "integer", minimum: 1, maximum: 200 },
+        totalFindings: nonNegIntSchema,
+        truncated: { type: "boolean" },
+      },
+      required: ["limit", "totalFindings", "truncated"],
+      additionalProperties: false,
+    },
+    summaryCounts: {
+      type: "object",
+      properties: {
+        total: nonNegIntSchema,
+        error: nonNegIntSchema,
+        warning: nonNegIntSchema,
+        affectedNodeCount: nonNegIntSchema,
+        byCategory: {
+          type: "object",
+          properties: {
+            conflict: nonNegIntSchema,
+            binding: nonNegIntSchema,
+            static_alternative: nonNegIntSchema,
+            package_resource: nonNegIntSchema,
+            performance: nonNegIntSchema,
+            safety: nonNegIntSchema,
+            sequence: nonNegIntSchema,
+            target: nonNegIntSchema,
+            illustration: nonNegIntSchema,
+            fallback: nonNegIntSchema,
+          },
+          required: [
+            "conflict",
+            "binding",
+            "static_alternative",
+            "package_resource",
+            "performance",
+            "safety",
+            "sequence",
+            "target",
+            "illustration",
+            "fallback",
+          ],
+          additionalProperties: false,
+        },
+      },
+      required: ["total", "error", "warning", "affectedNodeCount", "byCategory"],
+      additionalProperties: false,
+    },
+    affectedNodes: { type: "array", items: motionAuditAffectedNodeSchema },
+    findings: { type: "array", items: motionAuditFindingSchema },
+    manager: motionAuditManagerEvidenceSchema,
+    publishCheck: motionAuditPublishCheckEvidenceSchema,
+    projectPackage: motionAuditProjectPackageEvidenceSchema,
+    performance: motionAuditPerformanceEvidenceSchema,
+    bindingDiagnostics: { type: "array", items: motionAuditBindingDiagnosticSchema },
+    privacy: motionAuditPrivacySchema,
+    readOnlyAudit: motionAuditReadOnlyContractSchema,
+  },
+  required: [
+    "documentRevision",
+    "scope",
+    "summaryCounts",
+    "affectedNodes",
+    "findings",
+    "manager",
+    "publishCheck",
+    "projectPackage",
+    "performance",
+    "bindingDiagnostics",
+    "privacy",
+    "readOnlyAudit",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionAuditToolResultSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.audit" },
+        status: { const: "noop" },
+        data: motionAuditResultDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.audit" },
+        status: { enum: motionFailureStatuses },
+        data: motionErrorDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
 export const motionPersistentAgentEditorToolResultSchema = {
   anyOf: [
     motionRotationSetToolResultSchema,
@@ -2594,6 +3182,7 @@ export const motionAgentEditorToolResultSchema = {
     motionTemplatesListToolResultSchema,
     motionBatchPreviewToolResultSchema,
     motionScenarioPreviewToolResultSchema,
+    motionAuditToolResultSchema,
     ...motionPersistentAgentEditorToolResultSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
@@ -2644,3 +3233,24 @@ export type MotionPartObservation = FromSchema<typeof motionPartObservationSchem
 export type MotionInputSourceObservation = FromSchema<typeof motionInputSourceObservationSchema>;
 export type MotionDiagnosticReason = FromSchema<typeof motionDiagnosticReasonSchema>;
 export type MotionRepairSuggestion = FromSchema<typeof motionRepairSuggestionSchema>;
+export type MotionAuditCategory = FromSchema<typeof motionAuditCategorySchema>;
+export type MotionAuditSeverity = FromSchema<typeof motionAuditSeveritySchema>;
+export type MotionAuditSource = FromSchema<typeof motionAuditSourceSchema>;
+export type MotionAuditRepairTool = FromSchema<typeof motionAuditRepairToolSchema>;
+export type MotionAuditPreflightKind = FromSchema<typeof motionAuditPreflightKindSchema>;
+export type MotionAuditFinding = FromSchema<typeof motionAuditFindingSchema>;
+export type MotionAuditAffectedNode = FromSchema<typeof motionAuditAffectedNodeSchema>;
+export type MotionAuditManagerEvidence = FromSchema<typeof motionAuditManagerEvidenceSchema>;
+export type MotionAuditPublishCheckEvidence = FromSchema<
+  typeof motionAuditPublishCheckEvidenceSchema
+>;
+export type MotionAuditProjectPackageEvidence = FromSchema<
+  typeof motionAuditProjectPackageEvidenceSchema
+>;
+export type MotionAuditPerformanceEvidence = FromSchema<
+  typeof motionAuditPerformanceEvidenceSchema
+>;
+export type MotionAuditBindingDiagnostic = FromSchema<typeof motionAuditBindingDiagnosticSchema>;
+export type MotionAuditPrivacy = FromSchema<typeof motionAuditPrivacySchema>;
+export type MotionAuditReadOnlyContract = FromSchema<typeof motionAuditReadOnlyContractSchema>;
+export type MotionAuditResultData = FromSchema<typeof motionAuditResultDataSchema>;

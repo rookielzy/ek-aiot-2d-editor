@@ -310,7 +310,8 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     });
     this.emit(command, turnId, "turn.queued", { messageId, status: "queued" });
     this.emit(command, turnId, "turn.started", { status: "running" });
-    const motionQuery = parseMotionInspectQuery(content);
+    const motionAudit = parseMotionAuditQuery(content);
+    const motionQuery = motionAudit ? null : parseMotionInspectQuery(content);
     if (
       (this.conversationSettings.get(command.conversationId) ?? defaultThinkingSettings)
         .thinkingMode === "enabled"
@@ -319,24 +320,36 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
         blockId: `fake-reasoning-${command.commandId}`,
         attemptId: `fake-attempt-${command.commandId}`,
         kind: "reasoning",
-        text: motionQuery
-          ? "我会先调用 motion.inspect 解析目标对象并读取动效诊断、有效来源与修复建议。"
-          : "我会先调用 workspace.get_summary 读取当前画布与底图摘要。",
+        text: motionAudit
+          ? "我会先调用 motion.audit 汇总动效管理器、交付检查、工程包预检和性能证据（无实测时标明为估计）。"
+          : motionQuery
+            ? "我会先调用 motion.inspect 解析目标对象并读取动效诊断、有效来源与修复建议。"
+            : "我会先调用 workspace.get_summary 读取当前画布与底图摘要。",
       });
     }
     this.emit(command, turnId, "tool_call.requested", {
-      summary: motionQuery ? "检查对象动效与诊断原因" : "读取当前工作区摘要",
-      toolCall: motionQuery
+      summary: motionAudit
+        ? "检查工程风险与交付/性能证据"
+        : motionQuery
+          ? "检查对象动效与诊断原因"
+          : "读取当前工作区摘要",
+      toolCall: motionAudit
         ? {
             toolCallId: `fake-tool-${command.commandId}`,
-            name: "motion.inspect",
-            arguments: motionQuery,
+            name: "motion.audit",
+            arguments: motionAudit,
           }
-        : {
-            toolCallId: `fake-tool-${command.commandId}`,
-            name: "workspace.get_summary",
-            arguments: {},
-          },
+        : motionQuery
+          ? {
+              toolCallId: `fake-tool-${command.commandId}`,
+              name: "motion.inspect",
+              arguments: motionQuery,
+            }
+          : {
+              toolCallId: `fake-tool-${command.commandId}`,
+              name: "workspace.get_summary",
+              arguments: {},
+            },
     });
   }
 
@@ -401,6 +414,13 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   }
 }
 
+const MOTION_AUDIT_KEYWORDS =
+  /工程风险|交付检查|工程审计|缺资源|静态替代|性能风险|帧耗时|覆盖冲突|缺失绑定|\baudit\b|publish.*check|project.*risk/i;
+
+function parseMotionAuditQuery(content: string): Record<string, never> | null {
+  return MOTION_AUDIT_KEYWORDS.test(content) ? {} : null;
+}
+
 const MOTION_INSPECT_KEYWORDS =
   /为何|为什么|不转|没转|不运行|不动|暂停|覆盖|诊断|动效|why.*(not|stop)|motion.*diagnos/i;
 
@@ -417,6 +437,38 @@ function parseMotionInspectQuery(
 function formatFakeAgentReply(
   result: Extract<AgentCommand, { commandType: "tool.result" }>["payload"]["result"],
 ): string {
+  if (
+    result.name === "motion.audit" &&
+    result.status === "noop" &&
+    "manager" in result.data &&
+    "publishCheck" in result.data &&
+    "projectPackage" in result.data &&
+    "performance" in result.data
+  ) {
+    const { affectedNodes, manager, publishCheck, projectPackage, performance, summaryCounts } =
+      result.data;
+    const targetLines = affectedNodes
+      .slice(0, 5)
+      .map(
+        (node) =>
+          `- ${node.nodeName} (${node.nodeId})：${node.errorCount} 错误 / ${node.warningCount} 警告 [${node.categories.join(", ")}]`,
+      );
+    const perfSummary =
+      performance.evidenceBasis === "measured" &&
+      performance.measuredMetrics?.frameIntervalMs != null
+        ? `实测帧间隔 ${performance.measuredMetrics.frameIntervalMs.toFixed(1)} ms（等级 ${performance.measuredMetrics.level}，降级 ${performance.measuredMetrics.degradations} 次）。${performance.disclaimer}`
+        : `【估计，无帧耗时实测】${performance.disclaimer}`;
+    const sections = [
+      `工程风险审计：${summaryCounts.error} 个错误，${summaryCounts.warning} 个警告，涉及 ${summaryCounts.affectedNodeCount} 个对象。`,
+      `管理器：共 ${manager.totalRules} 条规则（启用 ${manager.enabledRules}，异常 ${manager.errorRules}，待补齐 ${manager.pendingRules}）。`,
+      `交付检查：${publishCheck.canPublish ? "可发布" : "被阻断"}（未放开策略，错误 ${publishCheck.errorCount}，警告 ${publishCheck.warningCount}）。`,
+      `工程包预检：${projectPackage.readyForExport ? "可导出" : "存在缺项或安全问题"}（缺资源 ${projectPackage.missingResourceCount}，缺部件 ${projectPackage.missingPartCount}，安全问题 ${projectPackage.safetyIssueCount}）。`,
+      `性能证据：${perfSummary}`,
+    ];
+    if (targetLines.length > 0) sections.push(`受影响对象：\n${targetLines.join("\n")}`);
+    sections.push("本次检查未修改文档或发布策略；如需修复，请明确指定目标后通过受控写工具执行。");
+    return sections.join("\n");
+  }
   if (
     result.name === "motion.inspect" &&
     result.status === "noop" &&

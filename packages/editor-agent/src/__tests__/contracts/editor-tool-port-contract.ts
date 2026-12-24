@@ -1321,5 +1321,34 @@ export function defineEditorToolPortContract<TDocument>(
       expect(executor.undoBatch?.(batchId)).toBe(true);
       expect(executor.canUndoBatch?.(batchId)).toBe(false);
     });
+
+    it("supports read-only motion.audit without mutating revision or selection", () => {
+      const harness = options.createHarness();
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const beforeRevision = harness.port.getSnapshot().documentRevision;
+      const beforeSelected = [...harness.port.getSnapshot().selectedNodeIds];
+
+      const result = executor.execute({
+        toolCallId: "contract-motion-audit",
+        name: "motion.audit",
+        arguments: { limit: 50 },
+      });
+      expect(result).toMatchObject({
+        name: "motion.audit",
+        status: "noop",
+        data: {
+          documentRevision: beforeRevision,
+          publishCheck: { policyModified: false },
+          privacy: { credentialsIncluded: false },
+          readOnlyAudit: {
+            mutatedDocument: false,
+            modifiedPublishPolicy: false,
+            repairRequiresWriteTool: true,
+          },
+        },
+      });
+      expect(harness.port.getSnapshot().documentRevision).toBe(beforeRevision);
+      expect(harness.port.getSnapshot().selectedNodeIds).toEqual(beforeSelected);
+    });
   });
 }

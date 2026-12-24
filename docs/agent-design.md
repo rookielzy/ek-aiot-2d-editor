@@ -102,6 +102,16 @@ Agent 只能调用结构化领域工具。画布写入最终落到现有 EditorS
   - `motion.sequence.apply` 与 `motion.scenario.save` 严格禁止写入现场快照（`lookupDevice` 仅读取字段元数据，绝不读取实时 `.value`）与设备控制指令；存在任一阻断问题时整批原子拒绝并披露 `issues`；
 - 风险策略在两条独立大范围门槛（至少 10 个对象，或至少 3 个且占文档对象数至少四分之一）之外，对含 `clearTargetIds` 的序列写入及 `overwriteExisting: true` 的场景覆盖升级为 `approval_required`；双壳与 `AgentClient` 复用既有确认门、写执行租约、`tool.receipt`、宿主提交失败回滚及批次撤销，且只读/非编辑模式严格禁写。
 
+### 2.9 第七个后续增量：工程风险只读审计（Catalog v9）
+
+- 工具目录版本 9 在 envelope 版本 1/2 上新增一项纯只读工程审计工具 `motion.audit`（保留 Catalog v4/v5/v6/v7/v8 兼容常量与校验器）；不放开任何发布安全策略，顶层参数 Schema 严格 `additionalProperties: false`（拒绝 `blockWarnings`、`allowUnsafeResources`、`activeRuleBudget`、`autoFix` 等越权参数）；
+- Vue 与 React 双壳共享 `editor-core` 的 `auditMotionProjectForAgent`，同时汇总四类真实证据：
+  - 全局动效管理器（`listMotionRules`）：规则总数、启用/活动/禁用/待补齐/异常统计与异常行清单；
+  - 交付检查（`checkMotionPublish` 默认策略，绝不放开）：覆盖冲突、静态替代缺失、缺失绑定/单位漂移、非法计算/闪烁叠加、编排环路与超时、示意动效、过期保持及活跃规则预算，并透传 fail-closed `canRead` 防止未授权 live 值（如除零）侧信道泄露；
+  - 完整工程包预检（`preflightProjectMaterials`、`PROJECT_PACKAGE_LIMIT`、`inspectSvg`、`validFrameAsset`、`validSvgPart` 与底图/连接安全检查）：缺物料/资源（通过 `affectedNodeIds` 定位所有引用节点）、缺部件、未注册自定义效果、模板缺失/版本不匹配、危险 SVG、不安全底图/连接地址及超体积预算（绝不回显原始 URL、凭证或请求头）；
+  - 性能证据（实时 `StageHandle.getMotionMetrics()`）：有实测 `frameIntervalMs` 时引用实测帧间隔、更新延迟、画质等级、降级次数与原因；无实测或 `frameIntervalMs` 为 `null` 时明确标为 `evidenceBasis: "estimated"`（`isEstimate: true`、`complianceStatus: "unverified_estimate"`）且不虚报达标；
+- 严格遵守只读与脱敏边界：`edit + readOnly` 下仍可执行，不申请写执行租约、不产生执行批次、不调用 `DocumentCommitAdapter`、不修改文档或发布策略；无权读取原值或质量为 `authPaused` 时彻底省略 `value`；用户要求修复时必须另走受控写工具。
+
 ## 3. 总体架构
 
 ```mermaid

@@ -353,4 +353,202 @@ describe("playground Fake Agent transport", () => {
 
     subscription.unsubscribe();
   });
+
+  it("routes audit prompts to motion.audit and formats measured vs estimated evidence clearly", async () => {
+    const config = createPlaygroundAgentConfig("document-audit-demo");
+    if (typeof config !== "object" || !config.transport) {
+      throw new Error("Expected the playground Agent config to expose a transport.");
+    }
+    const transport: AgentTransport = config.transport;
+    const items: AgentStreamItem[] = [];
+    const subscription = transport.subscribe(
+      { documentRef: "document-audit-demo" },
+      {
+        onItem(item) {
+          items.push(parseAgentStreamItem(item));
+        },
+        onError() {},
+        onCaughtUp() {},
+      },
+    );
+    const execute = (command: AgentCommand) => transport.sendCommand(command);
+    await execute({
+      protocolVersion: 2,
+      commandId: "audit-conv",
+      commandType: "conversation.create",
+      documentRef: "document-audit-demo",
+      conversationId: "conv-audit",
+      payload: {},
+    });
+    await execute({
+      protocolVersion: 2,
+      commandId: "audit-turn",
+      commandType: "turn.start",
+      documentRef: "document-audit-demo",
+      conversationId: "conv-audit",
+      payload: { content: "请检查工程风险、覆盖冲突、缺资源和性能风险" },
+    });
+
+    const events = () =>
+      items.filter(
+        (item): item is Extract<AgentStreamItem, { streamItemType: "event" }> =>
+          item.streamItemType === "event",
+      );
+    const req = events().find((event) => event.eventType === "tool_call.requested");
+    expect(req?.payload).toMatchObject({
+      toolCall: { name: "motion.audit", arguments: {} },
+    });
+    if (!req || req.eventType !== "tool_call.requested") {
+      throw new Error("Expected motion.audit tool_call.requested event.");
+    }
+
+    await execute({
+      protocolVersion: 2,
+      commandId: "audit-result-est",
+      commandType: "tool.result",
+      documentRef: "document-audit-demo",
+      conversationId: "conv-audit",
+      payload: {
+        turnId: req.turnId,
+        result: {
+          toolCallId: req.payload.toolCall.toolCallId,
+          name: "motion.audit",
+          status: "noop",
+          summary: "审计完成（估计）。",
+          data: {
+            documentRevision: 2,
+            scope: { limit: 100, totalFindings: 1, truncated: false },
+            summaryCounts: {
+              total: 1,
+              error: 1,
+              warning: 0,
+              affectedNodeCount: 1,
+              byCategory: {
+                conflict: 0,
+                binding: 0,
+                static_alternative: 0,
+                package_resource: 1,
+                performance: 0,
+                safety: 0,
+                sequence: 0,
+                target: 0,
+                illustration: 0,
+                fallback: 0,
+              },
+            },
+            affectedNodes: [
+              {
+                nodeId: "pump-1",
+                nodeName: "循环泵A",
+                nodeType: "pump",
+                errorCount: 1,
+                warningCount: 0,
+                categories: ["package_resource"],
+                ruleKeys: [],
+              },
+            ],
+            findings: [],
+            manager: {
+              totalRules: 3,
+              enabledRules: 3,
+              activeRules: 0,
+              disabledRules: 0,
+              pendingRules: 1,
+              errorRules: 1,
+              byKind: {
+                rotation: 1,
+                styles: 1,
+                rangeFill: 0,
+                mechanical: 0,
+                transform: 0,
+                emphasis: 1,
+                travel: 0,
+                trace: 0,
+                events: 0,
+                custom: 0,
+                flow: 0,
+              },
+              flaggedRows: [],
+            },
+            publishCheck: {
+              canPublish: false,
+              policyModified: false,
+              activeRuleBudget: 100,
+              errorCount: 1,
+              warningCount: 0,
+              countsByCode: {
+                sequence: 0,
+                invalid: 0,
+                calculation: 0,
+                target: 1,
+                binding: 0,
+                unverified: 0,
+                unit: 0,
+                fallback: 0,
+                staticAlternative: 0,
+                illustration: 0,
+                performance: 0,
+                flash: 0,
+                conflict: 0,
+              },
+            },
+            projectPackage: {
+              readyForExport: false,
+              missingResourceCount: 1,
+              missingPartCount: 0,
+              missingExtensionCount: 0,
+              safetyIssueCount: 0,
+              estimatedPayloadBytes: 1024,
+              packageLimitBytes: 33554432,
+              sizeIsEstimate: true,
+              preflightItems: [],
+            },
+            performance: {
+              evidenceBasis: "estimated",
+              isEstimate: true,
+              hasMeasuredFrameTime: false,
+              complianceStatus: "unverified_estimate",
+              disclaimer: "无帧耗时实测数据：仅估计。",
+              measuredMetrics: null,
+              staticLoad: {
+                nodeCount: 2,
+                totalRuleCount: 3,
+                enabledRuleCount: 3,
+                activeRuleBudget: 100,
+                estimatedActiveMotionCount: 3,
+                blinkCount: 1,
+                heavyEffectCount: 1,
+                budgetExceeded: false,
+              },
+              hotspotNodeIds: ["pump-1"],
+            },
+            bindingDiagnostics: [],
+            privacy: {
+              credentialsIncluded: false,
+              rawValuesRedacted: true,
+              redactedInputCount: 0,
+              authorizedInputCount: 0,
+            },
+            readOnlyAudit: {
+              mutatedDocument: false,
+              modifiedPublishPolicy: false,
+              repairRequiresWriteTool: true,
+            },
+          },
+        },
+      },
+    });
+
+    const estReply = events().find(
+      (event) =>
+        event.eventType === "content_block.completed" && event.payload.kind === "assistant",
+    );
+    const estText =
+      estReply && estReply.eventType === "content_block.completed" ? estReply.payload.text : "";
+    expect(estText).toContain("估计");
+    expect(estText).toContain("循环泵A (pump-1)");
+    expect(estText).toContain("未修改文档或发布策略");
+
+    subscription.unsubscribe();
+  });
 });

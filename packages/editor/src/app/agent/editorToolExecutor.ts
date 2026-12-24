@@ -12,6 +12,7 @@ import {
   type EditorToolPort,
 } from "@ek-aiot/2d-editor-agent";
 import {
+  auditMotionProjectForAgent,
   findMotionRulesForAgent,
   inspectNodeMotionForAgent,
   listMotionFieldsForAgent,
@@ -31,8 +32,10 @@ import {
   type DocumentCommand,
   type DocumentCommandExecutionResult,
   type MotionAgentMutationError,
+  type MotionAuditInput,
   type MotionBatchApplyInput,
   type MotionBatchPreviewInput,
+  type MotionMetrics,
   type MotionPresetApplyInputSource,
   type MotionReport,
   type MotionScenarioPlanInput,
@@ -100,6 +103,7 @@ export type EditorToolExecutor = AgentClientToolPort<EditorDocument>;
 
 export interface VueEditorToolMotionSource {
   inspectMotion?: (nodeId: string) => MotionReport | undefined;
+  getMotionMetrics?: () => MotionMetrics | undefined;
   getReadings?: () => readonly ReadingDiagnostic[];
   getCanRead?: () => MotionSources["canRead"];
   lookupDevice?: (connectionId: string, deviceId: string) => DataDeviceRealtimeItem | null;
@@ -533,6 +537,7 @@ export function createVueEditorToolPort(
     document: options.store.document,
     materials: options.store.materials,
     inspectMotion: options.motion?.inspectMotion,
+    getMotionMetrics: options.motion?.getMotionMetrics,
     readings: options.motion?.getReadings?.(),
     canRead: options.motion?.getCanRead?.(),
     lookupDevice: options.motion?.lookupDevice,
@@ -594,6 +599,7 @@ export function createVueEditorToolPort(
         previewMotionBatchForAgent(motionContext(), input as MotionBatchPreviewInput),
       previewScenario: (input) =>
         previewMotionScenarioForAgent(motionContext(), input as MotionScenarioPlanInput),
+      audit: (input) => auditMotionProjectForAgent(motionContext(), input as MotionAuditInput),
     },
     executeCommand: (command) => {
       if (command.kind !== "selection.set" && !(options.canWrite?.() ?? true)) {

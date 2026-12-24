@@ -1015,6 +1015,11 @@ describe("DeepSeekModelAdapter", () => {
       "expectedRevision",
     );
 
+    const auditTool = body.tools.find((item) => item.function.name === "motion__audit");
+    expect(auditTool).toBeDefined();
+    expect(auditTool?.function.parameters.properties).not.toHaveProperty("fencingToken");
+    expect(auditTool?.function.parameters.properties).not.toHaveProperty("expectedRevision");
+
     expect(result).toMatchObject({
       status: "continue",
       toolCalls: [

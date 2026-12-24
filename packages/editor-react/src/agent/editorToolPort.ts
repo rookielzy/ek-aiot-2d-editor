@@ -31,6 +31,7 @@ import {
   createSetNodesVisibleCommand,
   createStepNodeLayersCommand,
   createTransformNodesCommand,
+  auditMotionProjectForAgent,
   createUpdateCanvasSettingsCommand,
   findMotionRulesForAgent,
   inspectNodeMotionForAgent,
@@ -55,8 +56,10 @@ import {
   type EditorDocument,
   type MaterialItem,
   type MotionAgentMutationError,
+  type MotionAuditInput,
   type MotionBatchApplyInput,
   type MotionBatchPreviewInput,
+  type MotionMetrics,
   type MotionPresetApplyInputSource,
   type MotionReport,
   type MotionScenarioPlanInput,
@@ -83,6 +86,7 @@ export interface ReactEditorToolHighlightPort {
 
 export interface ReactEditorToolMotionSource {
   inspectMotion?: (nodeId: string) => MotionReport | undefined;
+  getMotionMetrics?: () => MotionMetrics | undefined;
   getReadings?: () => readonly ReadingDiagnostic[];
   getCanRead?: () => MotionSources["canRead"];
   lookupDevice?: (connectionId: string, deviceId: string) => DataDeviceRealtimeItem | null;
@@ -604,6 +608,7 @@ export function createReactEditorToolPort(
       document: snapshot.document,
       materials: snapshot.materials,
       inspectMotion: options.motion?.inspectMotion,
+      getMotionMetrics: options.motion?.getMotionMetrics,
       readings: options.motion?.getReadings?.(),
       canRead: options.motion?.getCanRead?.(),
       lookupDevice: options.motion?.lookupDevice,
@@ -667,6 +672,7 @@ export function createReactEditorToolPort(
         previewMotionBatchForAgent(motionContext(), input as MotionBatchPreviewInput),
       previewScenario: (input) =>
         previewMotionScenarioForAgent(motionContext(), input as MotionScenarioPlanInput),
+      audit: (input) => auditMotionProjectForAgent(motionContext(), input as MotionAuditInput),
     },
     executeCommand: (command) => {
       if (command.kind !== "selection.set" && !(options.canWrite?.() ?? true)) {

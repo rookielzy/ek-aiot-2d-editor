@@ -679,6 +679,7 @@ function ReactEditorShellContent({
   const agentMotionSource = useMemo(
     () => ({
       inspectMotion: (id: string) => stageRef.current?.inspectMotion?.(id),
+      getMotionMetrics: () => stageRef.current?.getMotionMetrics?.(),
       getReadings: () => latestReadingDiagnosticsRef.current,
       getCanRead: () => canReadMotionValueRef.current,
       lookupDevice: (connectionId: string, deviceId: string) =>

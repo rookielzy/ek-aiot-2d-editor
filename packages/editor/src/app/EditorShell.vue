@@ -768,6 +768,7 @@ watch(
         canWrite: () => editable.value && Boolean(shellRoot.value?.isConnected),
         motion: {
           inspectMotion: (id) => stageHandle.value?.inspectMotion?.(id),
+          getMotionMetrics: () => stageHandle.value?.getMotionMetrics?.(),
           getReadings: () => dataSourcesRuntime.readingDiagnostics.value,
           getCanRead: () => props.canReadMotionValue,
           lookupDevice: (connectionId, deviceId) =>

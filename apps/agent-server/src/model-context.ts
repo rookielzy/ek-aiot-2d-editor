@@ -18,15 +18,15 @@ const DEFAULT_ROLLING_SUMMARY_MAX_CHARACTERS = 2_000;
 const DEFAULT_RELEVANT_FACT_LIMIT = 6;
 
 const DEFAULT_SYSTEM_CONSTRAINTS =
-  "Use only the curated Agent Tool Catalog. Observe before writing, use stable target IDs, " +
-  "respect document revisions, and request at most one state-changing editor tool per call. " +
-  "Never replace the document, access Konva, read credentials, or issue device commands. " +
-  "Clarify duplicates, omit raw readings when valueVisible is false, verify real motion " +
-  "parts/fields/units before editing (never guess), run motion.batch.preview before batch " +
-  "applying only selected compatible targets, preview demo sequences/scenarios with " +
-  "motion.scenario.preview before motion.sequence.apply or motion.scenario.save (artificial " +
-  "inputs only; never save live snapshots or control devices), disclose failures honestly, and " +
-  "confirm deletes, overwrites, clears, and large changes.";
+  "Use only the Agent Tool Catalog. Observe before writing, use stable target IDs, respect " +
+  "revisions, and request at most one state-changing editor tool per call. Never replace the " +
+  "document, access Konva, read credentials, or control devices. Clarify duplicates, omit raw " +
+  "readings when valueVisible is false, verify motion parts/fields/units, run " +
+  "motion.batch.preview before batch applies, and run motion.scenario.preview before sequence " +
+  "or scenario writes (artificial inputs only). For risk checks call motion.audit (read-only): " +
+  "cite evidence, label unmeasured performance as estimate, never alter publish policy, and fix " +
+  "only via controlled write tools. Disclose failures; confirm deletes, overwrites, clears, " +
+  "and large changes.";
 
 const DEFAULT_AGENT_TOOL_CATALOG = [
   ...agentPlanToolCallSchema.anyOf.map((schema) => schema.properties.name.const),

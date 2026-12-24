@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
+  MOTION_AUDIT_AGENT_TOOL_CATALOG_VERSION,
   MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION,
   MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION,
   MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION,
@@ -17,11 +18,13 @@ import {
   agentEditorToolCallV6Schema,
   agentEditorToolCallV7Schema,
   agentEditorToolCallV8Schema,
+  agentEditorToolCallV9Schema,
   agentEditorToolResultSchema,
   agentEditorToolResultV5Schema,
   agentEditorToolResultV6Schema,
   agentEditorToolResultV7Schema,
   agentEditorToolResultV8Schema,
+  agentEditorToolResultV9Schema,
   agentToolAffectedObjectCount,
   isPersistentCanvasToolCall,
   isReadOnlyEditorToolCall,
@@ -30,11 +33,13 @@ import {
   parseAgentEditorToolCallV6,
   parseAgentEditorToolCallV7,
   parseAgentEditorToolCallV8,
+  parseAgentEditorToolCallV9,
   parseAgentEditorToolResult,
   parseAgentEditorToolResultV5,
   parseAgentEditorToolResultV6,
   parseAgentEditorToolResultV7,
   parseAgentEditorToolResultV8,
+  parseAgentEditorToolResultV9,
   persistentCanvasToolTargetIds,
 } from "../index";
 
@@ -109,7 +114,8 @@ describe("active Agent tool catalog v8 motion inspection, edit, batch & scenario
     expect(MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION).toBe(6);
     expect(MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION).toBe(7);
     expect(MOTION_SCENARIO_AGENT_TOOL_CATALOG_VERSION).toBe(8);
-    expect(AGENT_TOOL_CATALOG_VERSION).toBe(8);
+    expect(MOTION_AUDIT_AGENT_TOOL_CATALOG_VERSION).toBe(9);
+    expect(AGENT_TOOL_CATALOG_VERSION).toBe(9);
 
     expect(agentEditorToolCallV5Schema).toBe(agentEditorToolCallSchema);
     expect(agentEditorToolResultV5Schema).toBe(agentEditorToolResultSchema);
@@ -119,6 +125,10 @@ describe("active Agent tool catalog v8 motion inspection, edit, batch & scenario
     expect(agentEditorToolResultV7Schema).toBe(agentEditorToolResultSchema);
     expect(agentEditorToolCallV8Schema).toBe(agentEditorToolCallSchema);
     expect(agentEditorToolResultV8Schema).toBe(agentEditorToolResultSchema);
+    expect(agentEditorToolCallV9Schema).toBe(agentEditorToolCallSchema);
+    expect(agentEditorToolResultV9Schema).toBe(agentEditorToolResultSchema);
+    expect(READ_ONLY_EDITOR_TOOL_NAMES).toContain("motion.audit");
+    expect(PERSISTENT_CANVAS_TOOL_NAMES).not.toContain("motion.audit");
 
     for (const toolName of MOTION_READ_ONLY_EDITOR_TOOL_NAMES) {
       expect(READ_ONLY_EDITOR_TOOL_NAMES).toContain(toolName);
@@ -1186,5 +1196,265 @@ describe("active Agent tool catalog v8 motion inspection, edit, batch & scenario
         },
       }),
     ).toThrowError(/Agent editor tool call/);
+  });
+
+  it("validates motion.audit v9 read-only calls and results (measured & estimated) and rejects policy overrides", () => {
+    const validCall = {
+      toolCallId: "audit-1",
+      name: "motion.audit" as const,
+      arguments: {
+        targetIds: ["pump-1", "rect-1"],
+        categories: ["conflict", "binding", "package_resource", "performance"],
+        severities: ["error", "warning"],
+        limit: 50,
+      },
+    };
+    const parsedCall = parseAgentEditorToolCallV9(validCall);
+    expect(parsedCall).toEqual(validCall);
+    expect(isReadOnlyEditorToolCall(parsedCall)).toBe(true);
+    expect(isPersistentCanvasToolCall(parsedCall)).toBe(false);
+    expect(
+      parseAgentEditorToolCall({ toolCallId: "audit-empty", name: "motion.audit", arguments: {} }),
+    ).toEqual({
+      toolCallId: "audit-empty",
+      name: "motion.audit",
+      arguments: {},
+    });
+
+    const baseCounts = {
+      conflict: 1,
+      binding: 0,
+      static_alternative: 0,
+      package_resource: 1,
+      performance: 1,
+      safety: 0,
+      sequence: 0,
+      target: 0,
+      illustration: 0,
+      fallback: 0,
+    };
+    const baseData = {
+      documentRevision: 4,
+      scope: { limit: 100, totalFindings: 1, truncated: false },
+      summaryCounts: {
+        total: 1,
+        error: 1,
+        warning: 0,
+        affectedNodeCount: 1,
+        byCategory: baseCounts,
+      },
+      affectedNodes: [
+        {
+          nodeId: "pump-1",
+          nodeName: "循环泵A",
+          nodeType: "pump",
+          errorCount: 1,
+          warningCount: 0,
+          categories: ["package_resource"],
+          ruleKeys: [],
+        },
+      ],
+      findings: [
+        {
+          id: "package-1-missing_material_resource",
+          source: "project_package",
+          category: "package_resource",
+          severity: "error",
+          code: "missing_material_resource",
+          scope: "node",
+          nodeId: "pump-1",
+          nodeName: "循环泵A",
+          nodeType: "pump",
+          affectedNodeIds: ["pump-1"],
+          detail: "missing_mat",
+          explanation: "缺少物料。",
+          repairHint: { message: "补齐物料。", actionKind: "manual_repair" },
+        },
+      ],
+      manager: {
+        totalRules: 1,
+        enabledRules: 1,
+        activeRules: 0,
+        disabledRules: 0,
+        pendingRules: 0,
+        errorRules: 0,
+        byKind: {
+          rotation: 1,
+          styles: 0,
+          rangeFill: 0,
+          mechanical: 0,
+          transform: 0,
+          emphasis: 0,
+          travel: 0,
+          trace: 0,
+          events: 0,
+          custom: 0,
+          flow: 0,
+        },
+        flaggedRows: [],
+      },
+      publishCheck: {
+        canPublish: false,
+        policyModified: false,
+        activeRuleBudget: 100,
+        errorCount: 1,
+        warningCount: 0,
+        countsByCode: {
+          sequence: 0,
+          invalid: 0,
+          calculation: 0,
+          target: 1,
+          binding: 0,
+          unverified: 0,
+          unit: 0,
+          fallback: 0,
+          staticAlternative: 0,
+          illustration: 0,
+          performance: 0,
+          flash: 0,
+          conflict: 0,
+        },
+      },
+      projectPackage: {
+        readyForExport: false,
+        missingResourceCount: 1,
+        missingPartCount: 0,
+        missingExtensionCount: 0,
+        safetyIssueCount: 0,
+        estimatedPayloadBytes: 1024,
+        packageLimitBytes: 33554432,
+        sizeIsEstimate: true,
+        preflightItems: [],
+      },
+      performance: {
+        evidenceBasis: "estimated",
+        isEstimate: true,
+        hasMeasuredFrameTime: false,
+        complianceStatus: "unverified_estimate",
+        disclaimer: "无帧耗时实测数据：估计结果。",
+        measuredMetrics: null,
+        staticLoad: {
+          nodeCount: 1,
+          totalRuleCount: 1,
+          enabledRuleCount: 1,
+          activeRuleBudget: 100,
+          estimatedActiveMotionCount: 1,
+          blinkCount: 0,
+          heavyEffectCount: 0,
+          budgetExceeded: false,
+        },
+        hotspotNodeIds: [],
+      },
+      bindingDiagnostics: [
+        {
+          nodeId: "pump-1",
+          nodeName: "循环泵A",
+          ruleKey: "k",
+          ruleKind: "rotation",
+          propertyId: "rpm",
+          device: { connectionId: "conn-1", deviceId: "dev-1" },
+          quality: "authPaused",
+          valueVisible: false,
+          authorizedSummary: "授权暂停（原值不可见）",
+        },
+      ],
+      privacy: {
+        credentialsIncluded: false,
+        rawValuesRedacted: true,
+        redactedInputCount: 1,
+        authorizedInputCount: 0,
+      },
+      readOnlyAudit: {
+        mutatedDocument: false,
+        modifiedPublishPolicy: false,
+        repairRequiresWriteTool: true,
+      },
+    };
+
+    const estimatedResult = {
+      toolCallId: "audit-1",
+      name: "motion.audit",
+      status: "noop",
+      summary: "审计完成（估计）。",
+      data: baseData,
+    };
+    expect(parseAgentEditorToolResultV9(estimatedResult)).toEqual(estimatedResult);
+
+    const measuredResult = {
+      ...estimatedResult,
+      data: {
+        ...baseData,
+        performance: {
+          ...baseData.performance,
+          evidenceBasis: "measured",
+          isEstimate: false,
+          hasMeasuredFrameTime: true,
+          complianceStatus: "risk_detected",
+          measuredMetrics: {
+            level: "performance",
+            reason: "slow",
+            activeCount: 10,
+            frameIntervalMs: 42.5,
+            updateLatencyMs: 120,
+            degradations: 1,
+          },
+        },
+        bindingDiagnostics: [
+          {
+            ...baseData.bindingDiagnostics[0]!,
+            quality: "ok",
+            valueVisible: true,
+            value: 1200,
+            authorizedSummary: "质量：正常",
+          },
+        ],
+      },
+    };
+    expect(parseAgentEditorToolResult(measuredResult)).toEqual(measuredResult);
+
+    for (const badArgs of [
+      { blockWarnings: false },
+      { allowUnsafeResources: true },
+      { activeRuleBudget: 999 },
+      { autoFix: true },
+      { categories: ["unknown_category"] },
+      { limit: 0 },
+    ]) {
+      expect(() =>
+        parseAgentEditorToolCall({
+          toolCallId: "bad-audit",
+          name: "motion.audit",
+          arguments: badArgs,
+        }),
+      ).toThrowError(/Agent editor tool call/);
+    }
+
+    expect(() =>
+      parseAgentEditorToolResult({
+        ...estimatedResult,
+        data: {
+          ...baseData,
+          readOnlyAudit: { ...baseData.readOnlyAudit, mutatedDocument: true },
+        },
+      }),
+    ).toThrowError(/Agent editor tool result/);
+    expect(() =>
+      parseAgentEditorToolResult({
+        ...estimatedResult,
+        data: {
+          ...baseData,
+          readOnlyAudit: { ...baseData.readOnlyAudit, modifiedPublishPolicy: true },
+        },
+      }),
+    ).toThrowError(/Agent editor tool result/);
+    expect(() =>
+      parseAgentEditorToolResult({
+        ...estimatedResult,
+        data: {
+          ...baseData,
+          privacy: { ...baseData.privacy, credentialsIncluded: true },
+        },
+      }),
+    ).toThrowError(/Agent editor tool result/);
   });
 });

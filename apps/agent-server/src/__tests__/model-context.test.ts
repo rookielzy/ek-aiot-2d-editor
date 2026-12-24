@@ -103,6 +103,7 @@ describe("Model Context Projection", () => {
         "motion.templates.list",
         "motion.batch.preview",
         "motion.scenario.preview",
+        "motion.audit",
         "motion.rotation.set",
         "motion.style.upsert",
         "motion.preset.apply",

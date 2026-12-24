@@ -4,6 +4,7 @@ import type {
   CanvasUnderlaySummary,
   MotionBatchPreviewResultData,
   MotionBatchReferenceChangeCounts,
+  MotionAuditResultData,
   MotionFieldsListResultData,
   MotionInspectResultData,
   MotionRulesFindResultData,
@@ -590,6 +591,19 @@ export type EditorToolMotionScenarioPreviewResult =
       error: EditorToolCommandDomainError;
     };
 
+export type EditorToolMotionAuditQuery = Extract<
+  AgentEditorToolCall,
+  { name: "motion.audit" }
+>["arguments"];
+export type EditorToolMotionAuditObservation = Omit<MotionAuditResultData, "documentRevision">;
+export type EditorToolMotionAuditResult =
+  | { ok: true; summary: string; data: EditorToolMotionAuditObservation }
+  | {
+      ok: false;
+      status: "failed" | "rejected";
+      error: EditorToolCommandDomainError;
+    };
+
 export interface EditorToolMotionPort {
   inspectNode(nodeId: string): EditorToolMotionInspectObservation | null;
   findRules(query: EditorToolMotionRulesQuery): readonly EditorToolMotionRuleObservation[];
@@ -599,6 +613,7 @@ export interface EditorToolMotionPort {
   previewScenario?(
     input: EditorToolMotionScenarioPreviewQuery,
   ): EditorToolMotionScenarioPreviewResult;
+  audit?(input: EditorToolMotionAuditQuery): EditorToolMotionAuditResult;
 }
 
 export interface EditorToolPort<TDocument = unknown> {

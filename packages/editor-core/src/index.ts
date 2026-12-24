@@ -527,6 +527,29 @@ export type {
   MotionTemplatesFilter,
   MotionTemplatesObservation,
 } from "./runtime/motionAgentObservation";
+export { auditMotionProjectForAgent } from "./runtime/motionAgentAudit";
+export type {
+  MotionAgentAuditContext,
+  MotionAuditAffectedNode,
+  MotionAuditBindingDiagnostic,
+  MotionAuditCategory,
+  MotionAuditFinding,
+  MotionAuditFlaggedRow,
+  MotionAuditInput,
+  MotionAuditManagerEvidence,
+  MotionAuditObservation,
+  MotionAuditPerformanceEvidence,
+  MotionAuditPreflightItem,
+  MotionAuditPreflightKind,
+  MotionAuditPrivacySummary,
+  MotionAuditProjectPackageEvidence,
+  MotionAuditPublishCheckEvidence,
+  MotionAuditReadOnlyContract,
+  MotionAuditRepairTool,
+  MotionAuditResult,
+  MotionAuditSeverity,
+  MotionAuditSource,
+} from "./runtime/motionAgentAudit";
 export {
   prepareMotionBatchApplyForAgent,
   prepareMotionPresetSaveForAgent,

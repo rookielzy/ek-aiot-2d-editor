@@ -1428,6 +1428,188 @@ describe("EditorToolExecutor motion inspection (catalog v5)", () => {
       data: { error: { code: "invalid_motion_query" } },
     });
   });
+
+  it("executes motion.audit as pure read-only (available even when canWrite is false) and propagates errors", () => {
+    const { port, executeCommand, breakHistoryMerge, showHighlights } = motionPortFixture();
+    const unavailable = createEditorToolExecutor({ port: { ...port, canWrite: () => false } });
+    expect(
+      unavailable.execute({
+        toolCallId: "audit-unavailable",
+        name: "motion.audit",
+        arguments: {},
+      }),
+    ).toMatchObject({
+      name: "motion.audit",
+      status: "failed",
+      data: { error: { code: "motion_audit_unavailable" } },
+    });
+
+    const auditPayload = {
+      scope: { limit: 50, totalFindings: 0, truncated: false },
+      summaryCounts: {
+        total: 0,
+        error: 0,
+        warning: 0,
+        affectedNodeCount: 0,
+        byCategory: {
+          conflict: 0,
+          binding: 0,
+          static_alternative: 0,
+          package_resource: 0,
+          performance: 0,
+          safety: 0,
+          sequence: 0,
+          target: 0,
+          illustration: 0,
+          fallback: 0,
+        },
+      },
+      affectedNodes: [],
+      findings: [],
+      manager: {
+        totalRules: 0,
+        enabledRules: 0,
+        activeRules: 0,
+        disabledRules: 0,
+        pendingRules: 0,
+        errorRules: 0,
+        byKind: {
+          rotation: 0,
+          styles: 0,
+          rangeFill: 0,
+          mechanical: 0,
+          transform: 0,
+          emphasis: 0,
+          travel: 0,
+          trace: 0,
+          events: 0,
+          custom: 0,
+          flow: 0,
+        },
+        flaggedRows: [],
+      },
+      publishCheck: {
+        canPublish: true,
+        policyModified: false as const,
+        activeRuleBudget: 100,
+        errorCount: 0,
+        warningCount: 0,
+        countsByCode: {
+          sequence: 0,
+          invalid: 0,
+          calculation: 0,
+          target: 0,
+          binding: 0,
+          unverified: 0,
+          unit: 0,
+          fallback: 0,
+          staticAlternative: 0,
+          illustration: 0,
+          performance: 0,
+          flash: 0,
+          conflict: 0,
+        },
+      },
+      projectPackage: {
+        readyForExport: true,
+        missingResourceCount: 0,
+        missingPartCount: 0,
+        missingExtensionCount: 0,
+        safetyIssueCount: 0,
+        estimatedPayloadBytes: 256,
+        packageLimitBytes: 33554432,
+        sizeIsEstimate: true,
+        preflightItems: [],
+      },
+      performance: {
+        evidenceBasis: "estimated" as const,
+        isEstimate: true,
+        hasMeasuredFrameTime: false,
+        complianceStatus: "unverified_estimate" as const,
+        disclaimer: "无帧耗时实测数据：估计结果。",
+        measuredMetrics: null,
+        staticLoad: {
+          nodeCount: 2,
+          totalRuleCount: 0,
+          enabledRuleCount: 0,
+          activeRuleBudget: 100,
+          estimatedActiveMotionCount: 0,
+          blinkCount: 0,
+          heavyEffectCount: 0,
+          budgetExceeded: false,
+        },
+        hotspotNodeIds: [],
+      },
+      bindingDiagnostics: [],
+      privacy: {
+        credentialsIncluded: false as const,
+        rawValuesRedacted: true,
+        redactedInputCount: 0,
+        authorizedInputCount: 0,
+      },
+      readOnlyAudit: {
+        mutatedDocument: false as const,
+        modifiedPublishPolicy: false as const,
+        repairRequiresWriteTool: true as const,
+      },
+    };
+
+    const audit = vi.fn((input: { targetIds?: readonly string[] }) =>
+      input.targetIds?.includes("missing")
+        ? {
+            ok: false as const,
+            status: "failed" as const,
+            error: {
+              code: "target_not_found",
+              message: "未找到指定的审计目标",
+              details: { missingTargetIds: ["missing"] },
+            },
+          }
+        : { ok: true as const, summary: "审计通过（无实测估计）", data: auditPayload },
+    );
+
+    const executor = createEditorToolExecutor({
+      port: {
+        ...port,
+        canWrite: () => false,
+        motion: { ...port.motion!, audit },
+      },
+    });
+
+    const okResult = executor.execute({
+      toolCallId: "audit-ok",
+      name: "motion.audit",
+      arguments: { limit: 50 },
+    });
+    expect(okResult).toMatchObject({
+      name: "motion.audit",
+      status: "noop",
+      data: {
+        documentRevision: port.getSnapshot().documentRevision,
+        performance: { evidenceBasis: "estimated", isEstimate: true },
+        readOnlyAudit: {
+          mutatedDocument: false,
+          modifiedPublishPolicy: false,
+          repairRequiresWriteTool: true,
+        },
+      },
+    });
+
+    const errResult = executor.execute({
+      toolCallId: "audit-missing",
+      name: "motion.audit",
+      arguments: { targetIds: ["missing"] },
+    });
+    expect(errResult).toMatchObject({
+      name: "motion.audit",
+      status: "failed",
+      data: { error: { code: "target_not_found", details: { missingTargetIds: ["missing"] } } },
+    });
+
+    expect(executeCommand).not.toHaveBeenCalled();
+    expect(breakHistoryMerge).not.toHaveBeenCalled();
+    expect(showHighlights).not.toHaveBeenCalled();
+  });
 });
 
 describe("EditorToolExecutor motion edits and read-only guard (catalog v6)", () => {

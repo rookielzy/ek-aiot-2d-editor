@@ -3,7 +3,7 @@ import { materialIdentity } from "../materials/versions";
 import { hasMotionPart } from "../materials/svgImport";
 import { styleProperties } from "./styleRules";
 import { resolveTransformEffects, transformEffects } from "./bodyTransform";
-import type { StyleRule, InputFallback } from "../types/schema";
+import type { MotionDevice, StyleRule, InputFallback } from "../types/schema";
 import { calculate } from "./calculation";
 import type { MotionCondition } from "./conditions";
 import type { DeepReadonly, ReadonlyEditorDocument } from "../commands/types";
@@ -39,6 +39,7 @@ export interface MotionPublishOptions {
   lookup?: DeviceLookup;
   activeRuleBudget?: number;
   blockWarnings?: boolean;
+  canRead?: (nodeId: string, propertyId: string, device?: MotionDevice) => boolean;
 }
 function overlap(a: StyleRule, b: StyleRule) {
   if (
@@ -222,6 +223,29 @@ export function checkMotionPublish(
       const calc = c.calculation;
       if (!calc) return;
       const inputs = [c, ...calc.inputs];
+      if (options.canRead) {
+        const canReadAll = inputs.every(
+          (input) => options.canRead!(row.nodeId, input.propertyId, input.device) === true,
+        );
+        if (!canReadAll) {
+          for (let i = 0; i < inputs.length; i++) {
+            const input = inputs[i]!;
+            const declaredUnit = i === 0 ? calc.unit : calc.inputs[i - 1]!.unit;
+            const field = fields(input.device.connectionId, input.device.deviceId)?.find(
+              (f) => f.key === input.propertyId,
+            );
+            if (field && (field.unit ?? "") !== declaredUnit) {
+              add(
+                "unit",
+                `${c.propertyId} · unit changed / 单位变化 ${declaredUnit} → ${field.unit ?? ""}`,
+              );
+            }
+          }
+          const { error, failure } = calculate(calc);
+          if (error) add(failure ?? "calculation", c.propertyId + " · " + error);
+          return;
+        }
+      }
       const { error, failure } = calculate(calc, (i) => {
         const input = inputs[i]!;
         const field = fields(input.device.connectionId, input.device.deviceId)?.find(
