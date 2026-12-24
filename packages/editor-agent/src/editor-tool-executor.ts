@@ -2215,6 +2215,45 @@ export function createEditorToolExecutor<TDocument>(
     return options.port.canWrite?.() ?? true;
   }
 
+  function finalizeScenarioOutputResult<
+    TName extends "motion.sequence.apply" | "motion.scenario.save",
+    TOutput extends object,
+  >(params: {
+    toolCall: { toolCallId: string; name: TName };
+    executionStatus: "changed" | "no-op";
+    beforeRevision: number;
+    documentRevision: number;
+    output: TOutput | undefined;
+    incompleteCode: string;
+    incompleteMessage: string;
+    summaries: { changed: string; noop: string; failed: string };
+  }): AgentEditorToolResult {
+    if (!params.output) {
+      return parseAgentEditorToolResult({
+        toolCallId: params.toolCall.toolCallId,
+        name: params.toolCall.name,
+        status: "failed",
+        summary: params.summaries.failed,
+        data: {
+          documentRevision: params.documentRevision,
+          error: { code: params.incompleteCode, message: params.incompleteMessage },
+        },
+      });
+    }
+    return parseAgentEditorToolResult({
+      toolCallId: params.toolCall.toolCallId,
+      name: params.toolCall.name,
+      status: params.executionStatus === "changed" ? "changed" : "noop",
+      summary:
+        params.executionStatus === "changed" ? params.summaries.changed : params.summaries.noop,
+      data: {
+        previousDocumentRevision: params.beforeRevision,
+        documentRevision: params.documentRevision,
+        ...structuredClone(params.output),
+      },
+    });
+  }
+
   function buildMotionMutationCommand(
     toolCall: Extract<
       AgentEditorToolCall,
@@ -2478,67 +2517,27 @@ export function createEditorToolExecutor<TDocument>(
       });
     }
     if (toolCall.name === "motion.sequence.apply") {
-      const seqOutput =
-        execution.status === "changed" || execution.status === "no-op"
-          ? execution.output?.motionSequenceApply
-          : undefined;
-      if (!seqOutput) {
-        return parseAgentEditorToolResult({
-          toolCallId: toolCall.toolCallId,
-          name: toolCall.name,
-          status: "failed",
-          summary: summaries.failed,
-          data: {
-            documentRevision,
-            error: {
-              code: "motion_sequence_apply_incomplete",
-              message: "Missing sequence apply output from editor port.",
-            },
-          },
-        });
-      }
-      return parseAgentEditorToolResult({
-        toolCallId: toolCall.toolCallId,
-        name: toolCall.name,
-        status: execution.status === "changed" ? "changed" : "noop",
-        summary: execution.status === "changed" ? summaries.changed : summaries.noop,
-        data: {
-          previousDocumentRevision: beforeRevision,
-          documentRevision,
-          ...structuredClone(seqOutput),
-        },
+      return finalizeScenarioOutputResult({
+        toolCall,
+        executionStatus: execution.status,
+        beforeRevision,
+        documentRevision,
+        output: execution.output?.motionSequenceApply,
+        incompleteCode: "motion_sequence_apply_incomplete",
+        incompleteMessage: "Missing sequence apply output from editor port.",
+        summaries,
       });
     }
     if (toolCall.name === "motion.scenario.save") {
-      const scnOutput =
-        execution.status === "changed" || execution.status === "no-op"
-          ? execution.output?.motionScenarioSave
-          : undefined;
-      if (!scnOutput) {
-        return parseAgentEditorToolResult({
-          toolCallId: toolCall.toolCallId,
-          name: toolCall.name,
-          status: "failed",
-          summary: summaries.failed,
-          data: {
-            documentRevision,
-            error: {
-              code: "motion_scenario_save_incomplete",
-              message: "Missing scenario save output from editor port.",
-            },
-          },
-        });
-      }
-      return parseAgentEditorToolResult({
-        toolCallId: toolCall.toolCallId,
-        name: toolCall.name,
-        status: execution.status === "changed" ? "changed" : "noop",
-        summary: execution.status === "changed" ? summaries.changed : summaries.noop,
-        data: {
-          previousDocumentRevision: beforeRevision,
-          documentRevision,
-          ...structuredClone(scnOutput),
-        },
+      return finalizeScenarioOutputResult({
+        toolCall,
+        executionStatus: execution.status,
+        beforeRevision,
+        documentRevision,
+        output: execution.output?.motionScenarioSave,
+        incompleteCode: "motion_scenario_save_incomplete",
+        incompleteMessage: "Missing scenario save output from editor port.",
+        summaries,
       });
     }
     const motionOutput = execution.status === "changed" ? execution.output?.motion : undefined;

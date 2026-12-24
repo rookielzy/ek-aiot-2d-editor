@@ -270,19 +270,30 @@ function simulationMarker(document: ReadonlyEditorDocument): MotionSimulationMar
 }
 
 /**
- * Only reads field schema metadata (key, valueType, enumEntries) — never live reading values.
+ * Projects field schema metadata ({ key, valueType, enumEntries }) only — never retains live reading values.
  */
+interface FieldSchemaMetadata {
+  key: string;
+  valueType: DiscoveredDeviceRealtimeProperty["valueType"];
+  enumEntries: DiscoveredDeviceRealtimeProperty["enumEntries"];
+}
+
 function createFieldSchemaLookup(context: MotionAgentMutationContext) {
-  const cache = new Map<string, readonly DiscoveredDeviceRealtimeProperty[] | null>();
-  return (
-    connectionId: string,
-    deviceId: string,
-  ): readonly DiscoveredDeviceRealtimeProperty[] | null => {
+  const cache = new Map<string, readonly FieldSchemaMetadata[] | null>();
+  return (connectionId: string, deviceId: string): readonly FieldSchemaMetadata[] | null => {
     const key = JSON.stringify([connectionId, deviceId]);
     if (cache.has(key)) return cache.get(key) ?? null;
     const device = context.lookupDevice?.(connectionId, deviceId) ?? null;
     const discovered =
-      device && device.deviceId === deviceId ? discoverDeviceRealtimeProperties(device) : null;
+      device && device.deviceId === deviceId
+        ? discoverDeviceRealtimeProperties(device).map(
+            ({ key: fieldKey, valueType, enumEntries }) => ({
+              key: fieldKey,
+              valueType,
+              enumEntries,
+            }),
+          )
+        : null;
     cache.set(key, discovered);
     return discovered;
   };
@@ -851,6 +862,8 @@ function evaluateSequencePlan(
       continue;
     }
     if (problem.error === "missing") {
+      // Do not emit a misleading missing_predecessor when the predecessor was submitted but omitted due to its own validation error.
+      if (problem.after && flaggedTargets.has(problem.after)) continue;
       const targetExists = nodesById.has(problem.after ?? "");
       issues.push({
         severity: "error",
@@ -1095,6 +1108,17 @@ function evaluateScenarioPlan(
     const frameNodeIds = new Set<string>();
     const inputs: ScenarioInput[] = [];
 
+    if (frame.inputs.length === 0) {
+      issues.push({
+        severity: "error",
+        code: "invalid_sequence_step",
+        frameIndex,
+        ...(Number.isSafeInteger(frame.at) && frame.at >= 0 ? { at: frame.at } : {}),
+        message: `第 ${frameIndex} 帧的 inputs 不能为空。`,
+        repairHint: "每帧至少需要包含一个模拟输入。",
+      });
+    }
+
     for (const entry of frame.inputs) {
       const key = sourceKey(entry.connectionId, entry.deviceId, entry.propertyId);
       validateInputEntry({
@@ -1139,7 +1163,7 @@ function evaluateScenarioPlan(
     if (!validScenarios([scenario])) {
       issues.push({
         severity: "error",
-        code: "invalid_scenario_name",
+        code: "invalid_sequence_step",
         message: "模拟场景结构不符合 Schema v6 校验要求。",
       });
     } else {
@@ -1153,7 +1177,7 @@ function evaluateScenarioPlan(
       if (!validated.ok) {
         issues.push({
           severity: "error",
-          code: "invalid_scenario_name",
+          code: "invalid_sequence_step",
           message: `文档校验未通过（${validated.error.path}）：${validated.error.message}`,
         });
       }
@@ -1213,25 +1237,33 @@ export function previewMotionScenarioForAgent(
   return { ok: true, data: evaluated.data, summary: evaluated.summary };
 }
 
+function invalidScenarioFailure(
+  kind: "sequence" | "scenario",
+  message: string,
+  data: MotionScenarioPreviewData,
+): { ok: false; status: "failed"; error: MotionAgentMutationError } {
+  return {
+    ok: false,
+    status: "failed",
+    error: {
+      code: "motion_scenario_invalid",
+      message,
+      details: {
+        kind,
+        issues: data.issues,
+        simulationMarker: data.simulationMarker,
+      },
+    },
+  };
+}
+
 export function prepareMotionSequenceApplyForAgent(
   context: MotionAgentMutationContext,
   input: MotionSequenceApplyInput,
 ): MotionSequenceApplyPreparationResult {
   const evaluated = evaluateSequencePlan(context, input);
   if (!evaluated.data.valid) {
-    return {
-      ok: false,
-      status: "failed",
-      error: {
-        code: "motion_scenario_invalid",
-        message: evaluated.summary,
-        details: {
-          kind: "sequence",
-          issues: evaluated.data.issues,
-          simulationMarker: evaluated.data.simulationMarker,
-        },
-      },
-    };
+    return invalidScenarioFailure("sequence", evaluated.summary, evaluated.data);
   }
   const command = createApplySequencePlanCommand({
     steps: evaluated.normalizedSteps,
@@ -1262,19 +1294,7 @@ export function prepareMotionScenarioSaveForAgent(
 ): MotionScenarioSavePreparationResult {
   const evaluated = evaluateScenarioPlan(context, input);
   if (!evaluated.data.valid) {
-    return {
-      ok: false,
-      status: "failed",
-      error: {
-        code: "motion_scenario_invalid",
-        message: evaluated.summary,
-        details: {
-          kind: "scenario",
-          issues: evaluated.data.issues,
-          simulationMarker: evaluated.data.simulationMarker,
-        },
-      },
-    };
+    return invalidScenarioFailure("scenario", evaluated.summary, evaluated.data);
   }
   const command = createSaveScenarioCommand(evaluated.scenario);
   return {

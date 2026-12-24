@@ -4,7 +4,7 @@
 
 **Blocked by:** [61 · 在时间轴组合和嵌套序列](./61-nested-sequences.md)、[70 · Agent 创建、修改和删除单项动效](./70-agent-edit.md)
 
-**Status:** ready-for-agent
+**Status:** done
 
 [阶段 6 · Agent 与产品完善](../README.md)　·　[动效规格](../spec.md)　·　[验收计划](../acceptance.md)
 
@@ -33,3 +33,4 @@ Linux、Node 22.12+、pnpm、Vitest 4.1.5，v6 文档（无画布、固定时钟
 - **双壳固定时钟等价与权限确认门（Q51、Q64）**：Vue `EditorShell` 与 React `ReactEditorShell` 使用相同 4 节点泵-管-阀样例验证：3/4 ≥ 25% 触发既有 `ActionProposal` 确认门，`clearTargetIds` 与 `overwriteExisting: true` 均升级为 `approval_required`（拒绝、篡改目标/参数或文档 revision 变化返回 `stale_approval` 且零写入）；批准后经宿主 `DocumentCommitAdapter` 提交并产出 `tool.receipt`，提交失败自动回滚并披露 `document_commit_failed`。固定时钟 `t = 0 / 499 / 500 / 600 / 1000 ms` 下双壳叶轮角度、管道 `dashOffset` 与阀柄显隐/角度均与人工配置逐时刻一致。`edit + readOnly` 允许只读 `motion.scenario.preview`、拒绝两项写操作（`read_only_mode`，React 切换 `readOnly` 不重建 `AgentClient`）；`preview` / `display` 隐藏 Agent 工作区。
 - **自动化回归**：全仓 `pnpm typecheck`（10/10，含修复 `vue-tsc -b` 兼容的 `.at(-1)`）、`pnpm lint`、`pnpm format:check` 均通过；串行测试通过：`agent-protocol` 201/201、`editor-core` 1207/1207、`editor-agent` 55/55、`editor` 260/260、`editor-react` 233/233、`playground` 24/24、`react-playground` 17/17、`agent-server` 非 DB/非 smoke 套件 11/11 文件 89/89 通过（2 文件 / 65 项因缺少 PostgreSQL 容器与真实 DeepSeek 凭证跳过）。
 - **未实测范围**：未连接真实 DeepSeek API 与真实现场设备接口；未运行依赖外部 Docker/PostgreSQL 容器的 `agent-server.postgres.test.ts` 与 `deepseek-model.smoke.test.ts`；未做真实浏览器像素级视觉回归、窄屏触控与屏幕阅读器检查。
+- **审查修复（`code-review`）**：基于 `ef14867..43ababe` 完成 Standards 与 Spec 双轴审查后，补齐了 `motionAgentScenario.ts` 字段元数据投影（缓存不再保留实时 `value`）、阻止因前驱自身校验失败而误报 `missing_predecessor`、校验直接核心调用下的空 `frame.inputs`、将非名称类校验错误码由 `invalid_scenario_name` 修正为 `invalid_sequence_step`、提取 `invalidScenarioFailure` 与 `finalizeScenarioOutputResult` 消除重复代码，并新增 Agent 生成序列的运行时 `timeoutStop`、`timeout continue`、自然完成及手动停止/取消清理回归用例（Q30）。

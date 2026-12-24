@@ -949,4 +949,143 @@ describe("motionAgentScenario", () => {
     expect(editor.exportDocument().nodes[1]!.sequence).toBeDefined();
     expect(editor.exportDocument().nodes[2]!.sequence).toBeUndefined();
   });
+
+  it("verifies runtime natural completion, manual stop/cancel cleanup, timeout stop/continue, and no spurious missing_predecessor on flagged steps (Q30)", () => {
+    const baseDoc = createDemoBaseDocument();
+
+    // Flagged predecessor does not cause a misleading missing_predecessor on its dependent step
+    const flaggedPreview = previewMotionScenarioForAgent(
+      { document: baseDoc, materials, lookupDevice },
+      {
+        kind: "sequence",
+        steps: [
+          {
+            targetId: "device",
+            duration: 500,
+            inputs: [
+              {
+                connectionId: "station",
+                deviceId: "pump",
+                propertyId: "unboundField",
+                kind: "number",
+                value: 1,
+              },
+            ],
+          },
+          {
+            targetId: "measured",
+            duration: 500,
+            after: "device",
+            relation: "finish",
+            inputs: [
+              {
+                connectionId: "station",
+                deviceId: "pump",
+                propertyId: "state",
+                kind: "enum",
+                value: 1,
+              },
+            ],
+          },
+        ],
+      },
+    );
+    expect(flaggedPreview.ok && !flaggedPreview.data.valid).toBe(true);
+    if (flaggedPreview.ok) {
+      expect(flaggedPreview.data.issues.some((i) => i.code === "unbound_input")).toBe(true);
+      expect(flaggedPreview.data.issues.some((i) => i.code === "missing_predecessor")).toBe(false);
+    }
+
+    // Empty frame.inputs rejected even when bypassing protocol schema
+    const emptyFramePreview = previewMotionScenarioForAgent(
+      { document: baseDoc, materials, lookupDevice },
+      { kind: "scenario", name: "空帧", frames: [{ at: 0, inputs: [] }] },
+    );
+    expect(emptyFramePreview.ok && !emptyFramePreview.data.valid).toBe(true);
+
+    // Runtime timeoutStop, timeout continue, manual stop/cancel, and natural completion on Agent-generated sequence
+    const { frame, pending } = manualFrames();
+    const seekSimulation = vi.fn();
+    const setMotionSimulation = vi.fn();
+    const states: ScenarioState[] = [];
+    const player = createScenarioPlayer(
+      () => ({ seekSimulation, setMotionSimulation }),
+      (s) => states.push(s),
+    );
+    const buildWithEvent = (onTimeout: "stop" | "continue") => {
+      const prepared = prepareMotionSequenceApplyForAgent(
+        { document: baseDoc, materials, lookupDevice },
+        {
+          steps: [
+            {
+              targetId: "device",
+              duration: 400,
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "t",
+                  kind: "number",
+                  value: 1,
+                },
+              ],
+            },
+            {
+              targetId: "measured",
+              duration: 400,
+              after: "device",
+              relation: "event",
+              signal: "go",
+              timeoutMs: 300,
+              onTimeout,
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "state",
+                  kind: "enum",
+                  value: 1,
+                },
+              ],
+            },
+          ],
+        },
+      );
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) throw new Error("expected valid event sequence");
+      const ed = createHeadlessEditor({ initialDocument: baseDoc });
+      ed.execute(prepared.command);
+      return ed.exportDocument();
+    };
+
+    try {
+      // Timeout stop releases frames and clears simulation
+      player.playSequence(buildWithEvent("stop"));
+      frame(0);
+      frame(300);
+      expect(states[states.length - 1]?.outcome).toBe("timedOut");
+      expect(pending.size).toBe(0);
+      expect(setMotionSimulation).toHaveBeenLastCalledWith(null);
+
+      // Timeout continue proceeds to natural completion
+      player.playSequence(buildWithEvent("continue"));
+      frame(0);
+      frame(300);
+      frame(700);
+      expect(states[states.length - 1]?.outcome).toBe("completed");
+      expect(pending.size).toBe(0);
+
+      // Manual stop / cancel releases pending waits and clears simulation
+      player.playSequence(buildWithEvent("stop"));
+      frame(0);
+      frame(100);
+      player.stopSequence();
+      player.emitSequenceEvent("go");
+      expect(states[states.length - 1]?.outcome).toBe("stopped");
+      expect(pending.size).toBe(0);
+      expect(setMotionSimulation).toHaveBeenLastCalledWith(null);
+    } finally {
+      player.close();
+    }
+  });
 });
