@@ -2,12 +2,7 @@ import type { DeepReadonly, ReadonlyEditorDocument } from "../commands/types";
 import type { DataDeviceRealtimeItem } from "../data-sources/device-response";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import { hasMotionPart, resolveImpeller } from "../materials/svgImport";
-import {
-  type MaterialItem,
-  type MotionDevice,
-  type MotionEntry,
-  type NodeInstance,
-} from "../types/schema";
+import { type MaterialItem, type MotionDevice, type MotionEntry } from "../types/schema";
 import type { BindingRuntimeValue, ReadingDiagnostic } from "../types/runtime";
 import type { MotionReport } from "./motionDiagnostics";
 import { zh as motionLabels } from "./motionInspector";
@@ -423,11 +418,11 @@ function resolveParts(
   ];
   const material = materials.find((item) => item.type === node.type);
   const rotation = node.motion?.rotation;
-  const resolvedImpeller = resolveImpeller(node as unknown as NodeInstance, material);
+  const resolvedImpeller = resolveImpeller(node, material);
   const bitmapValid =
     !node.bitmapLayers ||
     hasMotionPart(
-      node as unknown as NodeInstance,
+      node,
       material,
       {
         kind: "impeller",
@@ -462,11 +457,7 @@ function resolveParts(
   }
 
   const target = rotation?.target;
-  if (
-    target &&
-    target.kind !== "marker" &&
-    !hasMotionPart(node as unknown as NodeInstance, material, target, materials)
-  ) {
+  if (target && target.kind !== "marker" && !hasMotionPart(node, material, target, materials)) {
     parts.push({
       kind: target.kind,
       partId: target.partId,
@@ -581,10 +572,7 @@ function collectNodeInputs(
               ? node.motion?.rotation?.directionInput?.device
               : undefined;
       const valueVisible =
-        item.quality !== "authPaused" &&
-        item.visible &&
-        (context.canRead === undefined ||
-          context.canRead(node.id, item.propertyId, item.device) === true);
+        item.visible && canReadValue(context, node.id, item.propertyId, item.device, item.quality);
       const scalar = toScalarValue(item.value);
       addUniqueInput(inputs, seen, {
         slot: item.slot,
@@ -659,10 +647,7 @@ function collectNodeInputs(
       const item = style.field;
       const explicitDevice = styleNameMap.get(style.id);
       const valueVisible =
-        item.quality !== "authPaused" &&
-        item.visible &&
-        (context.canRead === undefined ||
-          context.canRead(node.id, item.propertyId, item.device) === true);
+        item.visible && canReadValue(context, node.id, item.propertyId, item.device, item.quality);
       const scalar = toScalarValue(item.value);
       addUniqueInput(inputs, seen, {
         slot: "style",
@@ -942,7 +927,11 @@ function buildReasonsAndSuggestions(
       (parameterInput && parameterInput.quality !== "ok" && parameterInput.quality !== "waiting"
         ? parameterInput.quality
         : undefined);
-    if (parameterIssue && rotationRule?.parameter?.source !== "constant") {
+    if (
+      parameterIssue &&
+      parameterIssue !== "authPaused" &&
+      rotationRule?.parameter?.source !== "constant"
+    ) {
       const propertyId = rotationRule?.parameter?.propertyId;
       reasons.push({
         code: "missing_speed",
@@ -968,7 +957,12 @@ function buildReasonsAndSuggestions(
     const parameterInput = inputs.find(
       (input) => input.ruleKind === "rotation" && input.slot === "parameter",
     );
-    if (parameterInput && parameterInput.quality !== "ok" && parameterInput.quality !== "waiting") {
+    if (
+      parameterInput &&
+      parameterInput.quality !== "ok" &&
+      parameterInput.quality !== "waiting" &&
+      parameterInput.quality !== "authPaused"
+    ) {
       reasons.push({
         code: "missing_speed",
         severity: "warning",
@@ -1028,7 +1022,7 @@ function buildReasonsAndSuggestions(
         ruleId: style.id,
         ruleName: style.name,
       });
-    } else if (style.status === "overridden") {
+    } else if (style.status === "overridden" || style.status === "active") {
       for (const decision of style.decisions) {
         if (decision.reason === "won") continue;
         const winnerName = styleNameById.get(decision.winner) ?? decision.winner;
@@ -1135,7 +1129,10 @@ export function inspectNodeMotionForAgent(
     parts,
   );
 
-  const allInputsVisible = inputs.length === 0 || inputs.every((input) => input.valueVisible);
+  const allInputsVisible =
+    inputs.length > 0
+      ? inputs.every((input) => input.valueVisible)
+      : node.motion?.rotation?.parameter?.source === "constant";
   const parameterInput = inputs.find(
     (input) => input.ruleKind === "rotation" && input.slot === "parameter",
   );
@@ -1373,19 +1370,36 @@ export function listMotionFieldsForAgent(
     const deviceReadings = (context.readings ?? []).filter(
       (item) => item.connectionId === device.connectionId && item.deviceId === device.deviceId,
     );
-    const firstReading = deviceReadings[0];
-    const sourceQuality = firstReading?.status ?? "waiting";
+    const readingPriority = (status: string): number => {
+      if (status === "authPaused") return 4;
+      if (status === "ok") return 0;
+      if (status === "waiting") return 1;
+      return 3;
+    };
+    const worstReading = deviceReadings.reduce<ReadingDiagnostic | undefined>(
+      (worst, candidate) =>
+        !worst || readingPriority(candidate.status) > readingPriority(worst.status)
+          ? candidate
+          : worst,
+      undefined,
+    );
+    const sourceQuality = worstReading?.status ?? "waiting";
     const sourceVisible = deviceReadings.length
       ? deviceReadings.every((item) =>
           canReadValue(context, nodeIdForAuth, item.propertyId, device, item.status),
         )
       : false;
+    const commonOrigin =
+      deviceReadings.length > 0 &&
+      deviceReadings.every((item) => item.origin === deviceReadings[0]?.origin)
+        ? deviceReadings[0]?.origin
+        : undefined;
     effectiveSources.push({
       device: deviceSummary,
-      ...(firstReading?.origin === undefined ? {} : { origin: firstReading.origin }),
-      ...(firstReading?.sourceId === undefined ? {} : { sourceId: firstReading.sourceId }),
-      ...(firstReading?.sampledAt === undefined ? {} : { sampledAt: firstReading.sampledAt }),
-      ...(firstReading?.receivedAt === undefined ? {} : { receivedAt: firstReading.receivedAt }),
+      ...(commonOrigin === undefined ? {} : { origin: commonOrigin }),
+      ...(worstReading?.sourceId === undefined ? {} : { sourceId: worstReading.sourceId }),
+      ...(worstReading?.sampledAt === undefined ? {} : { sampledAt: worstReading.sampledAt }),
+      ...(worstReading?.receivedAt === undefined ? {} : { receivedAt: worstReading.receivedAt }),
       quality: sourceQuality,
       valueVisible: sourceVisible,
       authorizedSummary: buildAuthorizedSummary(sourceQuality, sourceVisible),

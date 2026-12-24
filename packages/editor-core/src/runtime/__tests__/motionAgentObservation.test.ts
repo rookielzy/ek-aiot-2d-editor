@@ -434,6 +434,53 @@ describe("motionAgentObservation", () => {
     expect(serialized).not.toContain(String(secretTempValue));
     expect(serialized).not.toContain("55.25");
     expect(serialized).not.toContain("33.15");
+    expect(inspected.diagnostics.reasons.map((r) => r.code)).not.toContain("missing_speed");
+
+    // Fail-closed when canRead is omitted even if a synthetic report marks inputs visible.
+    const omittedAuthReport = inspectMotion(
+      pump,
+      {
+        target: {
+          value: 42,
+          issue: undefined,
+          numeric: 55.25,
+          numericIssue: undefined,
+          directionValue: undefined,
+          part: true,
+          delayed: false,
+        },
+        body: {
+          moving: true,
+          angle: true,
+          degrees: 18,
+          current: 33.15,
+          elapsedMs: 300,
+          ended: undefined,
+        },
+      },
+      undefined,
+      { runningStatus: 42, temp: secretTempValue },
+      {},
+      { ...sources, canRead: () => true },
+      "live",
+      false,
+      "full",
+    );
+    const omittedAuth = inspectNodeMotionForAgent(
+      {
+        document: doc,
+        materials: [pumpMaterial],
+        inspectMotion: () => omittedAuthReport,
+        readings: sources.readings,
+      },
+      "pump-1",
+    )!;
+    for (const input of omittedAuth.effectiveSources.inputs) {
+      expect(input.valueVisible).toBe(false);
+      expect("value" in input).toBe(false);
+    }
+    expect(omittedAuth.diagnostics.rotation?.degrees).toBeUndefined();
+    expect(omittedAuth.diagnostics.rotation?.current).toBeUndefined();
 
     const fieldsResult = listMotionFieldsForAgent(
       {
@@ -550,5 +597,95 @@ describe("motionAgentObservation", () => {
         version: "1",
       },
     ]);
+  });
+
+  it("emits rule_overridden for partially overridden multi-property style rules and worst source quality", () => {
+    const doc = createPumpDocument();
+    const pump = doc.nodes[0]!;
+    pump.motion!.styles = [
+      {
+        id: "mixed",
+        name: "高温双属性",
+        enabled: true,
+        priority: 80,
+        propertyId: "temp",
+        min: 80,
+        max: 120,
+        fill: "#f97316",
+        stroke: "#ea580c",
+      },
+      {
+        id: "fault-fill",
+        name: "故障填充",
+        enabled: true,
+        priority: 100,
+        propertyId: "fault",
+        equals: true,
+        fill: "#dc2626",
+      },
+    ];
+    const paint = evaluateStyleRules(pump.motion!.styles, { temp: 92, fault: true });
+    const readings = [
+      {
+        connectionId: "conn-1",
+        deviceId: "dev-p1",
+        propertyId: "runningStatus",
+        status: "ok" as const,
+        origin: "realtime" as const,
+        freshness: "fresh" as const,
+      },
+      {
+        connectionId: "conn-1",
+        deviceId: "dev-p1",
+        propertyId: "rpm",
+        status: "empty" as const,
+        origin: "host" as const,
+        freshness: "unknown" as const,
+      },
+    ];
+    const report = inspectMotion(
+      pump,
+      { target: undefined, body: undefined },
+      paint,
+      { temp: 92, fault: true },
+      {},
+      { bindings: doc.dataSources.bindings, readings, canRead: () => true },
+      "live",
+      false,
+      "full",
+    );
+    const inspected = inspectNodeMotionForAgent(
+      {
+        document: doc,
+        materials: [pumpMaterial],
+        inspectMotion: () => report,
+        readings,
+        canRead: () => true,
+      },
+      "pump-1",
+    )!;
+    expect(inspected.diagnostics.styles.find((s) => s.id === "mixed")?.status).toBe("active");
+    expect(inspected.diagnostics.reasons).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "rule_overridden",
+          ruleId: "mixed",
+          property: "fill",
+          winnerRuleId: "fault-fill",
+        }),
+      ]),
+    );
+
+    const fields = listMotionFieldsForAgent(
+      {
+        document: doc,
+        materials: [pumpMaterial],
+        readings,
+        canRead: () => true,
+      },
+      { nodeId: "pump-1" },
+    );
+    expect(fields.effectiveSources[0]).toMatchObject({ quality: "empty" });
+    expect(fields.effectiveSources[0]?.origin).toBeUndefined();
   });
 });

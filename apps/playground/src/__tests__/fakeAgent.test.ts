@@ -230,6 +230,21 @@ describe("playground Fake Agent transport", () => {
       true,
     );
 
+    const stale = await execute({
+      protocolVersion: 2,
+      commandId: "resolve-pump-stale",
+      commandType: "tool.resolve_clarification",
+      documentRef: "document-motion-demo",
+      conversationId: "conv-motion",
+      payload: {
+        turnId: firstReq.turnId,
+        toolCallId: firstReq.payload.toolCall.toolCallId,
+        candidateId: "candidate-1",
+        documentRevision: 99,
+      },
+    });
+    expect(stale).toMatchObject({ status: "rejected" });
+
     await execute({
       protocolVersion: 2,
       commandId: "resolve-pump",

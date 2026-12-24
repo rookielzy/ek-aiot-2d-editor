@@ -40,7 +40,10 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   private writeLease: AgentWriteLease | undefined;
   private fencingToken = 0;
   private readonly conversationSettings = new Map<string, AgentConversationSettings>();
-  private readonly pendingClarificationCandidates = new Map<string, string>();
+  private readonly pendingClarificationCandidates = new Map<
+    string,
+    { targetId: string; toolName: string; documentRevision: number }
+  >();
 
   constructor(documentRef: string) {
     this.documentRef = documentRef;
@@ -188,32 +191,45 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     }
 
     if (command.commandType === "tool.resolve_clarification") {
-      const { turnId, candidateId } = command.payload;
-      const targetId =
-        this.pendingClarificationCandidates.get(
-          `${turnId}:${command.payload.toolCallId}:${candidateId}`,
-        ) ?? candidateId;
+      const { turnId, candidateId, toolCallId } = command.payload;
+      const pending = this.pendingClarificationCandidates.get(
+        `${turnId}:${toolCallId}:${candidateId}`,
+      );
+      if (
+        !pending ||
+        (command.payload.documentRevision !== undefined &&
+          command.payload.documentRevision !== pending.documentRevision)
+      ) {
+        return {
+          status: "rejected",
+          outcome: "rejected",
+          reason: "Clarification candidate is stale or unknown.",
+          turnId,
+        };
+      }
       this.emit(command, turnId, "tool_call.completed", {
-        summary: `已选择目标 ${targetId}。`,
+        summary: `已选择目标 ${pending.targetId}。`,
         result: {
-          toolCallId: command.payload.toolCallId,
-          name: "motion.inspect",
+          toolCallId,
+          name: pending.toolName,
           status: "noop",
-          summary: `已选择目标 ${targetId}。`,
+          summary: `已选择目标 ${pending.targetId}。`,
           data: {
-            documentRevision: command.payload.documentRevision ?? 0,
-            targetIds: [targetId],
+            documentRevision: pending.documentRevision,
+            targetIds: [pending.targetId],
           },
         },
       });
-      this.emit(command, turnId, "tool_call.requested", {
-        summary: `检查已解析目标 ${targetId} 的动效诊断`,
-        toolCall: {
-          toolCallId: `fake-tool-${command.commandId}`,
-          name: "motion.inspect",
-          arguments: { targetId },
-        },
-      });
+      if (pending.toolName === "motion.inspect") {
+        this.emit(command, turnId, "tool_call.requested", {
+          summary: `检查已解析目标 ${pending.targetId} 的动效诊断`,
+          toolCall: {
+            toolCallId: `fake-tool-${command.commandId}`,
+            name: "motion.inspect",
+            arguments: { targetId: pending.targetId },
+          },
+        });
+      }
       return { status: "accepted", turnId };
     }
 
@@ -344,6 +360,15 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
       Array.isArray(payload.result.data.candidates)
     ) {
       const toolCallId = String(payload.result.toolCallId);
+      const toolName =
+        "name" in payload.result && typeof payload.result.name === "string"
+          ? payload.result.name
+          : "motion.inspect";
+      const documentRevision =
+        "documentRevision" in payload.result.data &&
+        typeof payload.result.data.documentRevision === "number"
+          ? payload.result.data.documentRevision
+          : 0;
       for (const candidate of payload.result.data.candidates) {
         if (
           candidate &&
@@ -353,7 +378,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
         ) {
           this.pendingClarificationCandidates.set(
             `${turnId}:${toolCallId}:${String(candidate.candidateId)}`,
-            String(candidate.targetId),
+            { targetId: String(candidate.targetId), toolName, documentRevision },
           );
         }
       }

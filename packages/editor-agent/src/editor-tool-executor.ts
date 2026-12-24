@@ -5,6 +5,7 @@ import {
   parseAgentEditorToolResultV4,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
+  type MotionDiagnosticReason,
   type MotionInspectResultData,
   type TopologyModelToolCall,
   type TopologyAgentEditorToolResult,
@@ -1870,7 +1871,7 @@ export function createEditorToolExecutor<TDocument>(
 
   function summarizeMotionInspection(data: MotionInspectResultData): string {
     const target = data.resolvedTarget;
-    const reasonLabels: Record<string, string> = {
+    const reasonLabels: Record<MotionDiagnosticReason["code"], string> = {
       missing_speed: "缺转速",
       rule_overridden: "被覆盖",
       playback_paused: "已暂停",
@@ -2054,14 +2055,14 @@ export function createEditorToolExecutor<TDocument>(
       .slice(offset, offset + limit)
       .map((field) => structuredClone(field));
     const nextOffset = offset + fields.length;
-    const redactedCount = fields.filter((field) => !field.valueVisible).length;
+    const redactedCount = observation.fields.filter((field) => !field.valueVisible).length;
     return parseAgentEditorToolResult({
       toolCallId: toolCall.toolCallId,
       name: toolCall.name,
       status: "noop",
       summary:
         redactedCount > 0
-          ? `读取 ${fields.length}/${observation.fields.length} 个字段（其中 ${redactedCount} 项原值未授权，仅返回获准摘要）。`
+          ? `读取 ${fields.length}/${observation.fields.length} 个字段（共 ${redactedCount} 项原值未授权，仅返回获准摘要）。`
           : `读取 ${fields.length}/${observation.fields.length} 个字段。`,
       data: {
         documentRevision: snapshot().documentRevision,

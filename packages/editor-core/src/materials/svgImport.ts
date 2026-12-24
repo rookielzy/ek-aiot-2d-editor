@@ -303,7 +303,9 @@ export function editableSvg(material?: SvgMaterial | null) {
 }
 export function resolveImpeller(
   node?: {
-    bitmapLayers?: readonly import("../types/schema").BitmapLayer[];
+    bitmapLayers?: readonly import("../commands/types").DeepReadonly<
+      import("../types/schema").BitmapLayer
+    >[];
     svgPart?: import("../commands/types").DeepReadonly<SvgPart> | null;
   } | null,
   material?: SvgMaterial | null,
