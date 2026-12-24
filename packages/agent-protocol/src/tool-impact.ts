@@ -6,6 +6,7 @@ export function persistentCanvasToolTargetIds(toolCall: AgentEditorToolCall): st
   if (!isPersistentCanvasToolCall(toolCall)) return [];
   if ("targetIds" in toolCall.arguments) return [...toolCall.arguments.targetIds].sort();
   if ("targetId" in toolCall.arguments) return [toolCall.arguments.targetId];
+  if (toolCall.name === "motion.preset.save") return [toolCall.arguments.sourceNodeId];
   if (toolCall.name === "connections.create") {
     return [
       ...new Set([toolCall.arguments.source.nodeId, toolCall.arguments.target.nodeId]),

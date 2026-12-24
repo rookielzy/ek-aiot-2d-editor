@@ -85,6 +85,15 @@ Agent 只能调用结构化领域工具。画布写入最终落到现有 EditorS
 - Vue 与 React 双壳共享 `editor-core` 的 `prepareMotionRotationSetForAgent`、`prepareMotionStyleUpsertForAgent`、`prepareMotionPresetApplyForAgent`、`prepareMotionRuleDeleteForAgent`，严格核对真实部件、数据源连接、设备、字段类型、单位与枚举值，受控计算调用 `calculate()` 校验表达式语法、单位兼容与字面除零，禁止猜测缺项；最终全部落到正式命令与 Schema v6 校验；
 - 双壳新增可选 `readOnly` 属性（`editable = mode === "edit" && !readOnly`），并在 `AgentClient`、`EditorToolExecutor` 与壳层 `EditorToolPort` 三层同时强制 `canWrite()` 写守卫：只读编辑与非编辑模式拒绝任何持久写操作（返回 `read_only_mode`），只读查询（如 `motion.inspect`）仍可正常工作且 React 切换 `readOnly` 不重建 `AgentClient`。
 
+### 2.7 第五个后续增量：批量动效适配与自定义预设（Catalog v7）
+
+- 工具目录版本 7 在 envelope 版本 1/2 上新增一项只读批量预检工具 `motion.batch.preview` 及两项持久写工具 `motion.preset.save`、`motion.batch.apply`（保留 Catalog v4/v5/v6 兼容常量与校验器）；
+- Vue 与 React 双壳共享 `editor-core` 的 `previewMotionBatchForAgent`、`prepareMotionPresetSaveForAgent`、`prepareMotionBatchApplyForAgent`，直接复用正式 `saveMotionEntry`、`planMotionCopy`、`planMotionEntry` 与原子 `node.motion.copy` 命令：
+  - `motion.preset.save` 从已配置节点保存自定义独立预设（`preset`）或共享模板（`template`）到 `canvas.motion.library`；
+  - `motion.batch.preview`（纯只读，只读模式下仍可用且不暴露凭证或原始读数）对节点复制、预设/模板批量套用或共享模板发布执行预检，列明兼容项（含各目标适配后的设备输入与模板引用变化）、待修复项（含问题码与修复建议）、局部/跨设备引用及连接列表，以及影响范围与大范围确认门槛；
+  - `motion.batch.apply` 仅接受显式已解析的 `targetIds`，混入不兼容目标时整批原子拒绝并诚实披露 `completedTargetIds: []` 与 `incompatibleTargets`；兼容子集通过正式命令原子写入，保留各目标自身设备输入及独立跨设备来源（Q66）；
+- `motion.batch.apply` 复用风险策略的两条独立确认门槛（至少 10 个对象，或至少 3 个且占文档对象数至少四分之一）；`AgentClient` 在拒绝、撤回（`stopTurn`/`turn.stopped`）、转向（`steering_message.created`）、目标或参数变更及文档 revision 变化后立即使旧授权失效，绝不误写；多步骤批次中途失败（含宿主文档提交失败自动回滚）诚实报告已完成与未完成项，批次位于历史顶部时可整体撤销。
+
 ## 3. 总体架构
 
 ```mermaid

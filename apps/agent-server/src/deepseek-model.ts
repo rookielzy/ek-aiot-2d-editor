@@ -88,6 +88,12 @@ const TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
     "Apply a verified builtin motion preset, apply an existing document library preset or shared template (preserving or adapting real inputs), or detach a node from a shared template.",
   "motion.rule.delete":
     "Delete one specific motion rule on a node (requires ruleId for styles, events, and transform; omits ruleId for singleton rules). Always requires explicit user confirmation bound to target, arguments, and document revision.",
+  "motion.batch.preview":
+    "Read-only preflight preview for batch adapting motion rules from a node, applying a library preset or shared template, or publishing a shared template update. Lists compatible targets with adapted inputs, needsRepair items with issues and repair hints, template reference changes, external/connection references, and confirmation impact scope. Never mutates the document or exposes credentials or raw readings.",
+  "motion.preset.save":
+    "Save an existing configured node's motion/flow rules into the document library as an independent custom preset (preset) or a linked shared template (template). Uses formal commands, write lease, and host document commit.",
+  "motion.batch.apply":
+    "Atomically batch-adapt and apply motion rules from a node, custom preset, or shared template (or publish a shared template update) onto an explicit list of verified compatible targetIds. Preview with motion.batch.preview first; incompatible targets reject the entire batch with zero writes. Large changes (>= 10 objects, or >= 3 objects and >= 25% of document objects) require explicit user confirmation bound to targets, arguments, and document revision.",
 });
 
 export interface CreateDeepSeekModelOptions {

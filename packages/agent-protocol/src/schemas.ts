@@ -7,7 +7,7 @@ import {
   writeLeaseFencingTokenSchema,
 } from "./schema-primitives.js";
 import {
-  MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION,
+  MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION,
   MOTION_PERSISTENT_CANVAS_TOOL_NAMES,
   MOTION_READ_ONLY_EDITOR_TOOL_NAMES,
   motionAgentEditorToolResultSchema,
@@ -38,7 +38,7 @@ type WithAgentProtocolVersion<T, Version extends SupportedAgentProtocolVersion> 
 }
   ? Omit<T, "protocolVersion"> & { protocolVersion: Version }
   : never;
-export const AGENT_TOOL_CATALOG_VERSION = MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION;
+export const AGENT_TOOL_CATALOG_VERSION = MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION;
 export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "nodes.create",
   "pipes.create",
@@ -1286,6 +1286,8 @@ export const agentEditorToolCallV5Schema = agentEditorToolCallSchema;
 export type AgentEditorToolCallV5 = AgentEditorToolCall;
 export const agentEditorToolCallV6Schema = agentEditorToolCallSchema;
 export type AgentEditorToolCallV6 = AgentEditorToolCall;
+export const agentEditorToolCallV7Schema = agentEditorToolCallSchema;
+export type AgentEditorToolCallV7 = AgentEditorToolCall;
 export type ReadOnlyEditorToolName = (typeof READ_ONLY_EDITOR_TOOL_NAMES)[number];
 export type ReadOnlyEditorToolCall = Extract<AgentEditorToolCall, { name: ReadOnlyEditorToolName }>;
 export type PersistentCanvasToolName = (typeof PERSISTENT_CANVAS_TOOL_NAMES)[number];
@@ -1593,6 +1595,8 @@ export const agentEditorToolResultV5Schema = agentEditorToolResultSchema;
 export type AgentEditorToolResultV5 = AgentEditorToolResult;
 export const agentEditorToolResultV6Schema = agentEditorToolResultSchema;
 export type AgentEditorToolResultV6 = AgentEditorToolResult;
+export const agentEditorToolResultV7Schema = agentEditorToolResultSchema;
+export type AgentEditorToolResultV7 = AgentEditorToolResult;
 
 export const actionProposalSchema = {
   type: "object",

@@ -117,7 +117,7 @@ const topologyCalls = [
 describe("active Agent tool catalog v4 contracts", () => {
   it("keeps the v4 compatibility alias aligned with the active catalog", () => {
     expect(AGENT_PROTOCOL_VERSION).toBe(1);
-    expect(AGENT_TOOL_CATALOG_VERSION).toBe(6);
+    expect(AGENT_TOOL_CATALOG_VERSION).toBe(7);
     expect(DORMANT_AGENT_TOOL_CATALOG_VERSION).toBe(4);
 
     expect(agentEditorToolCallV4Schema).toBe(agentEditorToolCallSchema);
@@ -125,7 +125,7 @@ describe("active Agent tool catalog v4 contracts", () => {
 
   it("activates catalog v4 through the default parser with server fencing on writes", () => {
     expect(AGENT_PROTOCOL_VERSION).toBe(1);
-    expect(AGENT_TOOL_CATALOG_VERSION).toBe(6);
+    expect(AGENT_TOOL_CATALOG_VERSION).toBe(7);
     expect(agentEditorToolCallSchema.anyOf.map((schema) => schema.properties.name.const)).toEqual(
       expect.arrayContaining([
         "connections.find",

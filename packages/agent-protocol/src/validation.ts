@@ -16,10 +16,12 @@ import {
   agentEditorToolCallV4Schema,
   agentEditorToolCallV5Schema,
   agentEditorToolCallV6Schema,
+  agentEditorToolCallV7Schema,
   agentEditorToolResultSchema,
   agentEditorToolResultV4Schema,
   agentEditorToolResultV5Schema,
   agentEditorToolResultV6Schema,
+  agentEditorToolResultV7Schema,
   agentPlanToolCallSchema,
   agentStreamItemSchema,
   agentStreamItemV1Schema,
@@ -39,10 +41,12 @@ import {
   type AgentEditorToolCallV4,
   type AgentEditorToolCallV5,
   type AgentEditorToolCallV6,
+  type AgentEditorToolCallV7,
   type AgentEditorToolResult,
   type AgentEditorToolResultV4,
   type AgentEditorToolResultV5,
   type AgentEditorToolResultV6,
+  type AgentEditorToolResultV7,
   type AgentPlanToolCall,
   type AgentStreamItem,
   type AgentStreamItemV1,
@@ -70,6 +74,8 @@ const validateEditorToolCallV5 = ajv.compile(agentEditorToolCallV5Schema);
 const validateEditorToolResultV5 = ajv.compile(agentEditorToolResultV5Schema);
 const validateEditorToolCallV6 = ajv.compile(agentEditorToolCallV6Schema);
 const validateEditorToolResultV6 = ajv.compile(agentEditorToolResultV6Schema);
+const validateEditorToolCallV7 = ajv.compile(agentEditorToolCallV7Schema);
+const validateEditorToolResultV7 = ajv.compile(agentEditorToolResultV7Schema);
 const validatePlanToolCall = ajv.compile(agentPlanToolCallSchema);
 const validateStreamItem = ajv.compile(agentStreamItemSchema);
 const validateStreamItemV1 = ajv.compile(agentStreamItemV1Schema);
@@ -171,6 +177,14 @@ export function parseAgentEditorToolCallV6(value: unknown): AgentEditorToolCallV
 
 export function parseAgentEditorToolResultV6(value: unknown): AgentEditorToolResultV6 {
   return parseWithSchema(value, "Agent editor tool result v6", validateEditorToolResultV6);
+}
+
+export function parseAgentEditorToolCallV7(value: unknown): AgentEditorToolCallV7 {
+  return parseWithSchema(value, "Agent editor tool call v7", validateEditorToolCallV7);
+}
+
+export function parseAgentEditorToolResultV7(value: unknown): AgentEditorToolResultV7 {
+  return parseWithSchema(value, "Agent editor tool result v7", validateEditorToolResultV7);
 }
 
 export function parseAgentPlanToolCall(value: unknown): AgentPlanToolCall {

@@ -36,10 +36,13 @@ import {
   inspectNodeMotionForAgent,
   listMotionFieldsForAgent,
   listMotionTemplatesForAgent,
+  prepareMotionBatchApplyForAgent,
   prepareMotionPresetApplyForAgent,
+  prepareMotionPresetSaveForAgent,
   prepareMotionRotationSetForAgent,
   prepareMotionRuleDeleteForAgent,
   prepareMotionStyleUpsertForAgent,
+  previewMotionBatchForAgent,
   projectConnectionPortPose,
   selectClipboardSubgraph,
   type DataDeviceRealtimeItem,
@@ -48,6 +51,8 @@ import {
   type EditorDocument,
   type MaterialItem,
   type MotionAgentMutationResult,
+  type MotionBatchApplyInput,
+  type MotionBatchPreviewInput,
   type MotionPresetApplyInputSource,
   type MotionReport,
   type MotionSources,
@@ -194,6 +199,77 @@ function executeControllerCommand(
   }
 
   const options = historyOptions(command.batchId);
+  if (command.kind === "motion.preset.save") {
+    const snapshot = controller.getSnapshot();
+    const prepared = prepareMotionPresetSaveForAgent(
+      {
+        document: snapshot.document,
+        materials: snapshot.materials,
+        lookupDevice: motion?.lookupDevice,
+      },
+      {
+        sourceNodeId: command.sourceNodeId,
+        name: command.name,
+        kind: command.entryKind,
+      },
+    );
+    if (!prepared.ok) {
+      return {
+        status: "failed",
+        reason: prepared.error.code,
+        message: prepared.error.message,
+        domainError: {
+          code: prepared.error.code,
+          message: prepared.error.message,
+          details: structuredClone(prepared.error.details),
+        },
+      };
+    }
+    const result = normalizeCommandResult(controller.actions.execute(prepared.command, options));
+    if (result.status !== "changed") return result;
+    return {
+      status: "changed",
+      output: { ...result.output, motionPresetSave: structuredClone(prepared.output) },
+    };
+  }
+  if (command.kind === "motion.batch.apply") {
+    const snapshot = controller.getSnapshot();
+    const prepared = prepareMotionBatchApplyForAgent(
+      {
+        document: snapshot.document,
+        materials: snapshot.materials,
+        lookupDevice: motion?.lookupDevice,
+      },
+      {
+        source: command.source as MotionBatchApplyInput["source"],
+        targetIds: command.targetIds,
+        ...(command.mode === undefined ? {} : { mode: command.mode }),
+        ...(command.merge === undefined ? {} : { merge: command.merge }),
+        ...(command.fieldMapping === undefined ? {} : { fieldMapping: command.fieldMapping }),
+        ...(command.skippedSubscribers === undefined
+          ? {}
+          : { skippedSubscribers: command.skippedSubscribers }),
+      },
+    );
+    if (!prepared.ok) {
+      return {
+        status: "failed",
+        reason: prepared.error.code,
+        message: prepared.error.message,
+        domainError: {
+          code: prepared.error.code,
+          message: prepared.error.message,
+          details: structuredClone(prepared.error.details),
+        },
+      };
+    }
+    const result = normalizeCommandResult(controller.actions.execute(prepared.command, options));
+    if (result.status !== "changed") return result;
+    return {
+      status: "changed",
+      output: { ...result.output, motionBatchApply: structuredClone(prepared.output) },
+    };
+  }
   if (
     command.kind === "motion.rotation.set" ||
     command.kind === "motion.style.upsert" ||
@@ -574,6 +650,8 @@ export function createReactEditorToolPort(
       findRules: (query) => findMotionRulesForAgent(motionContext(), query),
       listFields: (input) => listMotionFieldsForAgent(motionContext(), input),
       listTemplates: (filter) => listMotionTemplatesForAgent(motionContext(), filter),
+      previewBatch: (input) =>
+        previewMotionBatchForAgent(motionContext(), input as MotionBatchPreviewInput),
     },
     executeCommand: (command) => {
       if (command.kind !== "selection.set" && !(options.canWrite?.() ?? true)) {

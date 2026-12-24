@@ -4,12 +4,14 @@ import { clarificationDataSchema, writeLeaseFencingTokenSchema } from "./schema-
 
 export const MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION = 5 as const;
 export const MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION = 6 as const;
+export const MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION = 7 as const;
 
 export const MOTION_READ_ONLY_EDITOR_TOOL_NAMES = [
   "motion.inspect",
   "motion.rules.find",
   "motion.fields.list",
   "motion.templates.list",
+  "motion.batch.preview",
 ] as const;
 
 export const MOTION_PERSISTENT_CANVAS_TOOL_NAMES = [
@@ -17,6 +19,8 @@ export const MOTION_PERSISTENT_CANVAS_TOOL_NAMES = [
   "motion.style.upsert",
   "motion.preset.apply",
   "motion.rule.delete",
+  "motion.preset.save",
+  "motion.batch.apply",
 ] as const;
 
 const nonEmptyStringSchema = { type: "string", minLength: 1 } as const;
@@ -718,12 +722,131 @@ export const motionRuleDeleteToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const motionBatchSourceSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        kind: { const: "node" },
+        nodeId: nonEmptyStringSchema,
+      },
+      required: ["kind", "nodeId"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        kind: { const: "library" },
+        entryId: nonEmptyStringSchema,
+      },
+      required: ["kind", "entryId"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        kind: { const: "template_publish" },
+        entryId: nonEmptyStringSchema,
+        sourceNodeId: nonEmptyStringSchema,
+      },
+      required: ["kind", "entryId", "sourceNodeId"],
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
+const motionBatchTargetIdsSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 50,
+  uniqueItems: true,
+  items: nonEmptyStringSchema,
+} as const satisfies JSONSchema;
+
+export const motionBatchPreviewToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.batch.preview" },
+    arguments: {
+      type: "object",
+      properties: {
+        source: motionBatchSourceSchema,
+        targetIds: motionBatchTargetIdsSchema,
+        targetQuery: nodeTargetQuerySchema,
+        mode: { enum: ["adapt", "visual", "full"] },
+        merge: { enum: ["append", "replace", "overwrite"] },
+        fieldMapping: {
+          type: "array",
+          maxItems: 50,
+          items: motionPresetFieldMappingItemSchema,
+        },
+      },
+      required: ["source"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionPresetSaveToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.preset.save" },
+    arguments: {
+      type: "object",
+      properties: {
+        sourceNodeId: nonEmptyStringSchema,
+        name: { type: "string", minLength: 1, maxLength: 120, pattern: "\\S" },
+        kind: { enum: ["preset", "template"] },
+        ...motionWriteCommonArguments,
+      },
+      required: ["sourceNodeId", "name", "kind", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionBatchApplyToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.batch.apply" },
+    arguments: {
+      type: "object",
+      properties: {
+        source: motionBatchSourceSchema,
+        targetIds: motionBatchTargetIdsSchema,
+        mode: { enum: ["adapt", "visual", "full"] },
+        merge: { enum: ["append", "replace", "overwrite"] },
+        fieldMapping: {
+          type: "array",
+          maxItems: 50,
+          items: motionPresetFieldMappingItemSchema,
+        },
+        skippedSubscribers: { enum: ["reject", "keep_previous"] },
+        ...motionWriteCommonArguments,
+      },
+      required: ["source", "targetIds", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const motionPersistentModelToolCallSchema = {
   anyOf: [
     motionRotationSetToolCallSchema,
     motionStyleUpsertToolCallSchema,
     motionPresetApplyToolCallSchema,
     motionRuleDeleteToolCallSchema,
+    motionPresetSaveToolCallSchema,
+    motionBatchApplyToolCallSchema,
   ],
 } as const satisfies JSONSchema;
 
@@ -733,6 +856,7 @@ export const motionModelToolCallSchema = {
     motionRulesFindToolCallSchema,
     motionFieldsListToolCallSchema,
     motionTemplatesListToolCallSchema,
+    motionBatchPreviewToolCallSchema,
     ...motionPersistentModelToolCallSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
@@ -1553,6 +1677,357 @@ function createMotionMutationToolResultSchema<const Name extends string>(name: N
   } as const satisfies JSONSchema;
 }
 
+const motionTemplateRefPairSchema = {
+  type: "object",
+  properties: {
+    id: nonEmptyStringSchema,
+    version: nonEmptyStringSchema,
+  },
+  required: ["id", "version"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionBatchReferenceChangeSchema = {
+  type: "object",
+  properties: {
+    before: { anyOf: [motionTemplateRefPairSchema, { type: "null" }] },
+    after: { anyOf: [motionTemplateRefPairSchema, { type: "null" }] },
+    change: {
+      enum: ["none", "attach", "update", "detach", "replace", "keep_previous_conflict"],
+    },
+  },
+  required: ["before", "after", "change"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionBatchAdaptedInputSchema = {
+  type: "object",
+  properties: {
+    slot: nonEmptyStringSchema,
+    propertyId: { type: "string" },
+    originalPropertyId: { type: "string" },
+    device: { anyOf: [motionDeviceInputSchema, { type: "null" }] },
+    inheritedFromOwner: { type: "boolean" },
+  },
+  required: ["slot", "propertyId", "device", "inheritedFromOwner"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionBatchIssueSchema = {
+  type: "object",
+  properties: {
+    code: {
+      enum: ["conflict", "part", "invalid", "missing", "pending", "type", "unit", "enum"],
+    },
+    detail: { type: "string" },
+    message: nonEmptyStringSchema,
+  },
+  required: ["code", "message"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionBatchReferenceChangeCountsSchema = {
+  type: "object",
+  properties: {
+    attached: { type: "integer", minimum: 0 },
+    updated: { type: "integer", minimum: 0 },
+    detached: { type: "integer", minimum: 0 },
+    replaced: { type: "integer", minimum: 0 },
+    unchanged: { type: "integer", minimum: 0 },
+    skippedConflict: { type: "integer", minimum: 0 },
+  },
+  required: ["attached", "updated", "detached", "replaced", "unchanged", "skippedConflict"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionBatchPreviewResultDataSchema = {
+  type: "object",
+  properties: {
+    documentRevision: documentRevisionSchema,
+    source: {
+      type: "object",
+      properties: {
+        kind: { enum: ["node", "library", "template_publish"] },
+        nodeId: nonEmptyStringSchema,
+        entryId: nonEmptyStringSchema,
+        entryName: { type: "string" },
+        entryKind: { enum: ["preset", "template"] },
+        version: nonEmptyStringSchema,
+        mode: { enum: ["adapt", "visual", "full"] },
+        merge: { enum: ["append", "replace", "overwrite"] },
+      },
+      required: ["kind", "mode", "merge"],
+      additionalProperties: false,
+    },
+    compatible: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          targetId: nonEmptyStringSchema,
+          targetName: { type: "string" },
+          nodeType: nonEmptyStringSchema,
+          device: { anyOf: [motionDeviceInputSchema, { type: "null" }] },
+          adaptedInputs: {
+            type: "array",
+            items: motionBatchAdaptedInputSchema,
+          },
+          referenceChange: motionBatchReferenceChangeSchema,
+        },
+        required: [
+          "targetId",
+          "targetName",
+          "nodeType",
+          "device",
+          "adaptedInputs",
+          "referenceChange",
+        ],
+        additionalProperties: false,
+      },
+    },
+    needsRepair: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          targetId: nonEmptyStringSchema,
+          targetName: { type: "string" },
+          nodeType: nonEmptyStringSchema,
+          device: { anyOf: [motionDeviceInputSchema, { type: "null" }] },
+          issues: {
+            type: "array",
+            items: motionBatchIssueSchema,
+          },
+          repairHint: nonEmptyStringSchema,
+          referenceChange: motionBatchReferenceChangeSchema,
+        },
+        required: [
+          "targetId",
+          "targetName",
+          "nodeType",
+          "device",
+          "issues",
+          "repairHint",
+          "referenceChange",
+        ],
+        additionalProperties: false,
+      },
+    },
+    compatibleTargetIds: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    needsRepairTargetIds: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    counts: {
+      type: "object",
+      properties: {
+        requested: { type: "integer", minimum: 0 },
+        compatible: { type: "integer", minimum: 0 },
+        needsRepair: { type: "integer", minimum: 0 },
+      },
+      required: ["requested", "compatible", "needsRepair"],
+      additionalProperties: false,
+    },
+    referenceChanges: {
+      type: "object",
+      properties: {
+        ...motionBatchReferenceChangeCountsSchema.properties,
+        localFields: {
+          type: "array",
+          items: { type: "string" },
+        },
+        externalReferences: {
+          type: "array",
+          items: { type: "string" },
+        },
+        connectionIds: {
+          type: "array",
+          items: nonEmptyStringSchema,
+        },
+      },
+      required: [
+        ...motionBatchReferenceChangeCountsSchema.required,
+        "localFields",
+        "externalReferences",
+        "connectionIds",
+      ],
+      additionalProperties: false,
+    },
+    impact: {
+      type: "object",
+      properties: {
+        affectedObjectCount: { type: "integer", minimum: 0 },
+        documentObjectCount: { type: "integer", minimum: 0 },
+        documentFraction: { type: "number", minimum: 0, maximum: 1 },
+        requiresApproval: { type: "boolean" },
+        approvalReasons: {
+          type: "array",
+          items: { enum: ["at_least_10_objects", "at_least_3_and_quarter_document"] },
+        },
+      },
+      required: [
+        "affectedObjectCount",
+        "documentObjectCount",
+        "documentFraction",
+        "requiresApproval",
+        "approvalReasons",
+      ],
+      additionalProperties: false,
+    },
+  },
+  required: [
+    "documentRevision",
+    "source",
+    "compatible",
+    "needsRepair",
+    "compatibleTargetIds",
+    "needsRepairTargetIds",
+    "counts",
+    "referenceChanges",
+    "impact",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionBatchPreviewToolResultSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.batch.preview" },
+        status: { const: "noop" },
+        data: motionBatchPreviewResultDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.batch.preview" },
+        status: { enum: motionFailureStatuses },
+        data: motionErrorDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
+export const motionPresetSaveResultDataSchema = {
+  type: "object",
+  properties: {
+    previousDocumentRevision: documentRevisionSchema,
+    documentRevision: documentRevisionSchema,
+    sourceNodeId: nonEmptyStringSchema,
+    entryId: nonEmptyStringSchema,
+    version: nonEmptyStringSchema,
+    name: nonEmptyStringSchema,
+    kind: { enum: ["preset", "template"] },
+    templateRef: { anyOf: [motionTemplateRefPairSchema, { type: "null" }] },
+  },
+  required: [
+    "previousDocumentRevision",
+    "documentRevision",
+    "sourceNodeId",
+    "entryId",
+    "version",
+    "name",
+    "kind",
+    "templateRef",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionPresetSaveToolResultSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.preset.save" },
+        status: { enum: ["changed", "noop"] },
+        data: motionPresetSaveResultDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.preset.save" },
+        status: { enum: motionFailureStatuses },
+        data: motionErrorDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
+export const motionBatchApplyResultDataSchema = {
+  type: "object",
+  properties: {
+    previousDocumentRevision: documentRevisionSchema,
+    documentRevision: documentRevisionSchema,
+    appliedTargetIds: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    appliedCount: { type: "integer", minimum: 0 },
+    sourceKind: { enum: ["node", "library", "template_publish"] },
+    entryId: nonEmptyStringSchema,
+    entryVersion: nonEmptyStringSchema,
+    referenceChanges: motionBatchReferenceChangeCountsSchema,
+    skippedTargetIds: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+  },
+  required: [
+    "previousDocumentRevision",
+    "documentRevision",
+    "appliedTargetIds",
+    "appliedCount",
+    "sourceKind",
+    "referenceChanges",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionBatchApplyToolResultSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.batch.apply" },
+        status: { enum: ["changed", "noop"] },
+        data: motionBatchApplyResultDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.batch.apply" },
+        status: { enum: motionFailureStatuses },
+        data: motionErrorDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
 export const motionRotationSetToolResultSchema =
   createMotionMutationToolResultSchema("motion.rotation.set");
 export const motionStyleUpsertToolResultSchema =
@@ -1568,6 +2043,8 @@ export const motionPersistentAgentEditorToolResultSchema = {
     motionStyleUpsertToolResultSchema,
     motionPresetApplyToolResultSchema,
     motionRuleDeleteToolResultSchema,
+    motionPresetSaveToolResultSchema,
+    motionBatchApplyToolResultSchema,
   ],
 } as const satisfies JSONSchema;
 
@@ -1577,6 +2054,7 @@ export const motionAgentEditorToolResultSchema = {
     motionRulesFindToolResultSchema,
     motionFieldsListToolResultSchema,
     motionTemplatesListToolResultSchema,
+    motionBatchPreviewToolResultSchema,
     ...motionPersistentAgentEditorToolResultSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
@@ -1586,6 +2064,16 @@ export type MotionPersistentAgentEditorToolResult = FromSchema<
 >;
 export type MotionAgentEditorToolResult = FromSchema<typeof motionAgentEditorToolResultSchema>;
 export type MotionMutationResultData = FromSchema<typeof motionMutationResultDataSchema>;
+export type MotionBatchSource = FromSchema<typeof motionBatchSourceSchema>;
+export type MotionBatchReferenceChange = FromSchema<typeof motionBatchReferenceChangeSchema>;
+export type MotionBatchReferenceChangeCounts = FromSchema<
+  typeof motionBatchReferenceChangeCountsSchema
+>;
+export type MotionBatchAdaptedInput = FromSchema<typeof motionBatchAdaptedInputSchema>;
+export type MotionBatchIssue = FromSchema<typeof motionBatchIssueSchema>;
+export type MotionBatchPreviewResultData = FromSchema<typeof motionBatchPreviewResultDataSchema>;
+export type MotionPresetSaveResultData = FromSchema<typeof motionPresetSaveResultDataSchema>;
+export type MotionBatchApplyResultData = FromSchema<typeof motionBatchApplyResultDataSchema>;
 export type MotionRotationRulePatch = FromSchema<typeof motionRotationRulePatchSchema>;
 export type MotionStyleRuleInput = FromSchema<typeof motionStyleRuleInputSchema>;
 export type MotionPresetApplySource = FromSchema<typeof motionPresetApplySourceSchema>;

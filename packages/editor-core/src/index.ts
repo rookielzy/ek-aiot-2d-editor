@@ -528,6 +528,33 @@ export type {
   MotionTemplatesObservation,
 } from "./runtime/motionAgentObservation";
 export {
+  prepareMotionBatchApplyForAgent,
+  prepareMotionPresetSaveForAgent,
+  previewMotionBatchForAgent,
+} from "./runtime/motionAgentBatch";
+export type {
+  MotionBatchAdaptedInputItem,
+  MotionBatchApplyInput,
+  MotionBatchApplyOutput,
+  MotionBatchApplyPreparationResult,
+  MotionBatchApprovalReason,
+  MotionBatchIssueItem,
+  MotionBatchPreviewCompatibleRow,
+  MotionBatchPreviewData,
+  MotionBatchPreviewInput,
+  MotionBatchPreviewNeedsRepairRow,
+  MotionBatchPreviewResult,
+  MotionBatchReferenceChangeCounts,
+  MotionBatchReferenceChangeItem,
+  MotionBatchReferenceChangeKind,
+  MotionBatchSourceInput,
+  MotionBatchTargetQuery,
+  MotionBatchTemplateRefPair,
+  MotionPresetSaveInput,
+  MotionPresetSaveOutput,
+  MotionPresetSavePreparationResult,
+} from "./runtime/motionAgentBatch";
+export {
   prepareMotionPresetApplyForAgent,
   prepareMotionRotationSetForAgent,
   prepareMotionRuleDeleteForAgent,

@@ -1749,13 +1749,15 @@ export function createEditorToolExecutor<TDocument>(
           | "motion.inspect"
           | "motion.rules.find"
           | "motion.fields.list"
-          | "motion.templates.list";
+          | "motion.templates.list"
+          | "motion.batch.preview";
       }
     >,
     status: "failed" | "rejected",
     code: string,
     summary: string,
     message: string,
+    details?: Readonly<Record<string, unknown>>,
   ): AgentEditorToolResult {
     return parseAgentEditorToolResult({
       toolCallId: toolCall.toolCallId,
@@ -1764,7 +1766,11 @@ export function createEditorToolExecutor<TDocument>(
       summary,
       data: {
         documentRevision: snapshot().documentRevision,
-        error: { code, message },
+        error: {
+          code,
+          message,
+          ...(details && Object.keys(details).length > 0 ? { details } : {}),
+        },
       },
     });
   }
@@ -2127,6 +2133,46 @@ export function createEditorToolExecutor<TDocument>(
     });
   }
 
+  function previewMotionBatch(
+    toolCall: Extract<AgentEditorToolCall, { name: "motion.batch.preview" }>,
+  ): AgentEditorToolResult {
+    const motionPort = options.port.motion;
+    if (!motionPort?.previewBatch) {
+      return motionError(
+        toolCall,
+        "failed",
+        "motion_batch_preview_unavailable",
+        "当前编辑器未提供批量动效预检能力。",
+        "Motion batch preview port is not available.",
+      );
+    }
+    const current = snapshot();
+    const preview = motionPort.previewBatch({
+      ...toolCall.arguments,
+      selectedNodeIds: current.selectedNodeIds,
+    });
+    if (!preview.ok) {
+      return motionError(
+        toolCall,
+        preview.status,
+        preview.error.code,
+        preview.error.message,
+        preview.error.message,
+        preview.error.details,
+      );
+    }
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary: preview.summary,
+      data: {
+        documentRevision: current.documentRevision,
+        ...structuredClone(preview.data),
+      },
+    });
+  }
+
   function canWrite(): boolean {
     return options.port.canWrite?.() ?? true;
   }
@@ -2139,7 +2185,9 @@ export function createEditorToolExecutor<TDocument>(
           | "motion.rotation.set"
           | "motion.style.upsert"
           | "motion.preset.apply"
-          | "motion.rule.delete";
+          | "motion.rule.delete"
+          | "motion.preset.save"
+          | "motion.batch.apply";
       }
     >,
     batchId: string,
@@ -2183,6 +2231,31 @@ export function createEditorToolExecutor<TDocument>(
         },
       };
     }
+    if (toolCall.name === "motion.preset.save") {
+      const { sourceNodeId, name, kind: entryKind } = toolCall.arguments;
+      const kindLabel = entryKind === "template" ? "共享模板" : "独立预设";
+      return {
+        command: { kind: "motion.preset.save", batchId, sourceNodeId, name, entryKind },
+        summaries: {
+          changed: `已创建${kindLabel}「${name}」。`,
+          noop: `${kindLabel}「${name}」无变化。`,
+          failed: `无法创建${kindLabel}「${name}」。`,
+        },
+      };
+    }
+    if (toolCall.name === "motion.batch.apply") {
+      const { expectedRevision: _r, fencingToken: _t, ...args } = toolCall.arguments;
+      void _r;
+      void _t;
+      return {
+        command: { kind: "motion.batch.apply", batchId, ...args },
+        summaries: {
+          changed: `已将动效批量应用至 ${args.targetIds.length} 个对象。`,
+          noop: `批量动效目标无变化。`,
+          failed: `无法执行批量动效应用。`,
+        },
+      };
+    }
     const { expectedRevision: _r, fencingToken: _t, ...args } = toolCall.arguments;
     void _r;
     void _t;
@@ -2204,7 +2277,9 @@ export function createEditorToolExecutor<TDocument>(
           | "motion.rotation.set"
           | "motion.style.upsert"
           | "motion.preset.apply"
-          | "motion.rule.delete";
+          | "motion.rule.delete"
+          | "motion.preset.save"
+          | "motion.batch.apply";
       }
     >,
     context: AgentClientToolExecutionContext,
@@ -2267,6 +2342,73 @@ export function createEditorToolExecutor<TDocument>(
         },
       });
     }
+    if (toolCall.name === "motion.preset.save") {
+      const savedOutput =
+        execution.status === "changed" ? execution.output?.motionPresetSave : undefined;
+      if (!savedOutput) {
+        return parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "failed",
+          summary: summaries.failed,
+          data: {
+            documentRevision,
+            error: {
+              code: "motion_preset_save_incomplete",
+              message: "Missing preset save output from editor port.",
+            },
+          },
+        });
+      }
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: execution.status === "changed" ? "changed" : "noop",
+        summary: execution.status === "changed" ? summaries.changed : summaries.noop,
+        data: {
+          previousDocumentRevision: beforeRevision,
+          documentRevision,
+          ...structuredClone(savedOutput),
+        },
+      });
+    }
+    if (toolCall.name === "motion.batch.apply") {
+      const batchOutput =
+        execution.status === "changed" ? execution.output?.motionBatchApply : undefined;
+      const appliedTargetIds = batchOutput
+        ? [...batchOutput.appliedTargetIds]
+        : execution.status === "changed"
+          ? [...toolCall.arguments.targetIds]
+          : [];
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: execution.status === "changed" ? "changed" : "noop",
+        summary: execution.status === "changed" ? summaries.changed : summaries.noop,
+        data: {
+          previousDocumentRevision: beforeRevision,
+          documentRevision,
+          appliedTargetIds,
+          appliedCount: batchOutput?.appliedCount ?? appliedTargetIds.length,
+          sourceKind: batchOutput?.sourceKind ?? toolCall.arguments.source.kind,
+          ...(batchOutput?.entryId === undefined ? {} : { entryId: batchOutput.entryId }),
+          ...(batchOutput?.entryVersion === undefined
+            ? {}
+            : { entryVersion: batchOutput.entryVersion }),
+          referenceChanges: batchOutput?.referenceChanges ?? {
+            attached: 0,
+            updated: 0,
+            detached: 0,
+            replaced: 0,
+            unchanged: appliedTargetIds.length,
+            skippedConflict: 0,
+          },
+          ...(batchOutput?.skippedTargetIds === undefined
+            ? {}
+            : { skippedTargetIds: [...batchOutput.skippedTargetIds] }),
+        },
+      });
+    }
     const motionOutput = execution.status === "changed" ? execution.output?.motion : undefined;
     return parseAgentEditorToolResult({
       toolCallId: toolCall.toolCallId,
@@ -2313,11 +2455,14 @@ export function createEditorToolExecutor<TDocument>(
     if (toolCall.name === "motion.rules.find") return findMotionRules(toolCall);
     if (toolCall.name === "motion.fields.list") return listMotionFields(toolCall);
     if (toolCall.name === "motion.templates.list") return listMotionTemplates(toolCall);
+    if (toolCall.name === "motion.batch.preview") return previewMotionBatch(toolCall);
     if (
       toolCall.name === "motion.rotation.set" ||
       toolCall.name === "motion.style.upsert" ||
       toolCall.name === "motion.preset.apply" ||
-      toolCall.name === "motion.rule.delete"
+      toolCall.name === "motion.rule.delete" ||
+      toolCall.name === "motion.preset.save" ||
+      toolCall.name === "motion.batch.apply"
     ) {
       return executeMotionMutation(toolCall, context);
     }

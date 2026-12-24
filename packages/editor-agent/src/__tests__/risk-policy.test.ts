@@ -207,4 +207,82 @@ describe("Agent Risk Policy", () => {
     expect(isActionProposalCurrent(proposal, moveTool([...ids(9), "another-node"]), 7)).toBe(false);
     expect(isActionProposalCurrent(proposal, toolCall, 8)).toBe(false);
   });
+
+  it("enforces both independent confirmation thresholds for motion.batch.apply and rejects target/argument tampering", () => {
+    const batchApply = (
+      targetIds: string[],
+      extra?: Partial<Extract<AgentEditorToolCall, { name: "motion.batch.apply" }>["arguments"]>,
+    ): Extract<AgentEditorToolCall, { name: "motion.batch.apply" }> => ({
+      toolCallId: "batch-1",
+      name: "motion.batch.apply",
+      arguments: {
+        source: { kind: "library", entryId: "preset-pump" },
+        targetIds,
+        mode: "adapt",
+        merge: "append",
+        expectedRevision: 7,
+        fencingToken: 11,
+        ...extra,
+      },
+    });
+
+    // Threshold 1: >= 10 objects (even when < 25% of document)
+    expect(
+      evaluateAgentToolRisk(batchApply(ids(9)), { documentObjectCount: 100, documentRevision: 7 }),
+    ).toMatchObject({ decision: "auto", affectedObjectCount: 9 });
+    expect(
+      evaluateAgentToolRisk(batchApply(ids(10)), { documentObjectCount: 100, documentRevision: 7 }),
+    ).toMatchObject({ decision: "approval_required", affectedObjectCount: 10 });
+
+    // Threshold 2: >= 3 objects AND >= 25% of document
+    expect(
+      evaluateAgentToolRisk(batchApply(ids(3)), { documentObjectCount: 12, documentRevision: 7 }),
+    ).toMatchObject({
+      decision: "approval_required",
+      affectedObjectCount: 3,
+      documentFraction: 0.25,
+    });
+    expect(
+      evaluateAgentToolRisk(batchApply(ids(3)), { documentObjectCount: 13, documentRevision: 7 }),
+    ).toMatchObject({ decision: "auto", affectedObjectCount: 3 });
+    expect(
+      evaluateAgentToolRisk(batchApply(ids(2)), { documentObjectCount: 4, documentRevision: 7 }),
+    ).toMatchObject({ decision: "auto", affectedObjectCount: 2, documentFraction: 0.5 });
+
+    // Single preset creation is auto-approved and affects 1 object
+    expect(
+      evaluateAgentToolRisk(
+        {
+          toolCallId: "save-preset-1",
+          name: "motion.preset.save",
+          arguments: {
+            sourceNodeId: "pump-src",
+            name: "水泵预设",
+            kind: "preset",
+            expectedRevision: 7,
+            fencingToken: 11,
+          },
+        },
+        { documentObjectCount: 4, documentRevision: 7 },
+      ),
+    ).toMatchObject({
+      decision: "auto",
+      affectedObjectCount: 1,
+      targetIds: ["pump-src"],
+    });
+
+    // Action proposal invalidates on target change, mode/merge change, or revision change
+    const call = batchApply(ids(10));
+    const proposal = createActionProposal(
+      call,
+      { documentObjectCount: 100, documentRevision: 7 },
+      "proposal-batch-1",
+    );
+    expect(isActionProposalCurrent(proposal, call, 7)).toBe(true);
+    expect(isActionProposalCurrent(proposal, batchApply([...ids(9), "node-11"]), 7)).toBe(false);
+    expect(isActionProposalCurrent(proposal, batchApply(ids(10), { merge: "overwrite" }), 7)).toBe(
+      false,
+    );
+    expect(isActionProposalCurrent(proposal, call, 8)).toBe(false);
+  });
 });

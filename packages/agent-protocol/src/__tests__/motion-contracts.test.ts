@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_PROTOCOL_VERSION,
   AGENT_TOOL_CATALOG_VERSION,
+  MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION,
   MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION,
   MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION,
   MOTION_PERSISTENT_CANVAS_TOOL_NAMES,
@@ -13,18 +14,22 @@ import {
   agentEditorToolCallSchema,
   agentEditorToolCallV5Schema,
   agentEditorToolCallV6Schema,
+  agentEditorToolCallV7Schema,
   agentEditorToolResultSchema,
   agentEditorToolResultV5Schema,
   agentEditorToolResultV6Schema,
+  agentEditorToolResultV7Schema,
   agentToolAffectedObjectCount,
   isPersistentCanvasToolCall,
   isReadOnlyEditorToolCall,
   parseAgentEditorToolCall,
   parseAgentEditorToolCallV5,
   parseAgentEditorToolCallV6,
+  parseAgentEditorToolCallV7,
   parseAgentEditorToolResult,
   parseAgentEditorToolResultV5,
   parseAgentEditorToolResultV6,
+  parseAgentEditorToolResultV7,
   persistentCanvasToolTargetIds,
 } from "../index";
 
@@ -78,20 +83,34 @@ const motionCalls = [
       limit: 20,
     },
   },
+  {
+    toolCallId: "motion-batch-preview-1",
+    name: "motion.batch.preview",
+    arguments: {
+      source: { kind: "library", entryId: "preset-pump" },
+      targetIds: ["pump-1", "pump-2"],
+      mode: "adapt",
+      merge: "append",
+      fieldMapping: [{ from: "rpm", to: "speed" }],
+    },
+  },
 ] as const;
 
-describe("active Agent tool catalog v6 motion inspection & edit contracts", () => {
-  it("activates catalog v6 with read-only + persistent motion tools and preserves v4/v5 constants", () => {
+describe("active Agent tool catalog v7 motion inspection, edit & batch contracts", () => {
+  it("activates catalog v7 with read-only + persistent motion batch tools and preserves v4/v5/v6 constants", () => {
     expect(AGENT_PROTOCOL_VERSION).toBe(1);
     expect(TOPOLOGY_AGENT_TOOL_CATALOG_VERSION).toBe(4);
     expect(MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION).toBe(5);
     expect(MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION).toBe(6);
-    expect(AGENT_TOOL_CATALOG_VERSION).toBe(6);
+    expect(MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION).toBe(7);
+    expect(AGENT_TOOL_CATALOG_VERSION).toBe(7);
 
     expect(agentEditorToolCallV5Schema).toBe(agentEditorToolCallSchema);
     expect(agentEditorToolResultV5Schema).toBe(agentEditorToolResultSchema);
     expect(agentEditorToolCallV6Schema).toBe(agentEditorToolCallSchema);
     expect(agentEditorToolResultV6Schema).toBe(agentEditorToolResultSchema);
+    expect(agentEditorToolCallV7Schema).toBe(agentEditorToolCallSchema);
+    expect(agentEditorToolResultV7Schema).toBe(agentEditorToolResultSchema);
 
     for (const toolName of MOTION_READ_ONLY_EDITOR_TOOL_NAMES) {
       expect(READ_ONLY_EDITOR_TOOL_NAMES).toContain(toolName);
@@ -594,6 +613,195 @@ describe("active Agent tool catalog v6 motion inspection & edit contracts", () =
           source: { kind: "detach_template", extra: true },
           expectedRevision: 1,
           fencingToken: 1,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+  });
+
+  it("parses Catalog v7 motion.preset.save, motion.batch.preview, and motion.batch.apply with exact target impact", () => {
+    const saveCall = {
+      toolCallId: "motion-preset-save-1",
+      name: "motion.preset.save",
+      arguments: {
+        sourceNodeId: "pump-src",
+        name: "标准循环泵预设",
+        kind: "preset",
+        expectedRevision: 4,
+        fencingToken: 9,
+      },
+    } as const;
+    const parsedSave = parseAgentEditorToolCallV7(saveCall);
+    expect(parsedSave).toEqual(saveCall);
+    expect(isPersistentCanvasToolCall(parsedSave)).toBe(true);
+    expect(persistentCanvasToolTargetIds(parsedSave)).toEqual(["pump-src"]);
+    expect(agentToolAffectedObjectCount(parsedSave)).toBe(1);
+
+    const batchApplyCall = {
+      toolCallId: "motion-batch-apply-1",
+      name: "motion.batch.apply",
+      arguments: {
+        source: { kind: "library", entryId: "preset-1" },
+        targetIds: ["pump-3", "pump-1", "pump-2"],
+        mode: "adapt",
+        merge: "append",
+        fieldMapping: [{ from: "rpm", to: "speed" }],
+        expectedRevision: 5,
+        fencingToken: 9,
+      },
+    } as const;
+    const parsedBatch = parseAgentEditorToolCallV7(batchApplyCall);
+    expect(parsedBatch).toEqual(batchApplyCall);
+    expect(isPersistentCanvasToolCall(parsedBatch)).toBe(true);
+    expect(persistentCanvasToolTargetIds(parsedBatch)).toEqual(["pump-1", "pump-2", "pump-3"]);
+    expect(agentToolAffectedObjectCount(parsedBatch)).toBe(3);
+
+    const publishCall = {
+      toolCallId: "motion-batch-publish-1",
+      name: "motion.batch.apply",
+      arguments: {
+        source: { kind: "template_publish", entryId: "tpl-1", sourceNodeId: "pump-1" },
+        targetIds: ["pump-1", "pump-2"],
+        skippedSubscribers: "keep_previous",
+        expectedRevision: 5,
+        fencingToken: 9,
+      },
+    } as const;
+    expect(parseAgentEditorToolCallV7(publishCall)).toEqual(publishCall);
+
+    const previewResult = {
+      toolCallId: "motion-batch-preview-1",
+      name: "motion.batch.preview",
+      status: "noop",
+      summary: "预检 20 台：18 台兼容，2 台待修复。",
+      data: {
+        documentRevision: 5,
+        source: {
+          kind: "library",
+          entryId: "preset-1",
+          entryName: "标准循环泵预设",
+          entryKind: "preset",
+          version: "v1",
+          mode: "adapt",
+          merge: "append",
+        },
+        compatible: [
+          {
+            targetId: "pump-1",
+            targetName: "泵 1",
+            nodeType: "pump",
+            device: { connectionId: "conn-1", deviceId: "dev-1" },
+            adaptedInputs: [
+              {
+                slot: "parameter",
+                propertyId: "rpm",
+                device: { connectionId: "conn-1", deviceId: "dev-1" },
+                inheritedFromOwner: true,
+              },
+            ],
+            referenceChange: { before: null, after: null, change: "none" },
+          },
+        ],
+        needsRepair: [
+          {
+            targetId: "pump-19",
+            targetName: "泵 19",
+            nodeType: "pump",
+            device: { connectionId: "conn-1", deviceId: "dev-19" },
+            issues: [{ code: "missing", detail: "rpm", message: "目标设备缺少字段 rpm。" }],
+            repairHint: "可通过 fieldMapping 重映射字段或在目标设备上补齐 rpm 字段。",
+            referenceChange: { before: null, after: null, change: "none" },
+          },
+        ],
+        compatibleTargetIds: ["pump-1"],
+        needsRepairTargetIds: ["pump-19"],
+        counts: { requested: 2, compatible: 1, needsRepair: 1 },
+        referenceChanges: {
+          attached: 0,
+          updated: 0,
+          detached: 0,
+          replaced: 0,
+          unchanged: 2,
+          skippedConflict: 0,
+          localFields: ["runningStatus", "rpm"],
+          externalReferences: [],
+          connectionIds: ["conn-1"],
+        },
+        impact: {
+          affectedObjectCount: 1,
+          documentObjectCount: 20,
+          documentFraction: 0.05,
+          requiresApproval: false,
+          approvalReasons: [],
+        },
+      },
+    } as const;
+    expect(parseAgentEditorToolResultV7(previewResult)).toEqual(previewResult);
+
+    const saveResult = {
+      toolCallId: "motion-preset-save-1",
+      name: "motion.preset.save",
+      status: "changed",
+      summary: "已保存自定义预设。",
+      data: {
+        previousDocumentRevision: 4,
+        documentRevision: 5,
+        sourceNodeId: "pump-src",
+        entryId: "preset-1",
+        version: "v1",
+        name: "标准循环泵预设",
+        kind: "preset",
+        templateRef: null,
+      },
+    } as const;
+    expect(parseAgentEditorToolResultV7(saveResult)).toEqual(saveResult);
+
+    const applyResult = {
+      toolCallId: "motion-batch-apply-1",
+      name: "motion.batch.apply",
+      status: "changed",
+      summary: "已批量应用至 3 台泵。",
+      data: {
+        previousDocumentRevision: 5,
+        documentRevision: 6,
+        appliedTargetIds: ["pump-1", "pump-2", "pump-3"],
+        appliedCount: 3,
+        sourceKind: "library",
+        entryId: "preset-1",
+        referenceChanges: {
+          attached: 0,
+          updated: 0,
+          detached: 0,
+          replaced: 0,
+          unchanged: 3,
+          skippedConflict: 0,
+        },
+      },
+    } as const;
+    expect(parseAgentEditorToolResultV7(applyResult)).toEqual(applyResult);
+
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-batch-empty",
+        name: "motion.batch.apply",
+        arguments: {
+          source: { kind: "node", nodeId: "pump-src" },
+          targetIds: [],
+          expectedRevision: 5,
+          fencingToken: 9,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-save-blank",
+        name: "motion.preset.save",
+        arguments: {
+          sourceNodeId: "pump-src",
+          name: "   ",
+          kind: "preset",
+          expectedRevision: 4,
+          fencingToken: 9,
         },
       }),
     ).toThrowError(/Agent editor tool call/);

@@ -22,7 +22,9 @@ const DEFAULT_SYSTEM_CONSTRAINTS =
   "respect document revisions, and request at most one state-changing editor tool per call. " +
   "Never replace the document, access Konva, read credentials, or issue device commands. " +
   "Clarify duplicates, omit raw readings when valueVisible is false, verify real motion " +
-  "parts/fields/units before editing (never guess), disclose failures, and confirm rule deletes.";
+  "parts/fields/units before editing (never guess), run motion.batch.preview before batch " +
+  "applying only selected compatible targets, disclose failures honestly, and confirm deletes " +
+  "and large changes.";
 
 const DEFAULT_AGENT_TOOL_CATALOG = [
   ...agentPlanToolCallSchema.anyOf.map((schema) => schema.properties.name.const),

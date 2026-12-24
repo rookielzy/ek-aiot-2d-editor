@@ -54,6 +54,8 @@ export const AGENT_TOOL_BASE_RISKS: Readonly<Record<PersistentCanvasToolName, Ag
     "motion.style.upsert": "auto",
     "motion.preset.apply": "auto",
     "motion.rule.delete": "approval_required",
+    "motion.preset.save": "auto",
+    "motion.batch.apply": "auto",
   });
 
 function expectedRevision(toolCall: PersistentCanvasToolCall): number {
@@ -76,6 +78,13 @@ function impactSummary(toolCall: PersistentCanvasToolCall, affected: number): st
   }
   if (toolCall.name === "motion.preset.apply") {
     return `将更新对象 ${toolCall.arguments.targetId} 的动效预设/模板配置。`;
+  }
+  if (toolCall.name === "motion.preset.save") {
+    const kindLabel = toolCall.arguments.kind === "template" ? "共享模板" : "独立预设";
+    return `将从对象 ${toolCall.arguments.sourceNodeId} 创建${kindLabel}「${toolCall.arguments.name}」。`;
+  }
+  if (toolCall.name === "motion.batch.apply") {
+    return `将批量适配并应用动效至 ${affected} 个对象。`;
   }
   if (
     toolCall.name === "nodes.create" ||

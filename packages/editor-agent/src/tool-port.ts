@@ -2,6 +2,8 @@ import type {
   AgentEditorToolCall,
   AgentEditorToolResult,
   CanvasUnderlaySummary,
+  MotionBatchPreviewResultData,
+  MotionBatchReferenceChangeCounts,
   MotionFieldsListResultData,
   MotionInspectResultData,
   MotionRulesFindResultData,
@@ -310,6 +312,25 @@ export interface EditorToolCommandMotionOutput {
   templateRef?: { id: string; version: string } | null;
 }
 
+export interface EditorToolCommandMotionPresetSaveOutput {
+  sourceNodeId: string;
+  entryId: string;
+  version: string;
+  name: string;
+  kind: "preset" | "template";
+  templateRef: { id: string; version: string } | null;
+}
+
+export interface EditorToolCommandMotionBatchApplyOutput {
+  appliedTargetIds: readonly string[];
+  appliedCount: number;
+  sourceKind: "node" | "library" | "template_publish";
+  entryId?: string;
+  entryVersion?: string;
+  referenceChanges: MotionBatchReferenceChangeCounts;
+  skippedTargetIds?: readonly string[];
+}
+
 export interface EditorToolCommandOutput {
   nodeId?: string;
   pipeId?: string;
@@ -321,6 +342,8 @@ export interface EditorToolCommandOutput {
   affectedConnectionIds?: readonly string[];
   affectedRouteNodeIds?: readonly string[];
   motion?: EditorToolCommandMotionOutput;
+  motionPresetSave?: EditorToolCommandMotionPresetSaveOutput;
+  motionBatchApply?: EditorToolCommandMotionBatchApplyOutput;
 }
 
 export type EditorToolCommand =
@@ -459,7 +482,18 @@ export type EditorToolCommand =
       Omit<
         Extract<AgentEditorToolCall, { name: "motion.rule.delete" }>["arguments"],
         "expectedRevision" | "fencingToken"
-      > & { kind: "motion.rule.delete" });
+      > & { kind: "motion.rule.delete" })
+  | (EditorToolCommandBase & {
+      kind: "motion.preset.save";
+      sourceNodeId: string;
+      name: string;
+      entryKind: "preset" | "template";
+    })
+  | (EditorToolCommandBase &
+      Omit<
+        Extract<AgentEditorToolCall, { name: "motion.batch.apply" }>["arguments"],
+        "expectedRevision" | "fencingToken"
+      > & { kind: "motion.batch.apply" });
 
 export type EditorToolCommandResult =
   | {
@@ -497,12 +531,30 @@ export type EditorToolMotionTemplatesObservation = Omit<
   MotionTemplatesListResultData,
   "documentRevision" | "total" | "nextCursor"
 >;
+export type EditorToolMotionBatchPreviewQuery = Extract<
+  AgentEditorToolCall,
+  { name: "motion.batch.preview" }
+>["arguments"] & {
+  selectedNodeIds?: readonly string[];
+};
+export type EditorToolMotionBatchPreviewObservation = Omit<
+  MotionBatchPreviewResultData,
+  "documentRevision"
+>;
+export type EditorToolMotionBatchPreviewResult =
+  | { ok: true; summary: string; data: EditorToolMotionBatchPreviewObservation }
+  | {
+      ok: false;
+      status: "failed" | "rejected";
+      error: EditorToolCommandDomainError;
+    };
 
 export interface EditorToolMotionPort {
   inspectNode(nodeId: string): EditorToolMotionInspectObservation | null;
   findRules(query: EditorToolMotionRulesQuery): readonly EditorToolMotionRuleObservation[];
   listFields(input: EditorToolMotionFieldsQuery): EditorToolMotionFieldsObservation;
   listTemplates(filter: EditorToolMotionTemplatesQuery): EditorToolMotionTemplatesObservation;
+  previewBatch?(input: EditorToolMotionBatchPreviewQuery): EditorToolMotionBatchPreviewResult;
 }
 
 export interface EditorToolPort<TDocument = unknown> {

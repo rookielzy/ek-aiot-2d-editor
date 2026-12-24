@@ -987,6 +987,8 @@ describe("DeepSeekModelAdapter", () => {
       "motion__style__upsert",
       "motion__preset__apply",
       "motion__rule__delete",
+      "motion__preset__save",
+      "motion__batch__apply",
     ];
     for (const name of writeToolNames) {
       const tool = body.tools.find((item) => item.function.name === name);
@@ -995,6 +997,10 @@ describe("DeepSeekModelAdapter", () => {
       expect(tool?.function.parameters.required).not.toContain("fencingToken");
       expect(tool?.function.parameters.properties).toHaveProperty("expectedRevision");
     }
+    const previewTool = body.tools.find((item) => item.function.name === "motion__batch__preview");
+    expect(previewTool).toBeDefined();
+    expect(previewTool?.function.parameters.properties).not.toHaveProperty("fencingToken");
+    expect(previewTool?.function.parameters.properties).not.toHaveProperty("expectedRevision");
 
     expect(result).toMatchObject({
       status: "continue",

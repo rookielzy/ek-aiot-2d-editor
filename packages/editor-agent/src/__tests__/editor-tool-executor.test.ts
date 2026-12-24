@@ -1668,4 +1668,229 @@ describe("EditorToolExecutor motion edits and read-only guard (catalog v6)", () 
     expect(fixture.canUndoBatch).not.toHaveBeenCalled();
     expect(fixture.undoBatch).not.toHaveBeenCalled();
   });
+
+  it("supports catalog v7 motion.batch.preview (even in read-only mode), motion.preset.save, and motion.batch.apply", () => {
+    let revision = 8;
+    let writable = false;
+    const previewBatch = vi.fn(() => ({
+      ok: true as const,
+      summary: "预检 2 台：1 台兼容，1 台待修复。",
+      data: {
+        source: {
+          kind: "library" as const,
+          entryId: "preset-1",
+          entryName: "标准水泵",
+          entryKind: "preset" as const,
+          version: "v1",
+          mode: "adapt" as const,
+          merge: "append" as const,
+        },
+        compatible: [
+          {
+            targetId: "pump-1",
+            targetName: "循环泵 1",
+            nodeType: "pump",
+            device: { connectionId: "conn-1", deviceId: "dev-1" },
+            adaptedInputs: [],
+            referenceChange: { before: null, after: null, change: "none" as const },
+          },
+        ],
+        needsRepair: [
+          {
+            targetId: "pump-2",
+            targetName: "循环泵 2",
+            nodeType: "pump",
+            device: { connectionId: "conn-1", deviceId: "dev-2" },
+            issues: [{ code: "missing" as const, detail: "rpm", message: "缺 rpm" }],
+            repairHint: "请补齐 rpm 或重映射。",
+            referenceChange: { before: null, after: null, change: "none" as const },
+          },
+        ],
+        compatibleTargetIds: ["pump-1"],
+        needsRepairTargetIds: ["pump-2"],
+        counts: { requested: 2, compatible: 1, needsRepair: 1 },
+        referenceChanges: {
+          attached: 0,
+          updated: 0,
+          detached: 0,
+          replaced: 0,
+          unchanged: 2,
+          skippedConflict: 0,
+          localFields: ["rpm"],
+          externalReferences: [],
+          connectionIds: ["conn-1"],
+        },
+        impact: {
+          affectedObjectCount: 1,
+          documentObjectCount: 2,
+          documentFraction: 0.5,
+          requiresApproval: false,
+          approvalReasons: [],
+        },
+      },
+    }));
+    const executeCommand = vi.fn((command: { kind: string }) => {
+      if (command.kind === "motion.preset.save") {
+        revision += 1;
+        return {
+          status: "changed" as const,
+          output: {
+            motionPresetSave: {
+              sourceNodeId: "pump-src",
+              entryId: "preset-1",
+              version: "v1",
+              name: "标准水泵",
+              kind: "preset" as const,
+              templateRef: null,
+            },
+          },
+        };
+      }
+      if (command.kind === "motion.batch.apply") {
+        revision += 1;
+        return {
+          status: "changed" as const,
+          output: {
+            motionBatchApply: {
+              appliedTargetIds: ["pump-1"],
+              appliedCount: 1,
+              sourceKind: "library" as const,
+              entryId: "preset-1",
+              entryVersion: "v1",
+              referenceChanges: {
+                attached: 0,
+                updated: 0,
+                detached: 0,
+                replaced: 0,
+                unchanged: 1,
+                skippedConflict: 0,
+              },
+            },
+          },
+        };
+      }
+      return { status: "no-op" as const };
+    });
+    const port: EditorToolPort<{ revision: number }> = {
+      getSnapshot: () => ({
+        documentRevision: revision,
+        snapshotRevision: revision,
+        nodes: [toolNode("pump-1", "循环泵 1", 10), toolNode("pump-2", "循环泵 2", 120)],
+        selectedNodeIds: ["pump-1"],
+        materials: [],
+        canvas: toolCanvas,
+        snapping: { enabled: false },
+        history: { canUndo: false, canRedo: false, undoTarget: null, redoTarget: null },
+      }),
+      canWrite: () => writable,
+      motion: {
+        inspectNode: () => null,
+        findRules: () => [],
+        listFields: () => ({ effectiveSources: [], fields: [] }),
+        listTemplates: () => ({ items: [], missingReferences: [] }),
+        previewBatch,
+      },
+      executeCommand,
+      breakHistoryMerge: vi.fn(),
+      exportDocument: () => ({ revision }),
+      restoreDocument: () => true,
+      rollbackLatestBatchEntry: () => true,
+      canUndoBatch: () => true,
+      undoBatch: () => true,
+      showHighlights: vi.fn(),
+      clearHighlights: vi.fn(),
+    };
+    const executor = createEditorToolExecutor({ port });
+
+    // Read-only preview succeeds even when canWrite() is false
+    expect(
+      executor.execute({
+        toolCallId: "preview-ro",
+        name: "motion.batch.preview",
+        arguments: {
+          source: { kind: "library", entryId: "preset-1" },
+          targetIds: ["pump-1", "pump-2"],
+        },
+      }),
+    ).toMatchObject({
+      status: "noop",
+      data: {
+        documentRevision: 8,
+        compatibleTargetIds: ["pump-1"],
+        needsRepairTargetIds: ["pump-2"],
+      },
+    });
+    expect(previewBatch).toHaveBeenCalledWith(
+      expect.objectContaining({ selectedNodeIds: ["pump-1"] }),
+    );
+
+    // Preset save & batch apply rejected in read-only mode
+    expect(
+      executor.execute(
+        {
+          toolCallId: "save-ro",
+          name: "motion.preset.save",
+          arguments: {
+            sourceNodeId: "pump-src",
+            name: "标准水泵",
+            kind: "preset",
+            expectedRevision: 8,
+            fencingToken: 1,
+          },
+        },
+        { batchId: "b-ro" },
+      ),
+    ).toMatchObject({ status: "rejected", data: { error: { code: "read_only_mode" } } });
+
+    // Writable mode executes preset save + batch apply
+    writable = true;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "save-ok",
+          name: "motion.preset.save",
+          arguments: {
+            sourceNodeId: "pump-src",
+            name: "标准水泵",
+            kind: "preset",
+            expectedRevision: 8,
+            fencingToken: 1,
+          },
+        },
+        { batchId: "b-ok" },
+      ),
+    ).toMatchObject({
+      status: "changed",
+      data: {
+        previousDocumentRevision: 8,
+        documentRevision: 9,
+        entryId: "preset-1",
+        kind: "preset",
+      },
+    });
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "batch-ok",
+          name: "motion.batch.apply",
+          arguments: {
+            source: { kind: "library", entryId: "preset-1" },
+            targetIds: ["pump-1"],
+            expectedRevision: 9,
+            fencingToken: 1,
+          },
+        },
+        { batchId: "b-ok" },
+      ),
+    ).toMatchObject({
+      status: "changed",
+      data: {
+        previousDocumentRevision: 9,
+        documentRevision: 10,
+        appliedTargetIds: ["pump-1"],
+        appliedCount: 1,
+      },
+    });
+  });
 });

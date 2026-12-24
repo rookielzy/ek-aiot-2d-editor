@@ -1144,4 +1144,323 @@ describe("Agent Client Core public lifecycle", () => {
     expect(commitAgentDocument).toHaveBeenCalledTimes(1);
     client.dispose();
   });
+
+  it("blocks writes after batch proposal rejection, target change, withdrawal (stopTurn), or steering, and supports partial batch failure undo", async () => {
+    const transport = new FakeAgentTransport();
+    let revision = 5;
+    let commitShouldFail = false;
+    const executedIds: string[] = [];
+    let batchTipActive = true;
+    const undoBatch = vi.fn(() => {
+      if (!batchTipActive) return false;
+      batchTipActive = false;
+      return true;
+    });
+    const rollbackLatestBatchEntry = vi.fn(() => true);
+    const execute = vi.fn((toolCall: AgentEditorToolCall) => {
+      executedIds.push(toolCall.toolCallId);
+      if (toolCall.name === "motion.preset.save") {
+        revision += 1;
+        return {
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "changed" as const,
+          summary: "已保存自定义预设。",
+          data: {
+            previousDocumentRevision: revision - 1,
+            documentRevision: revision,
+            sourceNodeId: toolCall.arguments.sourceNodeId,
+            entryId: "preset-custom-1",
+            version: "v1",
+            name: toolCall.arguments.name,
+            kind: toolCall.arguments.kind,
+            templateRef: null,
+          },
+        };
+      }
+      if (toolCall.name === "motion.batch.apply") {
+        revision += 1;
+        return {
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "changed" as const,
+          summary: `已批量应用至 ${toolCall.arguments.targetIds.length} 台泵。`,
+          data: {
+            previousDocumentRevision: revision - 1,
+            documentRevision: revision,
+            appliedTargetIds: [...toolCall.arguments.targetIds],
+            appliedCount: toolCall.arguments.targetIds.length,
+            sourceKind: toolCall.arguments.source.kind,
+            referenceChanges: {
+              attached: 0,
+              updated: 0,
+              detached: 0,
+              replaced: 0,
+              unchanged: toolCall.arguments.targetIds.length,
+              skippedConflict: 0,
+            },
+          },
+        };
+      }
+      throw new Error(`Unexpected tool ${toolCall.name}`);
+    });
+    const commitAgentDocument = vi.fn(async () => {
+      if (commitShouldFail) throw new Error("host disk full");
+      return { commitId: `commit-${revision}`, revision };
+    });
+
+    const client = createAgentClient({
+      config: {
+        ...config(transport),
+        documentCommitAdapter: { commitAgentDocument },
+      },
+      toolPort: {
+        execute,
+        canWrite: () => true,
+        getDocumentRevision: () => revision,
+        getDocumentNodeCount: () => 12,
+        exportDocument: () => ({ revision }),
+        restoreDocument: () => true,
+        rollbackLatestBatchEntry,
+        canUndoBatch: () => batchTipActive,
+        undoBatch,
+        clearHighlights: () => {},
+      },
+      ownerId: "owner-batch",
+      clock: () => new Date("2026-12-24T00:00:00.000Z"),
+    });
+
+    await client.start();
+    transport.subscriber?.onItem(
+      event("bc-1", "cursor-1", "conversation.created", { title: "批量会话" }),
+    );
+    transport.subscriber?.onItem(event("bc-2", "cursor-2", "conversation.selected", {}));
+    transport.subscriber?.onItem(
+      event("bl-1", "cursor-3", "write_lease.acquired", {
+        ownerId: "owner-batch",
+        fencingToken: 7,
+        renewedAt: "2026-12-24T00:00:00.000Z",
+        expiresAt: "2026-12-24T00:10:00.000Z",
+      }),
+    );
+
+    // 1. Threshold 2 (3 of 12 = 25%) requests approval -> user rejects -> late execution blocked
+    const threePumpsCall = {
+      toolCallId: "tc-batch-reject",
+      name: "motion.batch.apply",
+      arguments: {
+        source: { kind: "library", entryId: "preset-custom-1" },
+        targetIds: ["pump-1", "pump-2", "pump-3"],
+        expectedRevision: 5,
+        fencingToken: 7,
+      },
+    } as const;
+    transport.subscriber?.onItem(
+      event(
+        "be-1",
+        "cursor-4",
+        "tool_call.requested",
+        {
+          summary: "批量配置 3 台泵",
+          argumentsHash: "a".repeat(64),
+          toolCall: threePumpsCall,
+        },
+        "turn-reject",
+      ),
+    );
+    await vi.waitFor(() => expect(client.getSnapshot().pendingApproval).toBeDefined());
+    const rejectedProposalId = client.getSnapshot().pendingApproval!.proposal.proposalId;
+    await expect(client.rejectActionProposal()).resolves.toBe(true);
+    expect(client.getSnapshot().pendingApproval).toBeUndefined();
+    // Even if server erroneously re-dispatches with rejectedProposalId, client blocks write
+    transport.subscriber?.onItem(
+      event(
+        "be-2",
+        "cursor-5",
+        "tool_call.requested",
+        {
+          summary: "误重放被拒绝的提案",
+          approvedProposalId: rejectedProposalId,
+          argumentsHash: "a".repeat(64),
+          toolCall: threePumpsCall,
+        },
+        "turn-reject",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.result" &&
+            cmd.payload.result.toolCallId === "tc-batch-reject" &&
+            cmd.payload.result.status === "rejected" &&
+            "error" in cmd.payload.result.data &&
+            cmd.payload.result.data.error.code === "stale_approval",
+        ),
+      ).toBe(true),
+    );
+    expect(executedIds).toEqual([]);
+
+    // 2. Withdrawal via stopTurn invalidates approval so late re-dispatch never writes
+    const withdrawCall = {
+      toolCallId: "tc-batch-withdraw",
+      name: "motion.batch.apply",
+      arguments: {
+        source: { kind: "library", entryId: "preset-custom-1" },
+        targetIds: ["pump-1", "pump-2", "pump-3"],
+        expectedRevision: 5,
+        fencingToken: 7,
+      },
+    } as const;
+    transport.subscriber?.onItem(
+      event("bw-0", "cursor-6", "turn.started", { status: "running" }, "turn-withdraw"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "bw-1",
+        "cursor-7",
+        "tool_call.requested",
+        {
+          summary: "等待确认后撤回",
+          argumentsHash: "b".repeat(64),
+          toolCall: withdrawCall,
+        },
+        "turn-withdraw",
+      ),
+    );
+    await vi.waitFor(() => expect(client.getSnapshot().pendingApproval).toBeDefined());
+    const withdrawProposalId = client.getSnapshot().pendingApproval!.proposal.proposalId;
+    await expect(client.stopTurn()).resolves.toBe(true);
+    transport.subscriber?.onItem(
+      event("bw-2", "cursor-8", "turn.stopped", { status: "stopped" }, "turn-withdraw"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "bw-3",
+        "cursor-9",
+        "tool_call.requested",
+        {
+          summary: "撤回后迟到的批准请求",
+          approvedProposalId: withdrawProposalId,
+          argumentsHash: "b".repeat(64),
+          toolCall: withdrawCall,
+        },
+        "turn-withdraw",
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(executedIds).toEqual([]);
+
+    // 3. Partial batch failure: Step 1 preset.save commits, Step 2 batch.apply host commit fails -> rollback + partialTurn + batch undo
+    transport.subscriber?.onItem(
+      event("bp-0", "cursor-10", "turn.started", { status: "running" }, "turn-partial"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "bp-1",
+        "cursor-11",
+        "tool_call.requested",
+        {
+          summary: "保存自定义预设",
+          argumentsHash: "c".repeat(64),
+          toolCall: {
+            toolCallId: "tc-save-1",
+            name: "motion.preset.save",
+            arguments: {
+              sourceNodeId: "pump-src",
+              name: "冷站预设",
+              kind: "preset",
+              expectedRevision: 5,
+              fencingToken: 7,
+            },
+          },
+        },
+        "turn-partial",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.receipt" && cmd.payload.receipt.toolCallId === "tc-save-1",
+        ),
+      ).toBe(true),
+    );
+    const saveReceiptCmd = transport.commands.find(
+      (cmd) => cmd.commandType === "tool.receipt" && cmd.payload.receipt.toolCallId === "tc-save-1",
+    )!;
+    if (saveReceiptCmd.commandType !== "tool.receipt") throw new Error("expected receipt");
+    const batchId = saveReceiptCmd.payload.receipt.batchId;
+
+    // Step 2: batch apply fails on host commit -> rolls back latest entry, reports document_commit_failed
+    commitShouldFail = true;
+    transport.subscriber?.onItem(
+      event(
+        "bp-2",
+        "cursor-12",
+        "tool_call.requested",
+        {
+          summary: "批量应用 2 台泵",
+          argumentsHash: "d".repeat(64),
+          toolCall: {
+            toolCallId: "tc-batch-fail",
+            name: "motion.batch.apply",
+            arguments: {
+              source: { kind: "library", entryId: "preset-custom-1" },
+              targetIds: ["pump-1", "pump-2"],
+              expectedRevision: 6,
+              fencingToken: 7,
+            },
+          },
+        },
+        "turn-partial",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.result" &&
+            cmd.payload.result.toolCallId === "tc-batch-fail" &&
+            cmd.payload.result.status === "failed",
+        ),
+      ).toBe(true),
+    );
+    expect(rollbackLatestBatchEntry).toHaveBeenCalledWith(batchId);
+
+    // Server projects turn.partially_completed listing completed + incomplete honestly
+    transport.subscriber?.onItem({
+      ...event(
+        "bp-3",
+        "cursor-13",
+        "turn.partially_completed",
+        {
+          status: "partially_completed",
+          completed: [
+            { toolCallId: "tc-save-1", name: "motion.preset.save", summary: "已保存自定义预设。" },
+          ],
+          incomplete: [
+            {
+              toolCallId: "tc-batch-fail",
+              name: "motion.batch.apply",
+              summary: "宿主文档提交失败，已恢复最后确认状态。",
+            },
+          ],
+          error: { code: "document_commit_failed", message: "host disk full" },
+        },
+        "turn-partial",
+      ),
+      batchId,
+    });
+    expect(client.getSnapshot().partialTurn).toMatchObject({
+      batchId,
+      completed: [{ toolCallId: "tc-save-1", name: "motion.preset.save" }],
+      incomplete: [{ toolCallId: "tc-batch-fail", name: "motion.batch.apply" }],
+    });
+    expect(client.canUndoPartialResults()).toBe(true);
+    expect(client.undoPartialResults()).toBe(true);
+    expect(undoBatch).toHaveBeenCalledWith(batchId);
+    expect(client.canUndoPartialResults()).toBe(false);
+    client.dispose();
+  });
 });

@@ -100,7 +100,7 @@ function mergeMotion(
   return { ...previous, ...m };
 }
 
-function hasFlow(n: { geometryData?: PathStyle }) {
+export function hasMotionFlow(n: { geometryData?: PathStyle }) {
   const g = n.geometryData;
   return (
     !!g && (g.flowEnabled !== undefined || !!g.flowStyle || !!g.flowBinding || !!g.flowSpeedBinding)
@@ -115,7 +115,8 @@ export function planMotionCopy(
 ) {
   const snapshot = cloneEditorDocument(document);
   const source = snapshot.nodes.find((n) => n.id === sourceId);
-  if (!source || (!source.motion && !hasFlow(source))) throw new Error("Missing motion source");
+  if (!source || (!source.motion && !hasMotionFlow(source)))
+    throw new Error("Missing motion source");
 
   return buildPlan(
     snapshot,
@@ -356,9 +357,9 @@ function buildPlan(
       if (Object.keys(motion).length) candidate.motion = motion;
       else delete candidate.motion;
       const geometry = candidate.geometryData;
-      if (geometry && (merge === "overwrite" || hasFlow(source)))
+      if (geometry && (merge === "overwrite" || hasMotionFlow(source)))
         for (const key of flowKeys) delete geometry[key];
-      if (hasFlow(source)) {
+      if (hasMotionFlow(source)) {
         const g = structuredClone(source.geometryData!);
         if (publishing)
           for (const key of ["flowBinding", "flowSpeedBinding"] as const) {
@@ -367,7 +368,7 @@ function buildPlan(
           }
         if (!geometry) issues.push({ code: "invalid", detail: "flow" });
         else {
-          if (merge === "append" && hasFlow(target))
+          if (merge === "append" && hasMotionFlow(target))
             issues.push({ code: "conflict", detail: "flow" });
           for (const key of flowKeys)
             if (g[key] !== undefined) Object.assign(geometry, { [key]: g[key] });
@@ -403,6 +404,13 @@ function buildPlan(
     rows,
     local: [...local],
     external: [...external],
+    entry: entry
+      ? { id: entry.id, version: entry.version, name: entry.name, kind: entry.kind }
+      : undefined,
+    candidate(id: string): Readonly<NodeInstance> | undefined {
+      const candidate = changes.get(id);
+      return candidate ? structuredClone(candidate) : undefined;
+    },
     command(ids: string[] = subscribers, skipped?: "keepPrevious"): DocumentCommand {
       return issueDocumentCommand({ type: "node.motion.copy" }, { ids }, (draft, intent) => {
         const selected = new Set(intent.ids);
@@ -453,7 +461,7 @@ function capture(
   const owner = doc.dataSources.bindings[node.id];
   if (owner) entry.device = { connectionId: owner.connectionId, deviceId: owner.deviceId };
   if (node.motion) entry.motion = structuredClone(node.motion);
-  if (hasFlow(node)) {
+  if (hasMotionFlow(node)) {
     entry.flow = {};
     for (const key of flowKeys) {
       const value = node.geometryData![key];
@@ -462,13 +470,24 @@ function capture(
   }
   return entry;
 }
-export function saveMotionEntry(nodeId: string, name: string, kind: MotionEntry["kind"]) {
+export function saveMotionEntry(
+  nodeId: string,
+  name: string,
+  kind: MotionEntry["kind"],
+  identity?: { id?: string; version?: string },
+) {
   return issueDocumentCommand(
     { type: "node.motion.save" },
-    { nodeId, name: name.trim(), kind, id: createUuid(), version: createUuid() },
+    {
+      nodeId,
+      name: name.trim(),
+      kind,
+      id: identity?.id ?? createUuid(),
+      version: identity?.version ?? createUuid(),
+    },
     (draft, x) => {
       const node = draft.nodes.find((n) => n.id === x.nodeId);
-      if (!node || !x.name || (!node.motion && !hasFlow(node)))
+      if (!node || !x.name || (!node.motion && !hasMotionFlow(node)))
         return {
           domainError: {
             code: "motion-source-invalid",
@@ -482,7 +501,7 @@ export function saveMotionEntry(nodeId: string, name: string, kind: MotionEntry[
         capture(draft, node, x.id, x.version, x.name, x.kind),
       ];
       if (x.kind === "template") node.motionTemplate = { id: x.id, version: x.version };
-      return {};
+      return { output: { entryId: x.id, version: x.version } };
     },
   );
 }
@@ -512,7 +531,7 @@ export function planMotionEntry(
       saved.kind !== "template" ||
       source.motionTemplate?.id !== id ||
       source.motionTemplate.version !== saved.version ||
-      (!source.motion && !hasFlow(source))
+      (!source.motion && !hasMotionFlow(source))
     )
       throw new Error("Invalid motion template source");
     entry = capture(doc, source, id, createUuid(), saved.name, saved.kind);

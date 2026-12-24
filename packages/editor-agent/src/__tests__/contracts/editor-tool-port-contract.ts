@@ -1189,5 +1189,137 @@ export function defineEditorToolPortContract<TDocument>(
       expect(undoneNode).toBeDefined();
       expect((undoneNode as { motion?: unknown }).motion).toBeUndefined();
     });
+
+    it("supports catalog v7 custom preset save, batch preview, batch apply, and batch undo across shells", () => {
+      const harness = options.createHarness();
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const rev = () => harness.port.getSnapshot().documentRevision;
+
+      // Create two rect nodes (source + target)
+      for (let i = 0; i < 2; i += 1) {
+        expect(
+          executor.execute(
+            {
+              toolCallId: `v7-rect-${i}`,
+              name: "nodes.create",
+              arguments: {
+                materialType: "rect",
+                worldPosition: { x: 260 + i * 120, y: 120 },
+                expectedRevision: rev(),
+                fencingToken: 1,
+              },
+            },
+            { batchId: "v7-setup" },
+          ).status,
+        ).toBe("changed");
+      }
+      const rects = harness.port.getSnapshot().nodes.filter((node) => node.type === "rect");
+      expect(rects.length).toBeGreaterThanOrEqual(2);
+      const [sourceRect, targetRect] = rects;
+
+      expect(
+        executor.execute(
+          {
+            toolCallId: "v7-src-rot",
+            name: "motion.rotation.set",
+            arguments: {
+              targetId: sourceRect!.id,
+              operation: "create",
+              rule: {
+                enabled: true,
+                direction: "clockwise",
+                rpm: 18,
+                pivotX: 50,
+                pivotY: 50,
+              },
+              expectedRevision: rev(),
+              fencingToken: 1,
+            },
+          },
+          { batchId: "v7-setup" },
+        ).status,
+      ).toBe("changed");
+
+      const batchId = "v7-batch-contract";
+      const beforeBatchRev = rev();
+      const saved = executor.execute(
+        {
+          toolCallId: "v7-preset-save",
+          name: "motion.preset.save",
+          arguments: {
+            sourceNodeId: sourceRect!.id,
+            name: "契约自定义预设",
+            kind: "preset",
+            expectedRevision: beforeBatchRev,
+            fencingToken: 1,
+          },
+        },
+        { batchId },
+      );
+      expect(saved).toMatchObject({
+        name: "motion.preset.save",
+        status: "changed",
+        data: {
+          previousDocumentRevision: beforeBatchRev,
+          documentRevision: beforeBatchRev + 1,
+          sourceNodeId: sourceRect!.id,
+          name: "契约自定义预设",
+          kind: "preset",
+          templateRef: null,
+        },
+      });
+      const entryId = (saved.data as { entryId: string }).entryId;
+
+      const preview = executor.execute({
+        toolCallId: "v7-batch-preview",
+        name: "motion.batch.preview",
+        arguments: {
+          source: { kind: "library", entryId },
+          targetIds: [targetRect!.id],
+          mode: "adapt",
+          merge: "append",
+        },
+      });
+      expect(preview).toMatchObject({
+        name: "motion.batch.preview",
+        status: "noop",
+        data: {
+          documentRevision: beforeBatchRev + 1,
+          counts: { requested: 1, compatible: 1, needsRepair: 0 },
+          compatibleTargetIds: [targetRect!.id],
+          needsRepairTargetIds: [],
+        },
+      });
+
+      const applied = executor.execute(
+        {
+          toolCallId: "v7-batch-apply",
+          name: "motion.batch.apply",
+          arguments: {
+            source: { kind: "library", entryId },
+            targetIds: [targetRect!.id],
+            mode: "adapt",
+            merge: "append",
+            expectedRevision: rev(),
+            fencingToken: 1,
+          },
+        },
+        { batchId },
+      );
+      expect(applied).toMatchObject({
+        name: "motion.batch.apply",
+        status: "changed",
+        data: {
+          appliedTargetIds: [targetRect!.id],
+          appliedCount: 1,
+          sourceKind: "library",
+          entryId,
+        },
+      });
+
+      expect(executor.canUndoBatch?.(batchId)).toBe(true);
+      expect(executor.undoBatch?.(batchId)).toBe(true);
+      expect(executor.canUndoBatch?.(batchId)).toBe(false);
+    });
   });
 }
