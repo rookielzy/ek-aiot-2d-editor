@@ -1,10 +1,17 @@
 import type { FromSchema, JSONSchema } from "json-schema-to-ts";
 
 import {
+  clarificationDataSchema,
   worldBoundsSchema,
   worldPointSchema,
   writeLeaseFencingTokenSchema,
 } from "./schema-primitives.js";
+import {
+  MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION,
+  MOTION_READ_ONLY_EDITOR_TOOL_NAMES,
+  motionAgentEditorToolResultSchema,
+  motionModelToolCallSchema,
+} from "./motion-schemas.js";
 import {
   TOPOLOGY_PERSISTENT_CANVAS_TOOL_NAMES,
   TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES,
@@ -12,7 +19,12 @@ import {
   topologyAgentEditorToolResultSchema,
 } from "./topology-schemas.js";
 
-export { worldBoundsSchema, worldPointSchema } from "./schema-primitives.js";
+export {
+  clarificationCandidateSchema,
+  clarificationDataSchema,
+  worldBoundsSchema,
+  worldPointSchema,
+} from "./schema-primitives.js";
 
 export const AGENT_PROTOCOL_V1 = 1 as const;
 export const AGENT_PROTOCOL_V2 = 2 as const;
@@ -25,7 +37,7 @@ type WithAgentProtocolVersion<T, Version extends SupportedAgentProtocolVersion> 
 }
   ? Omit<T, "protocolVersion"> & { protocolVersion: Version }
   : never;
-export const AGENT_TOOL_CATALOG_VERSION = 4 as const;
+export const AGENT_TOOL_CATALOG_VERSION = MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION;
 export const PERSISTENT_CANVAS_TOOL_NAMES = [
   "nodes.create",
   "pipes.create",
@@ -54,6 +66,7 @@ export const READ_ONLY_EDITOR_TOOL_NAMES = [
   "materials.list",
   "history.get_summary",
   ...TOPOLOGY_READ_ONLY_EDITOR_TOOL_NAMES,
+  ...MOTION_READ_ONLY_EDITOR_TOOL_NAMES,
 ] as const;
 export const DEFAULT_MODEL_CONTINUATIONS = 50 as const;
 export const DEFAULT_TOOL_CALLS = 200 as const;
@@ -1260,12 +1273,15 @@ export const agentEditorToolCallSchema = {
     historyUndoToolCallSchema,
     historyRedoToolCallSchema,
     ...activeTopologyAgentEditorToolCallSchema.anyOf,
+    ...motionModelToolCallSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
 
 export type AgentEditorToolCall = FromSchema<typeof agentEditorToolCallSchema>;
 export const agentEditorToolCallV4Schema = agentEditorToolCallSchema;
 export type AgentEditorToolCallV4 = AgentEditorToolCall;
+export const agentEditorToolCallV5Schema = agentEditorToolCallSchema;
+export type AgentEditorToolCallV5 = AgentEditorToolCall;
 export type ReadOnlyEditorToolName = (typeof READ_ONLY_EDITOR_TOOL_NAMES)[number];
 export type ReadOnlyEditorToolCall = Extract<AgentEditorToolCall, { name: ReadOnlyEditorToolName }>;
 export type PersistentCanvasToolName = (typeof PERSISTENT_CANVAS_TOOL_NAMES)[number];
@@ -1360,39 +1376,6 @@ const pagedNodeResultDataSchema = {
     nextCursor: { type: "string", minLength: 1 },
   },
   required: ["documentRevision", "items", "total"],
-  additionalProperties: false,
-} as const satisfies JSONSchema;
-
-export const clarificationCandidateSchema = {
-  type: "object",
-  properties: {
-    candidateId: { type: "string", minLength: 1 },
-    targetId: { type: "string", minLength: 1 },
-    portId: { type: "string", minLength: 1 },
-    label: { type: "string", minLength: 1 },
-    role: { enum: ["inlet", "outlet", "bidirectional"] },
-    category: { type: "string", minLength: 1 },
-    medium: { type: "string", minLength: 1 },
-    occupied: { type: "boolean" },
-    occupiedByConnectionId: { type: "string", minLength: 1 },
-    worldPosition: worldPointSchema,
-  },
-  required: ["candidateId", "targetId", "label"],
-  additionalProperties: false,
-} as const satisfies JSONSchema;
-
-export const clarificationDataSchema = {
-  type: "object",
-  properties: {
-    documentRevision: { type: "integer", minimum: 0 },
-    candidates: {
-      type: "array",
-      minItems: 2,
-      maxItems: 50,
-      items: clarificationCandidateSchema,
-    },
-  },
-  required: ["documentRevision", "candidates"],
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
@@ -1592,12 +1575,18 @@ const legacyAgentEditorToolResultSchema = {
 } as const satisfies JSONSchema;
 
 export const agentEditorToolResultSchema = {
-  anyOf: [legacyAgentEditorToolResultSchema, ...topologyAgentEditorToolResultSchema.anyOf],
+  anyOf: [
+    legacyAgentEditorToolResultSchema,
+    ...topologyAgentEditorToolResultSchema.anyOf,
+    ...motionAgentEditorToolResultSchema.anyOf,
+  ],
 } as const satisfies JSONSchema;
 
 export type AgentEditorToolResult = FromSchema<typeof agentEditorToolResultSchema>;
 export const agentEditorToolResultV4Schema = agentEditorToolResultSchema;
 export type AgentEditorToolResultV4 = AgentEditorToolResult;
+export const agentEditorToolResultV5Schema = agentEditorToolResultSchema;
+export type AgentEditorToolResultV5 = AgentEditorToolResult;
 
 export const actionProposalSchema = {
   type: "object",

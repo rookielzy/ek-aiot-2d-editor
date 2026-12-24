@@ -70,6 +70,14 @@ Agent 只能调用结构化领域工具。画布写入最终落到现有 EditorS
 - clarification 只在同一 document revision 上继续，revision 变化后必须重新观察或进入 reconciliation；
 - 电气和数据类别写入被结构化拒绝；运行时流向反转不修改设计端点；`pipes.create` 仍不获得隐式拓扑语义。
 
+### 2.5 第三个后续增量：动效只读查询与诊断（Catalog v5）
+
+- 工具目录版本 5 在 envelope 版本 1/2 上新增四项纯只读动效查询工具：`motion.inspect`、`motion.rules.find`、`motion.fields.list`、`motion.templates.list`；不新增任何持久写工具（写入留给后续 `#70`/`#71`）；
+- Vue 与 React 双壳共享同一套 `editor-core` 观测辅助函数（`inspectNodeMotionForAgent`、`findMotionRulesForAgent`、`listMotionFieldsForAgent`、`listMotionTemplatesForAgent`），通过 `EditorToolPort.motion` 提供部件、规则、字段、预设/模板引用与有效来源查询；
+- `motion.inspect` 与 `motion.fields.list` 遇到重名候选时通过 `needs_clarification` 与临时画布高亮先澄清目标；参数互斥与成对约束在执行前校验并返回 `invalid_motion_query`；
+- 诊断原因明确区分缺转速（`missing_speed`）、被覆盖（`rule_overridden`）、已暂停（`playback_paused`）、静态/减少运动、缺部件、条件延迟、授权暂停（`auth_paused`）与原值受限（`value_redacted`），并给出基于实际诊断的修复建议；
+- 严格遵守只读与隐私边界：无权读取原值时省略 `value`、`degrees`、`current` 与非恒定 `parameter.value`，仅返回获准状态摘要；连接摘要仅包含 `id`、`name`、`enabled`，不暴露 `credentialRef`、`auth`、`headers` 或 `baseUrl`；纯查询回合不创建执行批次、不申请写执行租约、不调用文档提交，也不下发设备控制指令。
+
 ## 3. 总体架构
 
 ```mermaid

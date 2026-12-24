@@ -839,4 +839,82 @@ describe("DeepSeekModelAdapter", () => {
       { code: "model_protocol_error", retryable: false },
     );
   });
+
+  it("exports read-only motion tools without fencingToken and parses motion__inspect calls", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+      streamResponse([
+        `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                reasoning_content: "Inspect the pump motion diagnostics first.",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call-motion-1",
+                    type: "function",
+                    function: {
+                      name: "motion__inspect",
+                      arguments: JSON.stringify({ query: { name: "循环泵" } }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+          ],
+        })}\n\n`,
+        "data: [DONE]\n\n",
+      ]),
+    );
+    const projection = projectModelContext({
+      currentTurnId: "turn-motion",
+      currentUserMessage: "水泵为何不转？",
+      events: [],
+      toolCalls: [],
+      contentBlocks: [],
+    });
+    const model = createDeepSeekModel({ apiKey: "server-secret", fetch });
+    const result = await model.generate(
+      {
+        ...input(),
+        userMessage: "水泵为何不转？",
+        context: projection,
+      },
+      { emit: async () => undefined },
+    );
+
+    const [, init] = fetch.mock.calls[0] ?? [];
+    const body = JSON.parse(String(init?.body)) as {
+      tools: Array<{
+        function: {
+          name: string;
+          parameters: { properties?: Record<string, unknown>; required?: string[] };
+        };
+      }>;
+    };
+    const motionToolNames = [
+      "motion__inspect",
+      "motion__rules__find",
+      "motion__fields__list",
+      "motion__templates__list",
+    ];
+    for (const name of motionToolNames) {
+      const tool = body.tools.find((item) => item.function.name === name);
+      expect(tool).toBeDefined();
+      expect(tool?.function.parameters.properties).not.toHaveProperty("fencingToken");
+      expect(tool?.function.parameters.properties).not.toHaveProperty("expectedRevision");
+    }
+
+    expect(result).toMatchObject({
+      status: "continue",
+      toolCalls: [
+        {
+          toolCallId: "call-motion-1",
+          name: "motion.inspect",
+          arguments: { query: { name: "循环泵" } },
+        },
+      ],
+    });
+  });
 });

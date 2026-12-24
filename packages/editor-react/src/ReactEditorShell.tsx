@@ -668,6 +668,24 @@ function ReactEditorShellContent({
     [],
   );
 
+  const latestReadingDiagnosticsRef = useRef<readonly ReadingDiagnostic[]>([]);
+  const canReadMotionValueRef = useRef(canReadMotionValue);
+  canReadMotionValueRef.current = canReadMotionValue;
+  const agentMotionSource = useMemo(
+    () => ({
+      inspectMotion: (id: string) => stageRef.current?.inspectMotion?.(id),
+      getReadings: () => latestReadingDiagnosticsRef.current,
+      getCanRead: () => canReadMotionValueRef.current,
+      lookupDevice: (connectionId: string, deviceId: string) =>
+        dataService.getDeviceRealtime(connectionId, deviceId).device ??
+        dataService.getEditRealtimeSample(connectionId)?.recordsByDeviceId[deviceId] ??
+        null,
+      getDeviceName: (connectionId: string, deviceId: string) =>
+        dataService.getDeviceName(connectionId, deviceId),
+    }),
+    [dataService],
+  );
+
   const runtimeDocument = useMemo(
     () => controller.exportDocument(),
     [controller, snapshot.documentRevision],
@@ -995,6 +1013,7 @@ function ReactEditorShellContent({
         }
       : null;
     const readings = projected?.readingDiagnostics ?? [];
+    latestReadingDiagnosticsRef.current = readings;
     stageRef.current?.setMotionSources?.({
       readings,
       bindings: snapshot.document.dataSources.bindings,
@@ -2047,6 +2066,7 @@ function ReactEditorShellContent({
                                   config={agentConfig}
                                   controller={controller}
                                   highlight={agentHighlight}
+                                  motion={agentMotionSource}
                                   messages={messages.agentWorkspace}
                                   mobileOpen={mobileAgentOpen}
                                   onMobileClose={closeMobileAgent}

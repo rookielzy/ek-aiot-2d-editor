@@ -151,4 +151,191 @@ describe("playground Fake Agent transport", () => {
     ).toContain("1587×1123");
     subscription.unsubscribe();
   });
+
+  it("handles Chinese and English motion diagnostic questions with duplicate-name clarification", async () => {
+    const config = createPlaygroundAgentConfig("document-motion-demo");
+    if (typeof config !== "object" || !config.transport) {
+      throw new Error("Expected the playground Agent config to expose a transport.");
+    }
+    const transport: AgentTransport = config.transport;
+    const items: AgentStreamItem[] = [];
+    const subscription = transport.subscribe(
+      { documentRef: "document-motion-demo" },
+      {
+        onItem(item) {
+          items.push(parseAgentStreamItem(item));
+        },
+        onError() {},
+        onCaughtUp() {},
+      },
+    );
+    const execute = (command: AgentCommand) => transport.sendCommand(command);
+    await execute({
+      protocolVersion: 2,
+      commandId: "conv-create",
+      commandType: "conversation.create",
+      documentRef: "document-motion-demo",
+      conversationId: "conv-motion",
+      payload: {},
+    });
+    await execute({
+      protocolVersion: 2,
+      commandId: "turn-zh",
+      commandType: "turn.start",
+      documentRef: "document-motion-demo",
+      conversationId: "conv-motion",
+      payload: { content: "循环泵为什么不转？" },
+    });
+
+    const events = () =>
+      items.filter(
+        (item): item is Extract<AgentStreamItem, { streamItemType: "event" }> =>
+          item.streamItemType === "event",
+      );
+    const firstReq = events().find((event) => event.eventType === "tool_call.requested");
+    expect(firstReq?.payload).toMatchObject({
+      toolCall: {
+        name: "motion.inspect",
+        arguments: { query: { name: "循环泵", nameMatch: "contains" } },
+      },
+    });
+    if (!firstReq || firstReq.eventType !== "tool_call.requested") {
+      throw new Error("Expected motion.inspect tool_call.requested event.");
+    }
+
+    await execute({
+      protocolVersion: 2,
+      commandId: "clarify-result",
+      commandType: "tool.result",
+      documentRef: "document-motion-demo",
+      conversationId: "conv-motion",
+      payload: {
+        turnId: firstReq.turnId,
+        result: {
+          toolCallId: firstReq.payload.toolCall.toolCallId,
+          name: "motion.inspect",
+          status: "needs_clarification",
+          summary: "找到 2 个符合条件的节点，请先确认目标对象。",
+          data: {
+            documentRevision: 1,
+            candidates: [
+              { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵 (pump-1)" },
+              { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵 (pump-2)" },
+            ],
+          },
+        },
+      },
+    });
+    expect(events().some((event) => event.eventType === "tool_call.needs_clarification")).toBe(
+      true,
+    );
+
+    await execute({
+      protocolVersion: 2,
+      commandId: "resolve-pump",
+      commandType: "tool.resolve_clarification",
+      documentRef: "document-motion-demo",
+      conversationId: "conv-motion",
+      payload: {
+        turnId: firstReq.turnId,
+        toolCallId: firstReq.payload.toolCall.toolCallId,
+        candidateId: "candidate-1",
+        documentRevision: 1,
+      },
+    });
+
+    const secondRequests = events().filter((event) => event.eventType === "tool_call.requested");
+    const secondReq = secondRequests[secondRequests.length - 1];
+    expect(secondReq?.payload).toMatchObject({
+      toolCall: {
+        name: "motion.inspect",
+        arguments: { targetId: "pump-1" },
+      },
+    });
+    if (!secondReq || secondReq.eventType !== "tool_call.requested") {
+      throw new Error("Expected follow-up motion.inspect tool_call.requested event.");
+    }
+
+    await execute({
+      protocolVersion: 2,
+      commandId: "inspect-done",
+      commandType: "tool.result",
+      documentRef: "document-motion-demo",
+      conversationId: "conv-motion",
+      payload: {
+        turnId: secondReq.turnId,
+        result: {
+          toolCallId: secondReq.payload.toolCall.toolCallId,
+          name: "motion.inspect",
+          status: "noop",
+          summary: "已解析目标 循环泵 (pump-1)：缺转速。",
+          data: {
+            documentRevision: 1,
+            resolvedTarget: {
+              id: "pump-1",
+              name: "循环泵",
+              type: "pump",
+              visible: true,
+              materialType: "pump",
+            },
+            parts: [{ kind: "body", available: true, source: "builtin" }],
+            effectiveSources: { ownerDevice: null, inputs: [] },
+            rules: [],
+            diagnostics: {
+              available: true,
+              source: "live",
+              mode: "full",
+              paused: false,
+              activeEffects: [],
+              redactedInputCount: 0,
+              styles: [],
+              reasons: [
+                {
+                  code: "missing_speed",
+                  severity: "warning",
+                  message: "运行反馈已命中，但转速输入为空。",
+                },
+              ],
+              suggestions: [
+                {
+                  code: "check_speed_binding",
+                  message: "请检查转速字段绑定与数据来源。",
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+
+    const replies = events().filter(
+      (event) =>
+        event.eventType === "content_block.completed" && event.payload.kind === "assistant",
+    );
+    const reply = replies[replies.length - 1];
+    const replyText =
+      reply && reply.eventType === "content_block.completed" ? reply.payload.text : "";
+    expect(replyText).toContain("循环泵 (pump-1)");
+    expect(replyText).toContain("运行反馈已命中，但转速输入为空。");
+    expect(replyText).toContain("请检查转速字段绑定与数据来源。");
+
+    await execute({
+      protocolVersion: 2,
+      commandId: "turn-en",
+      commandType: "turn.start",
+      documentRef: "document-motion-demo",
+      conversationId: "conv-motion",
+      payload: { content: "Why is pump not rotating?" },
+    });
+    const enRequests = events().filter((event) => event.eventType === "tool_call.requested");
+    const enReq = enRequests[enRequests.length - 1];
+    expect(enReq?.payload).toMatchObject({
+      toolCall: {
+        name: "motion.inspect",
+        arguments: { query: { name: "pump", nameMatch: "contains" } },
+      },
+    });
+
+    subscription.unsubscribe();
+  });
 });

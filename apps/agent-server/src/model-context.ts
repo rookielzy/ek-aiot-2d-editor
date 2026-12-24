@@ -21,7 +21,10 @@ const DEFAULT_SYSTEM_CONSTRAINTS =
   "Use only the curated Agent Tool Catalog. Observe before writing, use stable target IDs, " +
   "respect document revisions, and request at most one state-changing editor tool per model " +
   "continuation. Wait for its result before requesting the next state change. Never request " +
-  "arbitrary document replacement or Konva access.";
+  "arbitrary document replacement or Konva access. For read-only motion questions, clarify " +
+  "duplicate targets before diagnosing, distinguish missing speed, overridden rules, and paused " +
+  "playback, never speculate on unauthorized raw readings when valueVisible is false, never read " +
+  "credentials or issue device control commands, and ground repair suggestions in actual diagnostics.";
 
 const DEFAULT_AGENT_TOOL_CATALOG = [
   ...agentPlanToolCallSchema.anyOf.map((schema) => schema.properties.name.const),

@@ -40,6 +40,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
   private writeLease: AgentWriteLease | undefined;
   private fencingToken = 0;
   private readonly conversationSettings = new Map<string, AgentConversationSettings>();
+  private readonly pendingClarificationCandidates = new Map<string, string>();
 
   constructor(documentRef: string) {
     this.documentRef = documentRef;
@@ -164,6 +165,14 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
 
     if (command.commandType === "tool.result") {
       const { turnId, result } = command.payload;
+      if (result.status === "needs_clarification") {
+        this.emit(command, turnId, "tool_call.needs_clarification", {
+          summary: result.summary,
+          result,
+        });
+        this.emit(command, turnId, "turn.waiting", { status: "awaiting_clarification" });
+        return { status: "accepted", turnId };
+      }
       this.emit(command, turnId, "tool_call.completed", {
         summary: result.summary,
         result,
@@ -172,9 +181,39 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
         blockId: `fake-reply-${command.commandId}`,
         attemptId: `fake-attempt-${command.commandId}`,
         kind: "assistant",
-        text: `已完成工作区检查：${result.summary}`,
+        text: formatFakeAgentReply(result),
       });
       this.emit(command, turnId, "turn.completed", { status: "completed" });
+      return { status: "accepted", turnId };
+    }
+
+    if (command.commandType === "tool.resolve_clarification") {
+      const { turnId, candidateId } = command.payload;
+      const targetId =
+        this.pendingClarificationCandidates.get(
+          `${turnId}:${command.payload.toolCallId}:${candidateId}`,
+        ) ?? candidateId;
+      this.emit(command, turnId, "tool_call.completed", {
+        summary: `已选择目标 ${targetId}。`,
+        result: {
+          toolCallId: command.payload.toolCallId,
+          name: "motion.inspect",
+          status: "noop",
+          summary: `已选择目标 ${targetId}。`,
+          data: {
+            documentRevision: command.payload.documentRevision ?? 0,
+            targetIds: [targetId],
+          },
+        },
+      });
+      this.emit(command, turnId, "tool_call.requested", {
+        summary: `检查已解析目标 ${targetId} 的动效诊断`,
+        toolCall: {
+          toolCallId: `fake-tool-${command.commandId}`,
+          name: "motion.inspect",
+          arguments: { targetId },
+        },
+      });
       return { status: "accepted", turnId };
     }
 
@@ -255,6 +294,7 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     });
     this.emit(command, turnId, "turn.queued", { messageId, status: "queued" });
     this.emit(command, turnId, "turn.started", { status: "running" });
+    const motionQuery = parseMotionInspectQuery(content);
     if (
       (this.conversationSettings.get(command.conversationId) ?? defaultThinkingSettings)
         .thinkingMode === "enabled"
@@ -263,16 +303,24 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
         blockId: `fake-reasoning-${command.commandId}`,
         attemptId: `fake-attempt-${command.commandId}`,
         kind: "reasoning",
-        text: "我会先调用 workspace.get_summary 读取当前画布与底图摘要。",
+        text: motionQuery
+          ? "我会先调用 motion.inspect 解析目标对象并读取动效诊断、有效来源与修复建议。"
+          : "我会先调用 workspace.get_summary 读取当前画布与底图摘要。",
       });
     }
     this.emit(command, turnId, "tool_call.requested", {
-      summary: "读取当前工作区摘要",
-      toolCall: {
-        toolCallId: `fake-tool-${command.commandId}`,
-        name: "workspace.get_summary",
-        arguments: {},
-      },
+      summary: motionQuery ? "检查对象动效与诊断原因" : "读取当前工作区摘要",
+      toolCall: motionQuery
+        ? {
+            toolCallId: `fake-tool-${command.commandId}`,
+            name: "motion.inspect",
+            arguments: motionQuery,
+          }
+        : {
+            toolCallId: `fake-tool-${command.commandId}`,
+            name: "workspace.get_summary",
+            arguments: {},
+          },
     });
   }
 
@@ -282,6 +330,34 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
     eventType: string,
     payload: object,
   ): void {
+    if (
+      eventType === "tool_call.needs_clarification" &&
+      turnId &&
+      "result" in payload &&
+      payload.result &&
+      typeof payload.result === "object" &&
+      "toolCallId" in payload.result &&
+      "data" in payload.result &&
+      payload.result.data &&
+      typeof payload.result.data === "object" &&
+      "candidates" in payload.result.data &&
+      Array.isArray(payload.result.data.candidates)
+    ) {
+      const toolCallId = String(payload.result.toolCallId);
+      for (const candidate of payload.result.data.candidates) {
+        if (
+          candidate &&
+          typeof candidate === "object" &&
+          "candidateId" in candidate &&
+          "targetId" in candidate
+        ) {
+          this.pendingClarificationCandidates.set(
+            `${turnId}:${toolCallId}:${String(candidate.candidateId)}`,
+            String(candidate.targetId),
+          );
+        }
+      }
+    }
     const sequence = ++this.eventSequence;
     this.subscriber?.onItem({
       streamItemType: "event",
@@ -298,6 +374,43 @@ class PlaygroundFakeAgentTransport implements AgentTransport {
       payload,
     });
   }
+}
+
+const MOTION_INSPECT_KEYWORDS =
+  /为何|为什么|不转|没转|不运行|不动|暂停|覆盖|诊断|动效|why.*(not|stop)|motion.*diagnos/i;
+
+function parseMotionInspectQuery(
+  content: string,
+): { query: { name?: string; nameMatch?: "contains"; selected?: boolean } } | null {
+  if (!MOTION_INSPECT_KEYWORDS.test(content)) return null;
+  if (/循环泵/.test(content)) return { query: { name: "循环泵", nameMatch: "contains" } };
+  if (/水泵/.test(content)) return { query: { name: "泵", nameMatch: "contains" } };
+  if (/pump/i.test(content)) return { query: { name: "pump", nameMatch: "contains" } };
+  return { query: { selected: true } };
+}
+
+function formatFakeAgentReply(
+  result: Extract<AgentCommand, { commandType: "tool.result" }>["payload"]["result"],
+): string {
+  if (
+    result.name === "motion.inspect" &&
+    result.status === "noop" &&
+    "resolvedTarget" in result.data &&
+    "diagnostics" in result.data
+  ) {
+    const target = result.data.resolvedTarget;
+    const reasons = result.data.diagnostics.reasons.map((reason) => `- ${reason.message}`);
+    const suggestions = result.data.diagnostics.suggestions.map((item) => `- ${item.message}`);
+    const sections = [
+      `已解析目标：${target.name} (${target.id})`,
+      reasons.length > 0 ? `诊断原因：\n${reasons.join("\n")}` : "诊断原因：当前未发现阻断性异常。",
+    ];
+    if (suggestions.length > 0) {
+      sections.push(`修复建议：\n${suggestions.join("\n")}`);
+    }
+    return sections.join("\n");
+  }
+  return `已完成工作区检查：${result.summary}`;
 }
 
 export function createPlaygroundAgentConfig(

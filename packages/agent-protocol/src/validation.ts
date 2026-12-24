@@ -14,8 +14,10 @@ import {
   agentEventV2Schema,
   agentEditorToolCallSchema,
   agentEditorToolCallV4Schema,
+  agentEditorToolCallV5Schema,
   agentEditorToolResultSchema,
   agentEditorToolResultV4Schema,
+  agentEditorToolResultV5Schema,
   agentPlanToolCallSchema,
   agentStreamItemSchema,
   agentStreamItemV1Schema,
@@ -33,8 +35,10 @@ import {
   type AgentEventV2,
   type AgentEditorToolCall,
   type AgentEditorToolCallV4,
+  type AgentEditorToolCallV5,
   type AgentEditorToolResult,
   type AgentEditorToolResultV4,
+  type AgentEditorToolResultV5,
   type AgentPlanToolCall,
   type AgentStreamItem,
   type AgentStreamItemV1,
@@ -58,6 +62,8 @@ const validateEditorToolCall = ajv.compile(agentEditorToolCallSchema);
 const validateEditorToolResult = ajv.compile(agentEditorToolResultSchema);
 const validateEditorToolCallV4 = ajv.compile(agentEditorToolCallV4Schema);
 const validateEditorToolResultV4 = ajv.compile(agentEditorToolResultV4Schema);
+const validateEditorToolCallV5 = ajv.compile(agentEditorToolCallV5Schema);
+const validateEditorToolResultV5 = ajv.compile(agentEditorToolResultV5Schema);
 const validatePlanToolCall = ajv.compile(agentPlanToolCallSchema);
 const validateStreamItem = ajv.compile(agentStreamItemSchema);
 const validateStreamItemV1 = ajv.compile(agentStreamItemV1Schema);
@@ -143,6 +149,14 @@ export function parseAgentEditorToolCallV4(value: unknown): AgentEditorToolCallV
 
 export function parseAgentEditorToolResultV4(value: unknown): AgentEditorToolResultV4 {
   return parseWithSchema(value, "Agent editor tool result v4", validateEditorToolResultV4);
+}
+
+export function parseAgentEditorToolCallV5(value: unknown): AgentEditorToolCallV5 {
+  return parseWithSchema(value, "Agent editor tool call v5", validateEditorToolCallV5);
+}
+
+export function parseAgentEditorToolResultV5(value: unknown): AgentEditorToolResultV5 {
+  return parseWithSchema(value, "Agent editor tool result v5", validateEditorToolResultV5);
 }
 
 export function parseAgentPlanToolCall(value: unknown): AgentPlanToolCall {

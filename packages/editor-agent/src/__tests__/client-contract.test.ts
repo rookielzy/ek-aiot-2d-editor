@@ -22,7 +22,7 @@ const v1Capabilities: AgentCapabilities = {
 
 const v2ThinkingCapabilities: AgentCapabilities = {
   protocolVersion: 2,
-  toolCatalogVersion: 4,
+  toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
   capabilities: {
     rawReasoning: true,
     thinking: {
@@ -132,7 +132,7 @@ describe("Agent Client Core public lifecycle", () => {
     {
       serverCapabilities: {
         protocolVersion: 2,
-        toolCatalogVersion: 4,
+        toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
         capabilities: {},
       } as const,
       protocolVersion: 2,
@@ -146,7 +146,7 @@ describe("Agent Client Core public lifecycle", () => {
       await expect(client.start()).resolves.toBe(true);
 
       expect(transport.capabilityRequirements).toEqual([
-        { supportedProtocolVersions: [1, 2], toolCatalogVersion: 4 },
+        { supportedProtocolVersions: [1, 2], toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION },
       ]);
       expect(client.getConversationSettingsCommandCapability()).toBeUndefined();
       expect(transport.commands[0]).toMatchObject({
@@ -498,7 +498,7 @@ describe("Agent Client Core public lifecycle", () => {
   it("rejects stream items from a different protocol version than the negotiation", async () => {
     const serverCapabilities: AgentCapabilities = {
       protocolVersion: 2,
-      toolCatalogVersion: 4,
+      toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
       capabilities: {},
     };
     const transport = new FakeAgentTransport(serverCapabilities);
@@ -724,6 +724,174 @@ describe("Agent Client Core public lifecycle", () => {
     expect(client.getSnapshot().timeline).toEqual(
       expect.arrayContaining([expect.objectContaining({ kind: "assistant", content: "abcdef" })]),
     );
+    client.dispose();
+  });
+
+  it("runs a pure motion.inspect clarification turn with zero execution batch, lease, or commit", async () => {
+    const transport = new FakeAgentTransport(v1Capabilities);
+    const commitAgentDocument = vi.fn();
+    const execute = vi.fn((toolCall) =>
+      toolCall.arguments.targetId
+        ? {
+            toolCallId: toolCall.toolCallId,
+            name: "motion.inspect" as const,
+            status: "noop" as const,
+            summary: "已解析目标 循环泵 (pump-1)：缺转速。",
+            data: {
+              documentRevision: 2,
+              resolvedTarget: {
+                id: "pump-1",
+                name: "循环泵",
+                type: "pump",
+                visible: true,
+                materialType: "pump",
+              },
+              parts: [{ kind: "body" as const, available: true, source: "builtin" as const }],
+              effectiveSources: { ownerDevice: null, inputs: [] },
+              rules: [],
+              diagnostics: {
+                available: true,
+                source: "live" as const,
+                mode: "full" as const,
+                paused: false,
+                activeEffects: [],
+                redactedInputCount: 0,
+                styles: [],
+                reasons: [
+                  {
+                    code: "missing_speed" as const,
+                    severity: "warning" as const,
+                    message: "运行条件已命中，但转速输入为空。",
+                  },
+                ],
+                suggestions: [
+                  {
+                    code: "check_speed_binding",
+                    message: "请核对转速字段绑定。",
+                  },
+                ],
+              },
+            },
+          }
+        : {
+            toolCallId: toolCall.toolCallId,
+            name: "motion.inspect" as const,
+            status: "needs_clarification" as const,
+            summary: "找到 2 个符合条件的节点，请先确认目标对象。",
+            data: {
+              documentRevision: 2,
+              candidates: [
+                { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵 (pump-1)" },
+                { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵 (pump-2)" },
+              ],
+            },
+          },
+    );
+    const client = createAgentClient({
+      config: {
+        documentRef: "document-1",
+        transport,
+        serverCapabilities: v1Capabilities,
+        documentCommitAdapter: { commitAgentDocument },
+        onDiagnostic: vi.fn(),
+      },
+      toolPort: {
+        execute,
+        getDocumentRevision: () => 2,
+        getDocumentNodeCount: () => 2,
+        clearHighlights: vi.fn(),
+      },
+    });
+
+    await client.start();
+    transport.subscriber?.onItem(
+      event("m-1", "cursor-1", "turn.started", { status: "running" }, "turn-motion"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "m-2",
+        "cursor-2",
+        "tool_call.requested",
+        {
+          summary: "请求执行 motion.inspect。",
+          toolCall: {
+            toolCallId: "tc-inspect-1",
+            name: "motion.inspect",
+            arguments: { query: { name: "循环泵" } },
+          },
+        },
+        "turn-motion",
+      ),
+    );
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+    expect(transport.commands.some((cmd) => cmd.commandType.startsWith("write_lease."))).toBe(
+      false,
+    );
+    expect(commitAgentDocument).not.toHaveBeenCalled();
+    expect(client.getSnapshot().timeline.some((item) => item.kind === "batch")).toBe(false);
+
+    transport.subscriber?.onItem(
+      event(
+        "m-3",
+        "cursor-3",
+        "tool_call.needs_clarification",
+        {
+          summary: "找到 2 个符合条件的节点，请先确认目标对象。",
+          result: {
+            toolCallId: "tc-inspect-1",
+            name: "motion.inspect",
+            status: "needs_clarification",
+            summary: "找到 2 个符合条件的节点，请先确认目标对象。",
+            data: {
+              documentRevision: 2,
+              candidates: [
+                { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵 (pump-1)" },
+                { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵 (pump-2)" },
+              ],
+            },
+          },
+        },
+        "turn-motion",
+      ),
+    );
+    transport.subscriber?.onItem(
+      event("m-4", "cursor-4", "turn.waiting", { status: "awaiting_clarification" }, "turn-motion"),
+    );
+    expect(await client.resolveClarification("candidate-1")).toBe(true);
+    expect(transport.commands.at(-1)).toMatchObject({
+      commandType: "tool.resolve_clarification",
+      payload: {
+        turnId: "turn-motion",
+        toolCallId: "tc-inspect-1",
+        candidateId: "candidate-1",
+        documentRevision: 2,
+      },
+    });
+
+    transport.subscriber?.onItem(
+      event(
+        "m-5",
+        "cursor-5",
+        "tool_call.requested",
+        {
+          summary: "请求执行 motion.inspect。",
+          toolCall: {
+            toolCallId: "tc-inspect-2",
+            name: "motion.inspect",
+            arguments: { targetId: "pump-1" },
+          },
+        },
+        "turn-motion",
+      ),
+    );
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(2));
+    transport.subscriber?.onItem(
+      event("m-6", "cursor-6", "turn.completed", { status: "completed" }, "turn-motion"),
+    );
+
+    expect(client.getSnapshot().timeline.some((item) => item.kind === "batch")).toBe(false);
+    expect(commitAgentDocument).not.toHaveBeenCalled();
+    expect(transport.commands.some((cmd) => cmd.commandType === "tool.receipt")).toBe(false);
     client.dispose();
   });
 });

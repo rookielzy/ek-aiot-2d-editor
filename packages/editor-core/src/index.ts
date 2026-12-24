@@ -499,6 +499,35 @@ export { liquidEditor } from "./runtime/liquidParts";
 export * from "./runtime/mechanical";
 export type { MotionSources, MotionReport } from "./runtime/motionDiagnostics";
 export {
+  findMotionRulesForAgent,
+  inspectNodeMotionForAgent,
+  listMotionFieldsForAgent,
+  listMotionTemplatesForAgent,
+} from "./runtime/motionAgentObservation";
+export type {
+  MotionAgentObservationContext,
+  MotionDeviceSummary,
+  MotionDiagnosticReason,
+  MotionDiagnosticReasonCode,
+  MotionFieldsObservation,
+  MotionFieldsQuery,
+  MotionInputRuleKind,
+  MotionInputSlot,
+  MotionInputSourceObservation,
+  MotionInspectObservation,
+  MotionPartObservation,
+  MotionRepairSuggestion,
+  MotionRuleIndexItem,
+  MotionRuleKind,
+  MotionRuleObservation,
+  MotionRulesFindQuery,
+  MotionRuleStatus,
+  MotionScalarValue,
+  MotionTemplateRefSummary,
+  MotionTemplatesFilter,
+  MotionTemplatesObservation,
+} from "./runtime/motionAgentObservation";
+export {
   showMotionManager,
   selectionMotionNotice,
   MOTION_MANAGER_LABELS,

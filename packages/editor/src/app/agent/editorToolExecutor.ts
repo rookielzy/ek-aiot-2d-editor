@@ -12,8 +12,16 @@ import {
   type EditorToolPort,
 } from "@ek-aiot/2d-editor-agent";
 import {
+  findMotionRulesForAgent,
+  inspectNodeMotionForAgent,
+  listMotionFieldsForAgent,
+  listMotionTemplatesForAgent,
   projectConnectionPortPose,
+  type DataDeviceRealtimeItem,
   type DocumentCommandExecutionResult,
+  type MotionReport,
+  type MotionSources,
+  type ReadingDiagnostic,
 } from "@ek-aiot/2d-editor-core";
 
 import type { EditorStore } from "../../stores/editor.store";
@@ -69,9 +77,18 @@ type VueEditorToolStore = Pick<
 
 export type EditorToolExecutor = AgentClientToolPort<EditorDocument>;
 
+export interface VueEditorToolMotionSource {
+  inspectMotion?: (nodeId: string) => MotionReport | undefined;
+  getReadings?: () => readonly ReadingDiagnostic[];
+  getCanRead?: () => MotionSources["canRead"];
+  lookupDevice?: (connectionId: string, deviceId: string) => DataDeviceRealtimeItem | null;
+  getDeviceName?: (connectionId: string, deviceId: string) => string | undefined;
+}
+
 export interface CreateEditorToolPortOptions {
   store: VueEditorToolStore;
   highlight: AgentHighlightPort;
+  motion?: VueEditorToolMotionSource;
 }
 
 export type CreateEditorToolExecutorOptions = CreateEditorToolPortOptions;
@@ -350,6 +367,15 @@ function executeStoreCommand(
 export function createVueEditorToolPort(
   options: CreateEditorToolPortOptions,
 ): EditorToolPort<EditorDocument> {
+  const motionContext = () => ({
+    document: options.store.document,
+    materials: options.store.materials,
+    inspectMotion: options.motion?.inspectMotion,
+    readings: options.motion?.getReadings?.(),
+    canRead: options.motion?.getCanRead?.(),
+    lookupDevice: options.motion?.lookupDevice,
+    getDeviceName: options.motion?.getDeviceName,
+  });
   return {
     getSnapshot: () => {
       const history = options.store.getResolvedHistoryTargets();
@@ -395,6 +421,12 @@ export function createVueEditorToolPort(
           redoTarget: history.redoTarget,
         },
       };
+    },
+    motion: {
+      inspectNode: (nodeId) => inspectNodeMotionForAgent(motionContext(), nodeId),
+      findRules: (query) => findMotionRulesForAgent(motionContext(), query),
+      listFields: (input) => listMotionFieldsForAgent(motionContext(), input),
+      listTemplates: (filter) => listMotionTemplatesForAgent(motionContext(), filter),
     },
     executeCommand: (command) => executeStoreCommand(options.store, command),
     breakHistoryMerge: () => options.store.breakHistoryMerge(),

@@ -1,0 +1,401 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  AGENT_PROTOCOL_VERSION,
+  AGENT_TOOL_CATALOG_VERSION,
+  MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION,
+  MOTION_READ_ONLY_EDITOR_TOOL_NAMES,
+  PERSISTENT_CANVAS_TOOL_NAMES,
+  READ_ONLY_EDITOR_TOOL_NAMES,
+  TOPOLOGY_AGENT_TOOL_CATALOG_VERSION,
+  agentEditorToolCallSchema,
+  agentEditorToolCallV5Schema,
+  agentEditorToolResultSchema,
+  agentEditorToolResultV5Schema,
+  isPersistentCanvasToolCall,
+  isReadOnlyEditorToolCall,
+  parseAgentEditorToolCall,
+  parseAgentEditorToolCallV5,
+  parseAgentEditorToolResult,
+  parseAgentEditorToolResultV5,
+} from "../index";
+
+const motionCalls = [
+  {
+    toolCallId: "motion-inspect-1",
+    name: "motion.inspect",
+    arguments: {
+      query: { name: "循环泵", nameMatch: "contains" },
+    },
+  },
+  {
+    toolCallId: "motion-inspect-2",
+    name: "motion.inspect",
+    arguments: {
+      targetId: "pump-1",
+    },
+  },
+  {
+    toolCallId: "motion-rules-find-1",
+    name: "motion.rules.find",
+    arguments: {
+      query: {
+        nodeIds: ["pump-1"],
+        kinds: ["rotation", "styles"],
+        connectionId: "conn-1",
+        deviceId: "dev-1",
+        propertyId: "rpm",
+        statuses: ["error", "active"],
+        templateId: "tpl-pump",
+      },
+      cursor: "0",
+      limit: 20,
+    },
+  },
+  {
+    toolCallId: "motion-fields-list-1",
+    name: "motion.fields.list",
+    arguments: {
+      targetId: "pump-1",
+      includeConnections: true,
+      limit: 20,
+    },
+  },
+  {
+    toolCallId: "motion-templates-list-1",
+    name: "motion.templates.list",
+    arguments: {
+      kind: "template",
+      name: "Pump",
+      limit: 20,
+    },
+  },
+] as const;
+
+describe("active Agent tool catalog v5 motion inspection contracts", () => {
+  it("activates catalog v5 with read-only motion inspection tools and keeps topology constant at v4", () => {
+    expect(AGENT_PROTOCOL_VERSION).toBe(1);
+    expect(TOPOLOGY_AGENT_TOOL_CATALOG_VERSION).toBe(4);
+    expect(MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION).toBe(5);
+    expect(AGENT_TOOL_CATALOG_VERSION).toBe(5);
+
+    expect(agentEditorToolCallV5Schema).toBe(agentEditorToolCallSchema);
+    expect(agentEditorToolResultV5Schema).toBe(agentEditorToolResultSchema);
+
+    for (const toolName of MOTION_READ_ONLY_EDITOR_TOOL_NAMES) {
+      expect(READ_ONLY_EDITOR_TOOL_NAMES).toContain(toolName);
+      expect(PERSISTENT_CANVAS_TOOL_NAMES).not.toContain(toolName);
+    }
+  });
+
+  it.each(motionCalls)(
+    "parses $name as a read-only non-persistent tool call without fencing or revision",
+    (toolCall) => {
+      const parsed = parseAgentEditorToolCall(toolCall);
+      expect(parsed).toEqual(toolCall);
+      expect(parseAgentEditorToolCallV5(toolCall)).toEqual(toolCall);
+      expect(isReadOnlyEditorToolCall(parsed)).toBe(true);
+      expect(isPersistentCanvasToolCall(parsed)).toBe(false);
+    },
+  );
+
+  it("rejects write metadata or credential fields on motion tool calls", () => {
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-1",
+        name: "motion.inspect",
+        arguments: { targetId: "pump-1", expectedRevision: 1 },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-2",
+        name: "motion.inspect",
+        arguments: { targetId: "pump-1", fencingToken: 1 },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-3",
+        name: "motion.fields.list",
+        arguments: { targetId: "pump-1", credentialRef: "secret-ref" },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+  });
+
+  it("accepts redacted motion.inspect result, clarification, and resolved targetIds", () => {
+    const inspectResult = {
+      toolCallId: "motion-inspect-2",
+      name: "motion.inspect",
+      status: "noop",
+      summary: "已解析目标 循环泵 1 (pump-1)：缺转速、故障覆盖高温、原值未授权。",
+      data: {
+        documentRevision: 3,
+        resolvedTarget: {
+          id: "pump-1",
+          name: "循环泵 1",
+          type: "pump",
+          visible: true,
+          materialType: "pump",
+          templateRef: {
+            id: "tpl-pump",
+            version: "1",
+            name: "水泵模板",
+            kind: "template",
+            libraryVersion: "2",
+            versionMismatch: true,
+          },
+        },
+        parts: [
+          { kind: "body", available: true, source: "builtin" },
+          { kind: "marker", available: true, source: "builtin" },
+          {
+            kind: "impeller",
+            partId: "impeller-1",
+            version: "1",
+            available: true,
+            pivotX: 50,
+            pivotY: 50,
+            source: "material",
+          },
+        ],
+        effectiveSources: {
+          ownerDevice: {
+            connectionId: "conn-1",
+            connectionName: "机房接口",
+            deviceId: "dev-1",
+            deviceName: "1号循环泵",
+          },
+          inputs: [
+            {
+              slot: "parameter",
+              ruleKind: "rotation",
+              propertyId: "rpm",
+              device: {
+                connectionId: "conn-1",
+                connectionName: "机房接口",
+                deviceId: "dev-1",
+                deviceName: "1号循环泵",
+              },
+              inheritedFromOwner: true,
+              origin: "live",
+              sampledAt: 1000,
+              receivedAt: 1100,
+              quality: "empty",
+              valueVisible: false,
+              authorizedSummary: "质量：空值（原值未授权，不可见）",
+            },
+          ],
+        },
+        rules: [
+          {
+            key: '["pump-1","rotation",""]',
+            kind: "rotation",
+            detail: "impeller",
+            enabled: true,
+            status: "error",
+            playback: "degraded",
+            target: "impeller",
+            templateRef: { id: "tpl-pump", version: "1" },
+          },
+        ],
+        diagnostics: {
+          available: true,
+          source: "live",
+          mode: "full",
+          paused: false,
+          activeEffects: [],
+          redactedInputCount: 1,
+          rotation: {
+            status: "degraded",
+            playback: "stopped",
+            target: "impeller",
+            feedback: "running",
+            parameterIssue: "empty",
+            fallback: "stop",
+            parameter: { source: "linear", target: "rpm" },
+          },
+          styles: [
+            {
+              id: "high",
+              name: "高温",
+              priority: 80,
+              status: "overridden",
+              decisions: [
+                {
+                  property: "fill",
+                  id: "high",
+                  winner: "fault",
+                  reason: "priority",
+                  final: "#dc2626",
+                },
+              ],
+            },
+          ],
+          reasons: [
+            {
+              code: "missing_speed",
+              severity: "warning",
+              message: "运行条件已命中，但转速输入为空或缺失。",
+              ruleKind: "rotation",
+              slot: "parameter",
+              propertyId: "rpm",
+              issue: "empty",
+              fallback: "stop",
+            },
+            {
+              code: "rule_overridden",
+              severity: "info",
+              message: "样式规则「高温」的 fill 属性被更高优先级规则「故障」覆盖。",
+              ruleKind: "styles",
+              ruleId: "high",
+              ruleName: "高温",
+              property: "fill",
+              overriddenBy: "priority",
+              winnerRuleId: "fault",
+              winnerRuleName: "故障",
+            },
+          ],
+          suggestions: [
+            {
+              code: "check_speed_binding",
+              message: "请检查转速字段绑定与数据来源，或确认空值时的失效策略。",
+              targetSlot: "parameter",
+              propertyId: "rpm",
+            },
+          ],
+        },
+      },
+    } as const;
+
+    expect(parseAgentEditorToolResult(inspectResult)).toEqual(inspectResult);
+    expect(parseAgentEditorToolResultV5(inspectResult)).toEqual(inspectResult);
+
+    const clarificationResult = {
+      toolCallId: "motion-inspect-1",
+      name: "motion.inspect",
+      status: "needs_clarification",
+      summary: "找到 2 个符合条件的节点，需要选择目标。",
+      data: {
+        documentRevision: 3,
+        candidates: [
+          { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵 (pump-1)" },
+          { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵 (pump-2)" },
+        ],
+      },
+    } as const;
+    expect(parseAgentEditorToolResult(clarificationResult)).toEqual(clarificationResult);
+
+    const resolvedResult = {
+      toolCallId: "motion-inspect-1",
+      name: "motion.inspect",
+      status: "noop",
+      summary: "用户选择了 1. 循环泵 (pump-1)。",
+      data: {
+        documentRevision: 3,
+        targetIds: ["pump-1"],
+      },
+    } as const;
+    expect(parseAgentEditorToolResult(resolvedResult)).toEqual(resolvedResult);
+  });
+
+  it("rejects credential fields in motion.fields.list connection summaries and ownerDevice", () => {
+    expect(() =>
+      parseAgentEditorToolResult({
+        toolCallId: "motion-fields-list-1",
+        name: "motion.fields.list",
+        status: "noop",
+        summary: "ok",
+        data: {
+          documentRevision: 0,
+          effectiveSources: [],
+          fields: [],
+          connections: [{ id: "conn-1", name: "机房", enabled: true, credentialRef: "tok" }],
+          total: 0,
+        },
+      }),
+    ).toThrowError(/Agent editor tool result/);
+
+    expect(() =>
+      parseAgentEditorToolResult({
+        toolCallId: "motion-fields-list-1",
+        name: "motion.fields.list",
+        status: "noop",
+        summary: "ok",
+        data: {
+          documentRevision: 0,
+          ownerDevice: {
+            connectionId: "conn-1",
+            deviceId: "dev-1",
+            auth: { type: "bearer" },
+          },
+          effectiveSources: [],
+          fields: [],
+          total: 0,
+        },
+      }),
+    ).toThrowError(/Agent editor tool result/);
+  });
+
+  it("accepts motion.rules.find and motion.templates.list results", () => {
+    const rulesResult = {
+      toolCallId: "motion-rules-find-1",
+      name: "motion.rules.find",
+      status: "noop",
+      summary: "找到 1 条动效规则。",
+      data: {
+        documentRevision: 2,
+        items: [
+          {
+            key: '["pump-1","rotation",""]',
+            nodeId: "pump-1",
+            nodeName: "循环泵",
+            nodeType: "pump",
+            layer: "1",
+            kind: "rotation",
+            detail: "impeller",
+            enabled: true,
+            status: "active",
+            playback: "playing",
+            sources: [{ connectionId: "conn-1", deviceId: "dev-1", propertyId: "rpm" }],
+            devices: [{ connectionId: "conn-1", deviceId: "dev-1" }],
+          },
+        ],
+        total: 1,
+      },
+    } as const;
+    expect(parseAgentEditorToolResult(rulesResult)).toEqual(rulesResult);
+
+    const templatesResult = {
+      toolCallId: "motion-templates-list-1",
+      name: "motion.templates.list",
+      status: "noop",
+      summary: "找到 1 个动效模板。",
+      data: {
+        documentRevision: 2,
+        items: [
+          {
+            id: "tpl-pump",
+            version: "2",
+            name: "水泵运行模板",
+            kind: "template",
+            materialType: "pump",
+            ruleKinds: ["rotation"],
+            referenceCount: 2,
+            referencedBy: [
+              { nodeId: "pump-1", nodeName: "循环泵 1", version: "2", versionMismatch: false },
+              { nodeId: "pump-2", nodeName: "循环泵 2", version: "1", versionMismatch: true },
+            ],
+          },
+        ],
+        missingReferences: [
+          { nodeId: "pump-3", nodeName: "备用泵", templateId: "tpl-gone", version: "1" },
+        ],
+        total: 1,
+      },
+    } as const;
+    expect(parseAgentEditorToolResult(templatesResult)).toEqual(templatesResult);
+  });
+});

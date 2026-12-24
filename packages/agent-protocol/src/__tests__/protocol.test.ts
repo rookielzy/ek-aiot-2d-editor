@@ -103,7 +103,7 @@ describe("Agent protocol v1/v2", () => {
       }),
     ).toEqual({
       protocolVersion: 1,
-      toolCatalogVersion: 4,
+      toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
       capabilities: { rawReasoning: true },
     });
   });
@@ -133,7 +133,7 @@ describe("Agent protocol v1/v2", () => {
     expect(() =>
       parseAgentCapabilities({
         protocolVersion: 1,
-        toolCatalogVersion: 4,
+        toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
         capabilities: {
           rawReasoning: true,
           thinking: {
@@ -159,7 +159,7 @@ describe("Agent protocol v1/v2", () => {
     ({ defaultMode, defaultEffort }) => {
       const capabilities = {
         protocolVersion: 2,
-        toolCatalogVersion: 4,
+        toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
         capabilities: {
           rawReasoning: true,
           thinking: {
@@ -179,7 +179,7 @@ describe("Agent protocol v1/v2", () => {
   it("accepts a v2 base capability without thinking settings", () => {
     const capabilities = {
       protocolVersion: 2,
-      toolCatalogVersion: 4,
+      toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
       capabilities: {},
     } as const;
 
@@ -189,7 +189,7 @@ describe("Agent protocol v1/v2", () => {
   it("accepts disabled-only v2 thinking without raw reasoning transport", () => {
     const capabilities = {
       protocolVersion: 2,
-      toolCatalogVersion: 4,
+      toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
       capabilities: {
         thinking: {
           supportedModes: ["disabled"],
@@ -335,7 +335,7 @@ describe("Agent protocol v1/v2", () => {
     expect(() =>
       parseAgentCapabilities({
         protocolVersion: 2,
-        toolCatalogVersion: 4,
+        toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
         capabilities,
       }),
     ).toThrowError(/Agent capabilities/);
@@ -495,21 +495,25 @@ describe("Agent protocol v1/v2", () => {
     {
       capabilities: {
         protocolVersion: 1,
-        toolCatalogVersion: 4,
+        toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
         capabilities: { rawReasoning: true },
       },
       mode: "v1-base",
       supportsConversationSettings: false,
     },
     {
-      capabilities: { protocolVersion: 2, toolCatalogVersion: 4, capabilities: {} },
+      capabilities: {
+        protocolVersion: 2,
+        toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
+        capabilities: {},
+      },
       mode: "v2-base",
       supportsConversationSettings: false,
     },
     {
       capabilities: {
         protocolVersion: 2,
-        toolCatalogVersion: 4,
+        toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
         capabilities: {
           rawReasoning: true,
           thinking: {
@@ -523,7 +527,7 @@ describe("Agent protocol v1/v2", () => {
       mode: "v2-thinking",
       supportsConversationSettings: true,
     },
-  ] as const)("negotiates $mode without changing tool catalog v4", (expected) => {
+  ] as const)("negotiates $mode without changing tool catalog v5", (expected) => {
     expect(negotiateAgentProtocol(expected.capabilities)).toMatchObject({
       mode: expected.mode,
       protocolVersion: expected.capabilities.protocolVersion,
@@ -534,11 +538,14 @@ describe("Agent protocol v1/v2", () => {
 
   it("lets a v1-only client reject v2 and lets upgraded clients reject unknown versions", () => {
     expect(() =>
-      negotiateAgentProtocol({ protocolVersion: 2, toolCatalogVersion: 4, capabilities: {} }, [1]),
+      negotiateAgentProtocol(
+        { protocolVersion: 2, toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION, capabilities: {} },
+        [1],
+      ),
     ).toThrowError(/does not support Agent protocol v2/);
     expect(() =>
       negotiateAgentProtocol(
-        { protocolVersion: 3, toolCatalogVersion: 4, capabilities: {} },
+        { protocolVersion: 3, toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION, capabilities: {} },
         [1, 2],
       ),
     ).toThrowError(/Agent capabilities/);

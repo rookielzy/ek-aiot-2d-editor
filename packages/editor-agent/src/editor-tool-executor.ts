@@ -1,10 +1,11 @@
 import {
   isPersistentCanvasToolCall,
-  parseAgentEditorToolCallV4,
+  parseAgentEditorToolCall,
   parseAgentEditorToolResult,
   parseAgentEditorToolResultV4,
   type AgentEditorToolCall,
   type AgentEditorToolResult,
+  type MotionInspectResultData,
   type TopologyModelToolCall,
   type TopologyAgentEditorToolResult,
 } from "@ek-aiot/agent-protocol";
@@ -1739,11 +1740,401 @@ export function createEditorToolExecutor<TDocument>(
     });
   }
 
+  function motionError(
+    toolCall: Extract<
+      AgentEditorToolCall,
+      {
+        name:
+          | "motion.inspect"
+          | "motion.rules.find"
+          | "motion.fields.list"
+          | "motion.templates.list";
+      }
+    >,
+    status: "failed" | "rejected",
+    code: string,
+    summary: string,
+    message: string,
+  ): AgentEditorToolResult {
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status,
+      summary,
+      data: {
+        documentRevision: snapshot().documentRevision,
+        error: { code, message },
+      },
+    });
+  }
+
+  function resolveSingleMotionTarget(
+    toolCall: Extract<AgentEditorToolCall, { name: "motion.inspect" | "motion.fields.list" }>,
+    optionsInput: {
+      targetId?: string;
+      query?: {
+        name?: string;
+        nameMatch?: "exact" | "contains";
+        types?: readonly string[];
+        selected?: boolean;
+      };
+    },
+  ): { node: EditorToolNode } | { result: AgentEditorToolResult } {
+    const current = snapshot();
+    if (optionsInput.targetId !== undefined) {
+      const target = current.nodes.find((node) => node.id === optionsInput.targetId);
+      if (!target) {
+        return {
+          result: motionError(
+            toolCall,
+            "failed",
+            "target_not_found",
+            `未找到节点 ${optionsInput.targetId}。`,
+            `Node ${optionsInput.targetId} was not found.`,
+          ),
+        };
+      }
+      return { node: target };
+    }
+
+    const query = optionsInput.query ?? {};
+    const selectedIds = new Set(current.selectedNodeIds);
+    const nameMatch = query.nameMatch ?? "contains";
+    const normalizedName = query.name?.toLocaleLowerCase();
+    const matches = current.nodes.filter((node) => {
+      if (query.types && !query.types.includes(node.type)) return false;
+      if (query.selected !== undefined && selectedIds.has(node.id) !== query.selected) return false;
+      if (normalizedName !== undefined) {
+        const nodeName = node.name.toLocaleLowerCase();
+        if (
+          nameMatch === "exact" ? nodeName !== normalizedName : !nodeName.includes(normalizedName)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    if (matches.length === 0) {
+      return {
+        result: motionError(
+          toolCall,
+          "failed",
+          "target_not_found",
+          "未找到符合条件的画布对象。",
+          "No canvas object matched the query.",
+        ),
+      };
+    }
+    if (matches.length > 50) {
+      return {
+        result: motionError(
+          toolCall,
+          "rejected",
+          "too_many_target_candidates",
+          `候选对象有 ${matches.length} 个，请收紧查询条件。`,
+          "Target clarification is limited to 50 candidates.",
+        ),
+      };
+    }
+    if (matches.length > 1) {
+      const nameCounts = new Map<string, number>();
+      for (const node of matches) {
+        nameCounts.set(node.name, (nameCounts.get(node.name) ?? 0) + 1);
+      }
+      const candidates = matches.map((node, index) => {
+        const suffix = (nameCounts.get(node.name) ?? 0) > 1 ? ` (${node.id})` : "";
+        return {
+          candidateId: `candidate-${index + 1}`,
+          targetId: node.id,
+          label: `${index + 1}. ${node.name}${suffix}`,
+        };
+      });
+      options.port.showHighlights({
+        toolCallId: toolCall.toolCallId,
+        documentRevision: current.documentRevision,
+        candidates,
+      });
+      return {
+        result: parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "needs_clarification",
+          summary: `找到 ${matches.length} 个符合条件的节点，请先确认目标对象。`,
+          data: { documentRevision: current.documentRevision, candidates },
+        }),
+      };
+    }
+    return { node: matches[0]! };
+  }
+
+  function summarizeMotionInspection(data: MotionInspectResultData): string {
+    const target = data.resolvedTarget;
+    const reasonLabels: Record<string, string> = {
+      missing_speed: "缺转速",
+      rule_overridden: "被覆盖",
+      playback_paused: "已暂停",
+      static_mode: "静态模式",
+      reduced_motion: "减少运动",
+      design_mode: "设计态静止",
+      rule_disabled: "已禁用",
+      missing_part: "缺部件",
+      condition_delayed: "条件延迟",
+      waiting_for_data: "等待首包",
+      feedback_offline: "设备离线",
+      feedback_stopped: "设备停机",
+      feedback_issue: "反馈异常",
+      style_degraded: "样式降级",
+      rule_unmatched: "未命中",
+      auth_paused: "授权暂停",
+      value_redacted: "原值受限",
+    };
+    const distinctReasons = [
+      ...new Set(
+        data.diagnostics.reasons.map((reason) => reasonLabels[reason.code] ?? reason.code),
+      ),
+    ];
+    const reasonText =
+      distinctReasons.length > 0 ? distinctReasons.join("、") : "当前未发现阻断性异常";
+    const summary = `已解析目标 ${target.name} (${target.id})：${reasonText}。`;
+    return summary.length <= 500 ? summary : summary.slice(0, 497) + "...";
+  }
+
+  function inspectMotion(
+    toolCall: Extract<AgentEditorToolCall, { name: "motion.inspect" }>,
+  ): AgentEditorToolResult {
+    const motionPort = options.port.motion;
+    if (!motionPort) {
+      return motionError(
+        toolCall,
+        "failed",
+        "motion_inspection_unavailable",
+        "当前编辑器未提供动效诊断查询能力。",
+        "Motion inspection port is not available.",
+      );
+    }
+    const hasTargetId = toolCall.arguments.targetId !== undefined;
+    const hasQuery = toolCall.arguments.query !== undefined;
+    if (hasTargetId === hasQuery) {
+      return motionError(
+        toolCall,
+        "failed",
+        "invalid_motion_query",
+        "motion.inspect 必须且只能提供 targetId 或 query 之一。",
+        "Provide either targetId or query, not both or neither.",
+      );
+    }
+    const resolved = resolveSingleMotionTarget(toolCall, toolCall.arguments);
+    if ("result" in resolved) return resolved.result;
+    const observation = motionPort.inspectNode(resolved.node.id);
+    if (!observation) {
+      return motionError(
+        toolCall,
+        "failed",
+        "target_not_found",
+        `未找到节点 ${resolved.node.id}。`,
+        `Node ${resolved.node.id} was not found.`,
+      );
+    }
+    const data: MotionInspectResultData = {
+      documentRevision: snapshot().documentRevision,
+      ...structuredClone(observation),
+    };
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary: summarizeMotionInspection(data),
+      data,
+    });
+  }
+
+  function findMotionRules(
+    toolCall: Extract<AgentEditorToolCall, { name: "motion.rules.find" }>,
+  ): AgentEditorToolResult {
+    const motionPort = options.port.motion;
+    if (!motionPort) {
+      return motionError(
+        toolCall,
+        "failed",
+        "motion_inspection_unavailable",
+        "当前编辑器未提供动效规则查询能力。",
+        "Motion inspection port is not available.",
+      );
+    }
+    const offset = pageOffset(toolCall.arguments.cursor);
+    if (offset === undefined) {
+      return motionError(
+        toolCall,
+        "failed",
+        "invalid_cursor",
+        "分页游标无效。",
+        "Pagination cursor is invalid.",
+      );
+    }
+    const all = motionPort.findRules(toolCall.arguments.query ?? {});
+    const limit = toolCall.arguments.limit ?? 20;
+    const items = all.slice(offset, offset + limit).map((item) => structuredClone(item));
+    const nextOffset = offset + items.length;
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary: `找到 ${all.length} 条动效规则，返回 ${items.length} 条。`,
+      data: {
+        documentRevision: snapshot().documentRevision,
+        items,
+        total: all.length,
+        ...(nextOffset < all.length ? { nextCursor: String(nextOffset) } : {}),
+      },
+    });
+  }
+
+  function listMotionFields(
+    toolCall: Extract<AgentEditorToolCall, { name: "motion.fields.list" }>,
+  ): AgentEditorToolResult {
+    const motionPort = options.port.motion;
+    if (!motionPort) {
+      return motionError(
+        toolCall,
+        "failed",
+        "motion_inspection_unavailable",
+        "当前编辑器未提供动效字段查询能力。",
+        "Motion inspection port is not available.",
+      );
+    }
+    const offset = pageOffset(toolCall.arguments.cursor);
+    if (offset === undefined) {
+      return motionError(
+        toolCall,
+        "failed",
+        "invalid_cursor",
+        "分页游标无效。",
+        "Pagination cursor is invalid.",
+      );
+    }
+    const hasTargetId = toolCall.arguments.targetId !== undefined;
+    const hasQuery = toolCall.arguments.query !== undefined;
+    const hasConnectionId = toolCall.arguments.connectionId !== undefined;
+    const hasDeviceId = toolCall.arguments.deviceId !== undefined;
+    const hasDevicePair = hasConnectionId && hasDeviceId;
+    if (
+      (hasTargetId && hasQuery) ||
+      hasConnectionId !== hasDeviceId ||
+      (!hasTargetId && !hasQuery && !hasDevicePair && !toolCall.arguments.includeConnections)
+    ) {
+      return motionError(
+        toolCall,
+        "failed",
+        "invalid_motion_query",
+        "motion.fields.list 参数不合法：targetId 与 query 互斥，connectionId/deviceId 须成对提供。",
+        "Invalid motion.fields.list arguments.",
+      );
+    }
+    let resolvedNodeId: string | undefined;
+    if (hasTargetId || hasQuery) {
+      const resolved = resolveSingleMotionTarget(toolCall, toolCall.arguments);
+      if ("result" in resolved) return resolved.result;
+      resolvedNodeId = resolved.node.id;
+    }
+    const observation = motionPort.listFields({
+      ...(resolvedNodeId === undefined ? {} : { nodeId: resolvedNodeId }),
+      ...(toolCall.arguments.connectionId === undefined
+        ? {}
+        : { connectionId: toolCall.arguments.connectionId }),
+      ...(toolCall.arguments.deviceId === undefined
+        ? {}
+        : { deviceId: toolCall.arguments.deviceId }),
+      ...(toolCall.arguments.includeConnections === undefined
+        ? {}
+        : { includeConnections: toolCall.arguments.includeConnections }),
+    });
+    const limit = toolCall.arguments.limit ?? 20;
+    const fields = observation.fields
+      .slice(offset, offset + limit)
+      .map((field) => structuredClone(field));
+    const nextOffset = offset + fields.length;
+    const redactedCount = fields.filter((field) => !field.valueVisible).length;
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary:
+        redactedCount > 0
+          ? `读取 ${fields.length}/${observation.fields.length} 个字段（其中 ${redactedCount} 项原值未授权，仅返回获准摘要）。`
+          : `读取 ${fields.length}/${observation.fields.length} 个字段。`,
+      data: {
+        documentRevision: snapshot().documentRevision,
+        ...structuredClone({
+          ...observation,
+          fields,
+        }),
+        total: observation.fields.length,
+        ...(nextOffset < observation.fields.length ? { nextCursor: String(nextOffset) } : {}),
+      },
+    });
+  }
+
+  function listMotionTemplates(
+    toolCall: Extract<AgentEditorToolCall, { name: "motion.templates.list" }>,
+  ): AgentEditorToolResult {
+    const motionPort = options.port.motion;
+    if (!motionPort) {
+      return motionError(
+        toolCall,
+        "failed",
+        "motion_inspection_unavailable",
+        "当前编辑器未提供动效模板查询能力。",
+        "Motion inspection port is not available.",
+      );
+    }
+    const offset = pageOffset(toolCall.arguments.cursor);
+    if (offset === undefined) {
+      return motionError(
+        toolCall,
+        "failed",
+        "invalid_cursor",
+        "分页游标无效。",
+        "Pagination cursor is invalid.",
+      );
+    }
+    const observation = motionPort.listTemplates({
+      ...(toolCall.arguments.kind === undefined ? {} : { kind: toolCall.arguments.kind }),
+      ...(toolCall.arguments.name === undefined ? {} : { name: toolCall.arguments.name }),
+      ...(toolCall.arguments.templateId === undefined
+        ? {}
+        : { templateId: toolCall.arguments.templateId }),
+      ...(toolCall.arguments.nodeId === undefined ? {} : { nodeId: toolCall.arguments.nodeId }),
+    });
+    const limit = toolCall.arguments.limit ?? 20;
+    const items = observation.items
+      .slice(offset, offset + limit)
+      .map((item) => structuredClone(item));
+    const nextOffset = offset + items.length;
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary: `找到 ${observation.items.length} 个预设/模板，缺失引用 ${observation.missingReferences.length} 处。`,
+      data: {
+        documentRevision: snapshot().documentRevision,
+        items,
+        missingReferences: structuredClone(observation.missingReferences),
+        total: observation.items.length,
+        ...(nextOffset < observation.items.length ? { nextCursor: String(nextOffset) } : {}),
+      },
+    });
+  }
+
   function execute(
     candidate: AgentEditorToolCall,
     context: AgentClientToolExecutionContext = {},
   ): AgentEditorToolResult {
-    const toolCall = parseAgentEditorToolCallV4(candidate);
+    const toolCall = parseAgentEditorToolCall(candidate);
+    if (toolCall.name === "motion.inspect") return inspectMotion(toolCall);
+    if (toolCall.name === "motion.rules.find") return findMotionRules(toolCall);
+    if (toolCall.name === "motion.fields.list") return listMotionFields(toolCall);
+    if (toolCall.name === "motion.templates.list") return listMotionTemplates(toolCall);
     if (toolCall.name === "connections.find") return findConnections(toolCall);
     if (toolCall.name === "connections.get") return getConnections(toolCall);
     if (toolCall.name === "connections.create") {

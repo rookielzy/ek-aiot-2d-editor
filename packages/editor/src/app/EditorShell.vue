@@ -760,7 +760,23 @@ watch(
         ...config,
         onDiagnostic: (diagnostic) => emitAgentDiagnostic(diagnostic, config.onDiagnostic),
       },
-      editorTools: createEditorToolExecutor({ store, highlight: agentHighlightPort }),
+      editorTools: createEditorToolExecutor({
+        store,
+        highlight: agentHighlightPort,
+        motion: {
+          inspectMotion: (id) => stageHandle.value?.inspectMotion?.(id),
+          getReadings: () => dataSourcesRuntime.readingDiagnostics.value,
+          getCanRead: () => props.canReadMotionValue,
+          lookupDevice: (connectionId, deviceId) =>
+            dataSourcesRuntime.service.getDeviceRealtime(connectionId, deviceId).device ??
+            dataSourcesRuntime.service.getEditRealtimeSample(connectionId)?.recordsByDeviceId[
+              deviceId
+            ] ??
+            null,
+          getDeviceName: (connectionId, deviceId) =>
+            dataSourcesRuntime.service.getDeviceName(connectionId, deviceId),
+        },
+      }),
     });
     agentRuntime.value = runtime;
     const unsubscribeDocumentChanges = store.subscribeDocumentChanges((event) => {

@@ -1140,3 +1140,292 @@ function toolNode(
     businessData: { dataBindings: [] },
   };
 }
+
+describe("EditorToolExecutor motion inspection (catalog v5)", () => {
+  function motionPortFixture() {
+    const executeCommand = vi.fn<() => EditorToolCommandResult>(() => ({ status: "no-op" }));
+    const breakHistoryMerge = vi.fn();
+    const showHighlights = vi.fn();
+    const clearHighlights = vi.fn();
+    const port: EditorToolPort<{ id: string }> = {
+      getSnapshot: () => ({
+        documentRevision: 4,
+        snapshotRevision: 6,
+        nodes: [toolNode("pump-1", "循环泵", 10), toolNode("pump-2", "循环泵", 120)],
+        selectedNodeIds: [],
+        materials: [],
+        canvas: {
+          sizeMode: "fit",
+          fixedSize: { width: 1920, height: 1080 },
+          backgroundColor: "#ffffff",
+          grid: { enabled: true, size: 20, color: "#d1d5db", opacity: 0.5, strokeWidth: 1 },
+        },
+        snapping: { enabled: false },
+        history: { canUndo: false, canRedo: false, undoTarget: null, redoTarget: null },
+      }),
+      motion: {
+        inspectNode: (nodeId) =>
+          nodeId === "pump-1"
+            ? {
+                resolvedTarget: {
+                  id: "pump-1",
+                  name: "循环泵",
+                  type: "device",
+                  visible: true,
+                  materialType: "device",
+                },
+                parts: [{ kind: "body", available: true, source: "builtin" }],
+                effectiveSources: {
+                  ownerDevice: { connectionId: "conn-1", deviceId: "dev-1" },
+                  inputs: [
+                    {
+                      slot: "parameter",
+                      ruleKind: "rotation",
+                      propertyId: "rpm",
+                      device: { connectionId: "conn-1", deviceId: "dev-1" },
+                      inheritedFromOwner: true,
+                      quality: "empty",
+                      valueVisible: false,
+                      authorizedSummary: "质量：空值（原值未授权，不可见）",
+                    },
+                  ],
+                },
+                rules: [
+                  {
+                    key: '["pump-1","rotation",""]',
+                    kind: "rotation",
+                    detail: "impeller",
+                    enabled: true,
+                    status: "error",
+                    playback: "degraded",
+                  },
+                ],
+                diagnostics: {
+                  available: true,
+                  source: "live",
+                  mode: "full",
+                  paused: false,
+                  activeEffects: [],
+                  redactedInputCount: 1,
+                  styles: [],
+                  reasons: [
+                    {
+                      code: "missing_speed",
+                      severity: "warning",
+                      message: "运行反馈已命中，但转速输入异常（空值）。",
+                      ruleKind: "rotation",
+                      slot: "parameter",
+                      propertyId: "rpm",
+                      issue: "empty",
+                    },
+                  ],
+                  suggestions: [
+                    {
+                      code: "check_speed_binding",
+                      message: "请核对转速字段绑定与数据源读数。",
+                      targetSlot: "parameter",
+                      propertyId: "rpm",
+                    },
+                  ],
+                },
+              }
+            : null,
+        findRules: () => [
+          {
+            key: '["pump-1","rotation",""]',
+            nodeId: "pump-1",
+            nodeName: "循环泵",
+            nodeType: "device",
+            layer: "0",
+            kind: "rotation",
+            detail: "impeller",
+            enabled: true,
+            status: "error",
+            playback: "degraded",
+            sources: [{ connectionId: "conn-1", deviceId: "dev-1", propertyId: "rpm" }],
+            devices: [{ connectionId: "conn-1", deviceId: "dev-1" }],
+          },
+        ],
+        listFields: () => ({
+          resolvedTarget: { id: "pump-1", name: "循环泵", type: "device" },
+          ownerDevice: { connectionId: "conn-1", deviceId: "dev-1" },
+          effectiveSources: [
+            {
+              device: { connectionId: "conn-1", deviceId: "dev-1" },
+              quality: "ok",
+              valueVisible: false,
+              authorizedSummary: "质量：正常（原值未授权，不可见）",
+            },
+          ],
+          fields: [
+            {
+              propertyId: "rpm",
+              label: "转速",
+              source: "data",
+              valueType: "number",
+              unit: "rpm",
+              enumEntries: [],
+              device: { connectionId: "conn-1", deviceId: "dev-1" },
+              quality: "empty",
+              valueVisible: false,
+              authorizedSummary: "质量：空值（原值未授权，不可见）",
+            },
+          ],
+          connections: [{ id: "conn-1", name: "冷站", enabled: true }],
+        }),
+        listTemplates: () => ({
+          items: [
+            {
+              id: "tpl-1",
+              version: "1",
+              name: "泵模板",
+              kind: "template",
+              materialType: "device",
+              ruleKinds: ["rotation"],
+              referenceCount: 1,
+              referencedBy: [
+                { nodeId: "pump-1", nodeName: "循环泵", version: "1", versionMismatch: false },
+              ],
+            },
+          ],
+          missingReferences: [],
+        }),
+      },
+      executeCommand,
+      breakHistoryMerge,
+      exportDocument: () => ({ id: "doc-1" }),
+      restoreDocument: vi.fn(() => true),
+      rollbackLatestBatchEntry: vi.fn(() => false),
+      canUndoBatch: vi.fn(() => false),
+      undoBatch: vi.fn(() => false),
+      showHighlights,
+      clearHighlights,
+    };
+    return { port, executeCommand, breakHistoryMerge, showHighlights, clearHighlights };
+  }
+
+  it("clarifies duplicate names before inspecting and performs zero writes or history breaks", () => {
+    const { port, executeCommand, breakHistoryMerge, showHighlights } = motionPortFixture();
+    const executor = createEditorToolExecutor({ port });
+
+    const clarification = executor.execute({
+      toolCallId: "inspect-dup",
+      name: "motion.inspect",
+      arguments: { query: { name: "循环泵" } },
+    });
+    expect(clarification).toMatchObject({
+      name: "motion.inspect",
+      status: "needs_clarification",
+      data: {
+        documentRevision: 4,
+        candidates: [
+          { candidateId: "candidate-1", targetId: "pump-1", label: "1. 循环泵 (pump-1)" },
+          { candidateId: "candidate-2", targetId: "pump-2", label: "2. 循环泵 (pump-2)" },
+        ],
+      },
+    });
+    expect(showHighlights).toHaveBeenCalledTimes(1);
+
+    const inspected = executor.execute({
+      toolCallId: "inspect-p1",
+      name: "motion.inspect",
+      arguments: { targetId: "pump-1" },
+    });
+    expect(inspected).toMatchObject({
+      name: "motion.inspect",
+      status: "noop",
+      data: {
+        documentRevision: 4,
+        resolvedTarget: { id: "pump-1" },
+        diagnostics: {
+          reasons: [expect.objectContaining({ code: "missing_speed" })],
+        },
+      },
+    });
+    expect((inspected as { summary: string }).summary).toContain("缺转速");
+
+    expect(
+      executor.execute({
+        toolCallId: "rules-1",
+        name: "motion.rules.find",
+        arguments: { query: { propertyId: "rpm" } },
+      }),
+    ).toMatchObject({ name: "motion.rules.find", status: "noop", data: { total: 1 } });
+
+    expect(
+      executor.execute({
+        toolCallId: "fields-1",
+        name: "motion.fields.list",
+        arguments: { targetId: "pump-1", includeConnections: true },
+      }),
+    ).toMatchObject({
+      name: "motion.fields.list",
+      status: "noop",
+      data: { total: 1, connections: [{ id: "conn-1", name: "冷站", enabled: true }] },
+    });
+
+    expect(
+      executor.execute({
+        toolCallId: "templates-1",
+        name: "motion.templates.list",
+        arguments: {},
+      }),
+    ).toMatchObject({ name: "motion.templates.list", status: "noop", data: { total: 1 } });
+
+    expect(executeCommand).not.toHaveBeenCalled();
+    expect(breakHistoryMerge).not.toHaveBeenCalled();
+  });
+
+  it("rejects ambiguous or incomplete motion.inspect and motion.fields.list queries", () => {
+    const { port } = motionPortFixture();
+    const executor = createEditorToolExecutor({ port });
+
+    expect(
+      executor.execute({
+        toolCallId: "inspect-empty",
+        name: "motion.inspect",
+        arguments: {},
+      }),
+    ).toMatchObject({
+      name: "motion.inspect",
+      status: "failed",
+      data: { error: { code: "invalid_motion_query" } },
+    });
+
+    expect(
+      executor.execute({
+        toolCallId: "inspect-both",
+        name: "motion.inspect",
+        arguments: { targetId: "pump-1", query: { name: "循环泵" } },
+      }),
+    ).toMatchObject({
+      name: "motion.inspect",
+      status: "failed",
+      data: { error: { code: "invalid_motion_query" } },
+    });
+
+    expect(
+      executor.execute({
+        toolCallId: "fields-half-device",
+        name: "motion.fields.list",
+        arguments: { connectionId: "conn-1" },
+      }),
+    ).toMatchObject({
+      name: "motion.fields.list",
+      status: "failed",
+      data: { error: { code: "invalid_motion_query" } },
+    });
+
+    expect(
+      executor.execute({
+        toolCallId: "fields-empty",
+        name: "motion.fields.list",
+        arguments: {},
+      }),
+    ).toMatchObject({
+      name: "motion.fields.list",
+      status: "failed",
+      data: { error: { code: "invalid_motion_query" } },
+    });
+  });
+});

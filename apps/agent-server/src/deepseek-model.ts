@@ -57,7 +57,7 @@ const DOMAIN_TOOL_NAME_BY_PROVIDER_NAME = new Map(
   ]),
 );
 
-const TOPOLOGY_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
+const TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
   "connections.find":
     "Find topological connections and inspect explicit nodeId and portId endpoints, route references, route mode, and user waypoints. Visual pipes are excluded. Failures use structured domain errors.",
   "connections.get":
@@ -72,6 +72,14 @@ const TOPOLOGY_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.free
     "Change only the route intent of a stable topological connection using routeMode and optional ordered waypoints. Design nodeId and portId endpoints never change. Invalid or impossible routes return a structured domain error without effects.",
   "connections.create_branch":
     "Atomically create one resolved process-piping fitting and all binary connections to explicit external nodeId and portId endpoints. Each connection carries only route intent. Any structured domain error leaves the entire branch with zero effects.",
+  "motion.inspect":
+    "Read-only motion diagnostic inspection for one object. Resolves duplicate names via clarification, returns parts, effective sources, rules, actual diagnostic reasons (missing speed, overridden, paused, etc.), and repair suggestions. Never exposes credentials or unauthorized raw values and never performs writes or device commands.",
+  "motion.rules.find":
+    "Read-only search of motion rules across the canvas by node, rule kind, connection, device, property field, status, or template ID. Never modifies the document or reads credentials.",
+  "motion.fields.list":
+    "Read-only listing of bindable device fields, effective sources, and safe connection summaries (no credentials) for a resolved object or explicit device. Redacts raw values when unauthorized.",
+  "motion.templates.list":
+    "Read-only listing of motion presets and shared templates, including reference counts, version mismatches, and missing template references.",
 });
 
 export interface CreateDeepSeekModelOptions {
@@ -243,7 +251,7 @@ function requestTools(toolCatalog: readonly string[]): JsonRecord[] {
         type: "function",
         function: {
           name: providerToolName(name),
-          description: TOPOLOGY_TOOL_DESCRIPTIONS[name] ?? `Agent tool ${name}`,
+          description: TOOL_DESCRIPTIONS[name] ?? `Agent tool ${name}`,
           parameters: modelToolParameters(name, schema),
         },
       },

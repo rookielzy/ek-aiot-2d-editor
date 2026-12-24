@@ -32,12 +32,20 @@ import {
   createStepNodeLayersCommand,
   createTransformNodesCommand,
   createUpdateCanvasSettingsCommand,
+  findMotionRulesForAgent,
+  inspectNodeMotionForAgent,
+  listMotionFieldsForAgent,
+  listMotionTemplatesForAgent,
   projectConnectionPortPose,
   selectClipboardSubgraph,
+  type DataDeviceRealtimeItem,
   type DocumentCommandExecutionResult,
   type DeepReadonly,
   type EditorDocument,
   type MaterialItem,
+  type MotionReport,
+  type MotionSources,
+  type ReadingDiagnostic,
 } from "@ek-aiot/2d-editor-core";
 
 import type { EditorController } from "../controller/editorController";
@@ -53,9 +61,18 @@ export interface ReactEditorToolHighlightPort {
   clear(): void;
 }
 
+export interface ReactEditorToolMotionSource {
+  inspectMotion?: (nodeId: string) => MotionReport | undefined;
+  getReadings?: () => readonly ReadingDiagnostic[];
+  getCanRead?: () => MotionSources["canRead"];
+  lookupDevice?: (connectionId: string, deviceId: string) => DataDeviceRealtimeItem | null;
+  getDeviceName?: (connectionId: string, deviceId: string) => string | undefined;
+}
+
 export interface CreateReactEditorToolPortOptions {
   controller: EditorController;
   highlight: ReactEditorToolHighlightPort;
+  motion?: ReactEditorToolMotionSource;
 }
 
 export type ReactEditorToolExecutor = AgentClientToolPort<EditorDocument>;
@@ -419,6 +436,18 @@ function executeControllerCommand(
 export function createReactEditorToolPort(
   options: CreateReactEditorToolPortOptions,
 ): EditorToolPort<EditorDocument> {
+  const motionContext = () => {
+    const snapshot = options.controller.getSnapshot();
+    return {
+      document: snapshot.document,
+      materials: snapshot.materials,
+      inspectMotion: options.motion?.inspectMotion,
+      readings: options.motion?.getReadings?.(),
+      canRead: options.motion?.getCanRead?.(),
+      lookupDevice: options.motion?.lookupDevice,
+      getDeviceName: options.motion?.getDeviceName,
+    };
+  };
   return {
     getSnapshot: () => {
       const snapshot = options.controller.getSnapshot();
@@ -465,6 +494,12 @@ export function createReactEditorToolPort(
           redoTarget: history.redoTarget,
         },
       };
+    },
+    motion: {
+      inspectNode: (nodeId) => inspectNodeMotionForAgent(motionContext(), nodeId),
+      findRules: (query) => findMotionRulesForAgent(motionContext(), query),
+      listFields: (input) => listMotionFieldsForAgent(motionContext(), input),
+      listTemplates: (filter) => listMotionTemplatesForAgent(motionContext(), filter),
     },
     executeCommand: (command) => executeControllerCommand(options.controller, command),
     breakHistoryMerge: () => options.controller.actions.breakMerge(),

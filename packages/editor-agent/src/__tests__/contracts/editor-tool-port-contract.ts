@@ -994,5 +994,87 @@ export function defineEditorToolPortContract<TDocument>(
         initialExportedUnderlay,
       );
     });
+
+    it("supports the catalog v5 read-only motion inspection surface without writes or credential leaks", () => {
+      const harness = options.createHarness();
+      if (!harness.port.motion) {
+        throw new Error(
+          `${options.name} EditorToolPort must implement port.motion for catalog v5.`,
+        );
+      }
+      const executor = createEditorToolExecutor({ port: harness.port });
+      const revisionBefore = harness.port.getSnapshot().documentRevision;
+
+      const clarification = executor.execute({
+        toolCallId: "motion-clarify",
+        name: "motion.inspect",
+        arguments: { query: { name: "Pump" } },
+      });
+      expect(clarification).toMatchObject({
+        name: "motion.inspect",
+        status: "needs_clarification",
+        data: {
+          documentRevision: revisionBefore,
+          candidates: [
+            expect.objectContaining({ targetId: "node-1" }),
+            expect.objectContaining({ targetId: "node-2" }),
+          ],
+        },
+      });
+      expect(harness.highlightRequests.length).toBeGreaterThan(0);
+
+      const inspected = executor.execute({
+        toolCallId: "motion-inspect-node-1",
+        name: "motion.inspect",
+        arguments: { targetId: "node-1" },
+      });
+      expect(inspected).toMatchObject({
+        name: "motion.inspect",
+        status: "noop",
+        data: {
+          documentRevision: revisionBefore,
+          resolvedTarget: { id: "node-1" },
+          parts: expect.arrayContaining([
+            expect.objectContaining({ kind: "body", available: true }),
+          ]),
+        },
+      });
+
+      const rules = executor.execute({
+        toolCallId: "motion-rules",
+        name: "motion.rules.find",
+        arguments: {},
+      });
+      expect(rules).toMatchObject({
+        name: "motion.rules.find",
+        status: "noop",
+        data: { documentRevision: revisionBefore },
+      });
+
+      const fields = executor.execute({
+        toolCallId: "motion-fields",
+        name: "motion.fields.list",
+        arguments: { targetId: "node-1", includeConnections: true },
+      });
+      expect(fields).toMatchObject({
+        name: "motion.fields.list",
+        status: "noop",
+        data: { documentRevision: revisionBefore },
+      });
+      expect(JSON.stringify(fields)).not.toContain("credentialRef");
+
+      const templates = executor.execute({
+        toolCallId: "motion-templates",
+        name: "motion.templates.list",
+        arguments: {},
+      });
+      expect(templates).toMatchObject({
+        name: "motion.templates.list",
+        status: "noop",
+        data: { documentRevision: revisionBefore },
+      });
+
+      expect(harness.port.getSnapshot().documentRevision).toBe(revisionBefore);
+    });
   });
 }

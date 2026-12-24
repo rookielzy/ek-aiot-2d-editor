@@ -85,6 +85,7 @@ describe("Model Context Projection", () => {
     expect(projection.currentIntent).toBe("Move the title node");
     expect(projection.systemConstraints).toContain("stable target IDs");
     expect(projection.systemConstraints).toContain("one state-changing editor tool");
+    expect(projection.systemConstraints).toContain("valueVisible is false");
     expect(projection.toolCatalog).toContain("workspace.get_summary");
     expect(projection.toolCatalog).toContain("nodes.set_name");
     expect(projection.toolCatalog).toEqual(
@@ -96,6 +97,10 @@ describe("Model Context Projection", () => {
         "connections.reconnect",
         "connections.reroute",
         "connections.create_branch",
+        "motion.inspect",
+        "motion.rules.find",
+        "motion.fields.list",
+        "motion.templates.list",
       ]),
     );
     expect(projection.rollingSummary.coveredEventCursor).toBe("2");

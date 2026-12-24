@@ -31,10 +31,10 @@ describe("Agent Client configuration", () => {
   });
 
   it.each([
-    { protocolVersion: 2, toolCatalogVersion: 4, capabilities: {} },
+    { protocolVersion: 2, toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION, capabilities: {} },
     {
       protocolVersion: 2,
-      toolCatalogVersion: 4,
+      toolCatalogVersion: AGENT_TOOL_CATALOG_VERSION,
       capabilities: {
         rawReasoning: true,
         thinking: {

@@ -11,12 +11,17 @@ import { Sheet, SheetPortal, SheetOverlay, SheetContent, SheetTitle } from "../c
 import { AgentWorkspace, useAgentComposer } from "../components/agent/AgentWorkspace";
 import type { EditorController } from "../controller/editorController";
 import type { ReactEditorMessages } from "../i18n/messages";
-import { createReactEditorToolPort, type ReactEditorToolHighlightPort } from "./editorToolPort";
+import {
+  createReactEditorToolPort,
+  type ReactEditorToolHighlightPort,
+  type ReactEditorToolMotionSource,
+} from "./editorToolPort";
 
 export function ReactAgentRuntime({
   config,
   controller,
   highlight,
+  motion,
   messages,
   mobileOpen,
   onMobileClose,
@@ -32,6 +37,7 @@ export function ReactAgentRuntime({
   config: AgentClientConfig<EditorDocument>;
   controller: EditorController;
   highlight: ReactEditorToolHighlightPort;
+  motion?: ReactEditorToolMotionSource;
   messages: ReactEditorMessages["agentWorkspace"];
 }) {
   const mobileContent = useRef<HTMLDivElement>(null);
@@ -45,7 +51,7 @@ export function ReactAgentRuntime({
     const runtime = createAgentClient<EditorDocument>({
       config,
       toolPort: createEditorToolExecutor({
-        port: createReactEditorToolPort({ controller, highlight }),
+        port: createReactEditorToolPort({ controller, highlight, motion }),
       }),
     });
     const unsubscribeDocumentChanges = controller.subscribeDocumentChanges((event) => {
@@ -60,7 +66,7 @@ export function ReactAgentRuntime({
       highlight.clear();
       setClient((current) => (current === runtime ? null : current));
     };
-  }, [config, controller, highlight, setDraft, setSending]);
+  }, [config, controller, highlight, motion, setDraft, setSending]);
 
   return client ? (
     <>

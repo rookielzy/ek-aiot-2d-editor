@@ -2,6 +2,10 @@ import type {
   AgentEditorToolCall,
   AgentEditorToolResult,
   CanvasUnderlaySummary,
+  MotionFieldsListResultData,
+  MotionInspectResultData,
+  MotionRulesFindResultData,
+  MotionTemplatesListResultData,
 } from "@ek-aiot/agent-protocol";
 
 export interface AgentHighlightCandidate {
@@ -441,8 +445,40 @@ export type EditorToolCommandResult =
       domainError?: EditorToolCommandDomainError;
     };
 
+export type EditorToolMotionInspectObservation = Omit<MotionInspectResultData, "documentRevision">;
+export type EditorToolMotionRuleObservation = MotionRulesFindResultData["items"][number];
+export type EditorToolMotionRulesQuery = NonNullable<
+  Extract<AgentEditorToolCall, { name: "motion.rules.find" }>["arguments"]["query"]
+>;
+export type EditorToolMotionFieldsQuery = {
+  nodeId?: string;
+  connectionId?: string;
+  deviceId?: string;
+  includeConnections?: boolean;
+};
+export type EditorToolMotionFieldsObservation = Omit<
+  MotionFieldsListResultData,
+  "documentRevision" | "total" | "nextCursor"
+>;
+export type EditorToolMotionTemplatesQuery = Omit<
+  Extract<AgentEditorToolCall, { name: "motion.templates.list" }>["arguments"],
+  "cursor" | "limit"
+>;
+export type EditorToolMotionTemplatesObservation = Omit<
+  MotionTemplatesListResultData,
+  "documentRevision" | "total" | "nextCursor"
+>;
+
+export interface EditorToolMotionPort {
+  inspectNode(nodeId: string): EditorToolMotionInspectObservation | null;
+  findRules(query: EditorToolMotionRulesQuery): readonly EditorToolMotionRuleObservation[];
+  listFields(input: EditorToolMotionFieldsQuery): EditorToolMotionFieldsObservation;
+  listTemplates(filter: EditorToolMotionTemplatesQuery): EditorToolMotionTemplatesObservation;
+}
+
 export interface EditorToolPort<TDocument = unknown> {
   getSnapshot(): EditorToolSnapshot;
+  motion?: EditorToolMotionPort;
   executeCommand(command: EditorToolCommand): EditorToolCommandResult;
   breakHistoryMerge(): void;
   exportDocument(): TDocument;
