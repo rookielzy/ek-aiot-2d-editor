@@ -22,24 +22,26 @@ const builtinUrls = {
   chillerOff: DEFAULT_MATERIAL_ICON_URLS.chiller + "#panel-off",
 };
 const format = "ek-project/1";
-function dependencies(m: DeepReadonly<Pick<MaterialItem, "frameAsset" | "bitmapLayers">>) {
+export function materialDependencies(
+  m: DeepReadonly<Pick<MaterialItem, "frameAsset" | "bitmapLayers">>,
+) {
   return [...(m.bitmapLayers ?? []).map((l) => l.type), ...(m.frameAsset?.types ?? [])];
 }
 type Library = readonly DeepReadonly<MotionEntry>[];
-function stateImages(entry: DeepReadonly<Pick<NodeInstance, "motion">>) {
+export function entryStateImageRefs(entry: DeepReadonly<Pick<NodeInstance, "motion">>) {
   return (entry.motion?.styles ?? []).flatMap((rule) =>
     rule.stateImage ? [rule.stateImage] : rule.panelVisible === false ? ["chiller"] : [],
   );
 }
-function nodeRefs(node: Nodes[number]) {
-  return [node.type, ...dependencies(node), ...stateImages(node)];
+export function nodeMaterialRefs(node: Nodes[number]) {
+  return [node.type, ...materialDependencies(node), ...entryStateImageRefs(node)];
 }
 function collect(nodes: Nodes, catalog: Catalog, library: Library = []) {
   const byType = new Map(catalog.map((m) => [m.type, m]));
-  const required = new Set(nodes.flatMap(nodeRefs));
+  const required = new Set(nodes.flatMap(nodeMaterialRefs));
   for (const entry of library) {
     required.add(entry.type);
-    for (const type of stateImages(entry)) required.add(type);
+    for (const type of entryStateImageRefs(entry)) required.add(type);
   }
   required.delete("pipe_path");
   required.delete("connection_route");
@@ -48,7 +50,7 @@ function collect(nodes: Nodes, catalog: Catalog, library: Library = []) {
     const m = byType.get(type);
     if (!m) continue;
     materials.push(cloneMaterialItem(m));
-    for (const child of dependencies(m)) required.add(child);
+    for (const child of materialDependencies(m)) required.add(child);
   }
   return { materials, required: [...required] };
 }
@@ -92,29 +94,60 @@ function images(m: MaterialItem, map: (src: string) => string) {
   }
 }
 
-function portableDocument(doc: EditorDocument) {
-  const decoded = parseEditorDocumentJson(JSON.stringify(doc));
-  if (!decoded.ok) throw new Error(decoded.error);
-  const underlay = decoded.value.canvas.underlay?.src;
-  if (underlay) {
+export function collectMaterialSources(material: DeepReadonly<MaterialItem>): string[] {
+  const sources: string[] = [];
+  const v = material.defaultVisual;
+  if (material.thumbnail) sources.push(material.thumbnail);
+  if (v.src) sources.push(v.src);
+  if (v.panelOffSrc) sources.push(v.panelOffSrc);
+  const s = material.impeller?.svg;
+  if (s) {
+    sources.push(s.before, s.rotor, ...(s.between ?? []), s.after);
+  }
+  return sources;
+}
+
+export function isUnsafeUnderlaySrc(underlay: string): boolean {
+  try {
     const url = new URL(underlay, "https://underlay.invalid");
     if (
       url.username ||
       url.password ||
       ["file:", "data:", "javascript:", "blob:"].includes(url.protocol)
-    )
-      throw new Error("canvas.underlay.src");
+    ) {
+      return true;
+    }
+  } catch {
+    return true;
   }
-  if (underlay && /[?#\\]|(?:^|\/)\.\.(?:\/|$)/.test(underlay))
-    throw new Error("canvas.underlay.src");
+  return /[?#\\]|(?:^|\/)\.\.(?:\/|$)/.test(underlay);
+}
+
+export function isUnsafeConnectionBaseUrl(baseUrl: string): boolean {
+  try {
+    const url = new URL(baseUrl, "https://connection.invalid");
+    if (url.username || url.password || /[?#]/.test(baseUrl)) return true;
+  } catch {
+    return true;
+  }
+  return false;
+}
+
+export function isUnsafeEndpointPath(path: string): boolean {
+  return /[?#]/.test(path);
+}
+
+function portableDocument(doc: EditorDocument) {
+  const decoded = parseEditorDocumentJson(JSON.stringify(doc));
+  if (!decoded.ok) throw new Error(decoded.error);
+  const underlay = decoded.value.canvas.underlay?.src;
+  if (underlay && isUnsafeUnderlaySrc(underlay)) throw new Error("canvas.underlay.src");
   for (const c of Object.values(decoded.value.dataSources.connections)) {
-    const url = new URL(c.baseUrl, "https://connection.invalid");
-    if (url.username || url.password || /[?#]/.test(c.baseUrl))
-      throw new Error("connections/" + c.id + "/baseUrl");
+    if (isUnsafeConnectionBaseUrl(c.baseUrl)) throw new Error("connections/" + c.id + "/baseUrl");
     c.auth = { kind: "none" };
     c.headers = {};
     for (const endpoint of Object.values(c.deviceEndpoints ?? {})) {
-      if (/[?#]/.test(endpoint.path)) throw new Error("connections/" + c.id + "/path");
+      if (isUnsafeEndpointPath(endpoint.path)) throw new Error("connections/" + c.id + "/path");
       for (const param of endpoint.parameters) delete param.defaultValue;
     }
   }
@@ -406,7 +439,8 @@ export async function importProjectFile(
   remember(materials);
   const affected = document.nodes.filter(
     (n) =>
-      nodeRefs(n).some((t) => issues.includes(t)) || issues.some((t) => t.startsWith(n.id + "/")),
+      nodeMaterialRefs(n).some((t) => issues.includes(t)) ||
+      issues.some((t) => t.startsWith(n.id + "/")),
   );
   if (affected.length) {
     select([affected[0]!.id]);

@@ -310,7 +310,9 @@ export interface MotionAgentObservationContext {
   readonly getDeviceName?: (connectionId: string, deviceId: string) => string | undefined;
 }
 
-function toScalarValue(value: BindingRuntimeValue | undefined): MotionScalarValue | undefined {
+export function toScalarValue(
+  value: BindingRuntimeValue | undefined,
+): MotionScalarValue | undefined {
   if (
     value === null ||
     typeof value === "string" ||
@@ -322,17 +324,17 @@ function toScalarValue(value: BindingRuntimeValue | undefined): MotionScalarValu
   return undefined;
 }
 
-function qualityLabel(quality: string): string {
+export function qualityLabel(quality: string): string {
   return motionLabels[quality] ?? quality;
 }
 
-function buildAuthorizedSummary(quality: string, valueVisible: boolean): string {
+export function buildAuthorizedSummary(quality: string, valueVisible: boolean): string {
   if (quality === "authPaused") return "授权暂停（原值不可见）";
   if (!valueVisible) return `质量：${qualityLabel(quality)}（原值未授权，不可见）`;
   return `质量：${qualityLabel(quality)}`;
 }
 
-function safeConnectionName(
+export function safeConnectionName(
   document: ReadonlyEditorDocument,
   connectionId: string,
 ): string | undefined {
@@ -342,7 +344,7 @@ function safeConnectionName(
   return connection ? connection.name : undefined;
 }
 
-function summarizeDevice(
+export function summarizeDevice(
   context: MotionAgentObservationContext,
   device: MotionDevice | undefined,
 ): MotionDeviceSummary | null {
@@ -357,7 +359,7 @@ function summarizeDevice(
   };
 }
 
-function findReading(
+export function findReading(
   readings: readonly ReadingDiagnostic[] | undefined,
   device: MotionDevice | undefined,
   propertyId: string,

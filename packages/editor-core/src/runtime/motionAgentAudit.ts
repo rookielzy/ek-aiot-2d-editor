@@ -1,21 +1,39 @@
 import type { DeepReadonly, ReadonlyEditorDocument } from "../commands/types";
 import { discoverDeviceRealtimeProperties } from "../data-sources/runtime-bridge";
 import { validFrameAsset } from "../materials/frameAsset";
-import { PROJECT_PACKAGE_LIMIT, preflightProjectMaterials } from "../materials/projectPackage";
+import {
+  collectMaterialSources,
+  entryStateImageRefs,
+  isUnsafeConnectionBaseUrl,
+  isUnsafeEndpointPath,
+  isUnsafeUnderlaySrc,
+  materialDependencies,
+  nodeMaterialRefs,
+  PROJECT_PACKAGE_LIMIT,
+  preflightProjectMaterials,
+} from "../materials/projectPackage";
 import { hasMotionPart, inspectSvg, SVG_DATA_PREFIX } from "../materials/svgImport";
 import { validSvgPart } from "../materials/svgPart";
 import type { MotionMetrics } from "../stage/createStage/publicTypes";
-import type { BindingRuntimeValue, ReadingDiagnostic } from "../types/runtime";
-import type { MaterialItem, MotionDevice, MotionEntry, NodeInstance } from "../types/schema";
+import {
+  supportsDeviceStates,
+  type MaterialItem,
+  type MotionDevice,
+  type MotionEntry,
+  type NodeInstance,
+} from "../types/schema";
 import { effectKey, motionEffects } from "./customEffect";
 import {
+  buildAuthorizedSummary,
+  findReading,
+  summarizeDevice,
+  toScalarValue,
   type MotionAgentObservationContext,
   type MotionDeviceSummary,
   type MotionRuleKind,
   type MotionRuleStatus,
   type MotionScalarValue,
 } from "./motionAgentObservation";
-import { zh as motionLabels } from "./motionInspector";
 import { listMotionRules, type MotionRow } from "./motionManager";
 import {
   checkMotionPublish,
@@ -242,8 +260,12 @@ export type MotionAuditResult =
   | { ok: true; summary: string; data: MotionAuditObservation }
   | {
       ok: false;
-      status: "failed" | "rejected";
-      error: { code: string; message: string; details: Record<string, unknown> };
+      status: "failed";
+      error: {
+        code: "target_not_found";
+        message: string;
+        details: { missingTargetIds: string[] };
+      };
     };
 
 const DEFAULT_ACTIVE_RULE_BUDGET = 100;
@@ -331,99 +353,6 @@ function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-function safeConnectionName(
-  document: ReadonlyEditorDocument,
-  connectionId: string,
-): string | undefined {
-  const connections = document.dataSources.connections;
-  if (!Object.prototype.hasOwnProperty.call(connections, connectionId)) return undefined;
-  return connections[connectionId]?.name;
-}
-
-function summarizeDevice(
-  context: MotionAgentAuditContext,
-  connectionId: string,
-  deviceId: string,
-): MotionDeviceSummary | null {
-  if (!connectionId || !deviceId) return null;
-  const connectionName = safeConnectionName(context.document, connectionId);
-  const deviceName = context.getDeviceName?.(connectionId, deviceId);
-  return {
-    connectionId,
-    ...(connectionName === undefined ? {} : { connectionName }),
-    deviceId,
-    ...(deviceName === undefined ? {} : { deviceName }),
-  };
-}
-
-function toScalarValue(value: BindingRuntimeValue | undefined): MotionScalarValue | undefined {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  return undefined;
-}
-
-function qualityLabel(quality: string): string {
-  return motionLabels[quality] ?? quality;
-}
-
-function buildAuthorizedSummary(quality: string, valueVisible: boolean): string {
-  if (quality === "authPaused") return "授权暂停（原值不可见）";
-  if (!valueVisible) return `质量：${qualityLabel(quality)}（原值未授权，不可见）`;
-  return `质量：${qualityLabel(quality)}`;
-}
-
-function findReading(
-  readings: readonly ReadingDiagnostic[] | undefined,
-  device: MotionDevice,
-  propertyId: string,
-): ReadingDiagnostic | undefined {
-  if (!readings) return undefined;
-  return readings.find(
-    (item) =>
-      item.connectionId === device.connectionId &&
-      item.deviceId === device.deviceId &&
-      item.propertyId === propertyId,
-  );
-}
-
-function nodeMaterialRefs(node: DeepReadonly<NodeInstance>): string[] {
-  const deps: string[] = [node.type];
-  for (const layer of node.bitmapLayers ?? []) deps.push(layer.type);
-  for (const type of node.frameAsset?.types ?? []) deps.push(type);
-  for (const rule of node.motion?.styles ?? []) {
-    if (rule.stateImage) deps.push(rule.stateImage);
-    else if (rule.panelVisible === false) deps.push("chiller");
-  }
-  return deps;
-}
-
-function materialDependencies(
-  material: DeepReadonly<Pick<MaterialItem, "frameAsset" | "bitmapLayers">>,
-): string[] {
-  return [
-    ...(material.bitmapLayers ?? []).map((layer) => layer.type),
-    ...(material.frameAsset?.types ?? []),
-  ];
-}
-
-function collectMaterialSources(material: DeepReadonly<MaterialItem>): string[] {
-  const sources: string[] = [];
-  if (material.thumbnail) sources.push(material.thumbnail);
-  if (material.defaultVisual.src) sources.push(material.defaultVisual.src);
-  if (material.defaultVisual.panelOffSrc) sources.push(material.defaultVisual.panelOffSrc);
-  const svg = material.impeller?.svg;
-  if (svg) {
-    sources.push(svg.before, svg.rotor, svg.after, ...(svg.between ?? []));
-  }
-  return sources;
-}
-
 function mapPublishIssueToFinding(
   issue: MotionPublishIssue,
   index: number,
@@ -452,33 +381,48 @@ function mapPublishIssueToFinding(
     case "conflict": {
       const isStyleConflict = issue.detail.includes("←");
       const explanation = isStyleConflict
-        ? `样式规则存在覆盖冲突（${issue.detail}）：高优先级或后序规则会覆盖同一属性。`
+        ? `样式规则存在覆盖冲突（${issue.detail}）：高优先级或同优先级靠前的规则会覆盖同一属性。`
         : `变换效果存在覆盖冲突（${issue.detail}）：同属性或低优先级效果不会生效。`;
       return {
         ...base,
         category: "conflict",
         explanation,
-        repairHint: {
-          message: isStyleConflict
-            ? "请使用受控写工具调整样式规则优先级或移除多余覆盖规则。"
-            : "请检查并调整冲突的旋转/变换规则。",
-          actionKind: "controlled_write_tool",
-          suggestedTool: isStyleConflict ? "motion.style.upsert" : "motion.rotation.set",
-        },
+        repairHint: isStyleConflict
+          ? {
+              message: "请使用受控写工具调整样式规则优先级或移除多余覆盖规则。",
+              actionKind: "controlled_write_tool",
+              suggestedTool: "motion.style.upsert",
+            }
+          : {
+              message: "请检查并调整冲突的变换/旋转规则（motion.transform 需在编辑器中手动调整）。",
+              actionKind: "manual_repair",
+            },
       };
     }
-    case "staticAlternative":
+    case "staticAlternative": {
+      const supportsStates = Boolean(node && supportsDeviceStates(node.type));
+      const isStyleRule = ruleKind === "styles";
+      const hintMessage = supportsStates
+        ? "请通过 motion.style.upsert 为该设备状态节点补充 signalText、signalIcon 或 stateImage 静态状态提示。"
+        : isStyleRule
+          ? "请在样式规则中补充 visible 静态状态表现，或在设备状态节点上配置 signalText/signalIcon。"
+          : "该节点不支持设备状态文字/图标标记；请配合静态文本/指示灯对象或改用设备状态物料以保留静态判读。";
       return {
         ...base,
         category: "static_alternative",
         explanation: `缺少静态替代（${issue.detail}）：静态观看或减少运动模式下可能丢失运行/异常状态提示。`,
-        repairHint: {
-          message:
-            "请通过 motion.style.upsert 为该对象补充 signalText、signalIcon、stateImage 或 visible 静态状态提示。",
-          actionKind: "controlled_write_tool",
-          suggestedTool: "motion.style.upsert",
-        },
+        repairHint: supportsStates
+          ? {
+              message: hintMessage,
+              actionKind: "controlled_write_tool",
+              suggestedTool: "motion.style.upsert",
+            }
+          : {
+              message: hintMessage,
+              actionKind: "manual_repair",
+            },
       };
+    }
     case "binding":
       return {
         ...base,
@@ -672,6 +616,28 @@ function inspectProjectPackage(
   const library: readonly DeepReadonly<MotionEntry>[] = doc.canvas.motion?.library ?? [];
   const libraryById = new Map(library.map((entry) => [entry.id, entry]));
 
+  // Include materials referenced solely by document library templates/presets
+  const allMaterialTypes = new Set<string>(nodesByMaterialType.keys());
+  const libraryQueue: string[] = [];
+  for (const entry of library) {
+    libraryQueue.push(entry.type, ...entryStateImageRefs(entry));
+  }
+  while (libraryQueue.length > 0) {
+    const current = libraryQueue.shift()!;
+    if (
+      allMaterialTypes.has(current) ||
+      current === "pipe_path" ||
+      current === "connection_route"
+    ) {
+      continue;
+    }
+    allMaterialTypes.add(current);
+    const material = byType.get(current);
+    if (material) {
+      for (const dep of materialDependencies(material)) libraryQueue.push(dep);
+    }
+  }
+
   // Reuse projectPackage preflightProjectMaterials
   const rawIssues = preflightProjectMaterials(doc.nodes, materials, library);
   const registeredEffects = new Set(motionEffects().map(effectKey));
@@ -801,10 +767,9 @@ function inspectProjectPackage(
   // Material asset & SVG safety checks + deduplicated inline size estimation
   const seenSources = new Set<string>();
   let inlineBytes = 0;
-  let sizeIsEstimate = true;
   const checkedMaterials = new Set<string>();
 
-  for (const type of nodesByMaterialType.keys()) {
+  for (const type of allMaterialTypes) {
     const material = byType.get(type);
     if (!material || checkedMaterials.has(type)) continue;
     checkedMaterials.add(type);
@@ -868,50 +833,23 @@ function inspectProjectPackage(
     }
   }
 
-  // Underlay safety check (never echo raw src or credentials!)
+  // Underlay safety check (reusing projectPackage rule; never echo raw src or credentials!)
   const underlaySrc = doc.canvas.underlay?.src;
-  if (underlaySrc) {
-    let unsafeUnderlay = false;
-    try {
-      const url = new URL(underlaySrc, "https://underlay.invalid");
-      if (
-        url.username ||
-        url.password ||
-        ["file:", "data:", "javascript:", "blob:"].includes(url.protocol)
-      ) {
-        unsafeUnderlay = true;
-      }
-    } catch {
-      unsafeUnderlay = true;
-    }
-    if (/[?#\\]|(?:^|\/)\.\.(?:\/|$)/.test(underlaySrc)) {
-      unsafeUnderlay = true;
-    }
-    if (unsafeUnderlay) {
-      safetyIssueCount++;
-      pushItem(
-        "unsafe_underlay_src",
-        "error",
-        "canvas.underlay.src",
-        [],
-        "画布底图地址包含不安全协议、路径穿越或内嵌凭证，完整工程包导出将被拒绝（已省略原始地址）。",
-        "safety",
-      );
-    }
+  if (underlaySrc && isUnsafeUnderlaySrc(underlaySrc)) {
+    safetyIssueCount++;
+    pushItem(
+      "unsafe_underlay_src",
+      "error",
+      "canvas.underlay.src",
+      [],
+      "画布底图地址包含不安全协议、路径穿越或内嵌凭证，完整工程包导出将被拒绝（已省略原始地址）。",
+      "safety",
+    );
   }
 
-  // Connection URL & endpoint path safety checks (never echo baseUrl, credentials, auth, or headers!)
+  // Connection URL & endpoint path safety checks (reusing projectPackage rules; never echo secrets!)
   for (const connection of Object.values(doc.dataSources.connections)) {
-    let unsafeBaseUrl = false;
-    try {
-      const url = new URL(connection.baseUrl, "https://connection.invalid");
-      if (url.username || url.password || /[?#]/.test(connection.baseUrl)) {
-        unsafeBaseUrl = true;
-      }
-    } catch {
-      unsafeBaseUrl = true;
-    }
-    if (unsafeBaseUrl) {
+    if (isUnsafeConnectionBaseUrl(connection.baseUrl)) {
       safetyIssueCount++;
       pushItem(
         "unsafe_connection_url",
@@ -923,7 +861,7 @@ function inspectProjectPackage(
       );
     }
     for (const [endpointKey, endpoint] of Object.entries(connection.deviceEndpoints ?? {})) {
-      if (/[?#]/.test(endpoint.path)) {
+      if (isUnsafeEndpointPath(endpoint.path)) {
         safetyIssueCount++;
         pushItem(
           "unsafe_endpoint_path",
@@ -952,7 +890,6 @@ function inspectProjectPackage(
   }
 
   const readyForExport = !preflightItems.some((item) => item.severity === "error");
-  sizeIsEstimate = true;
 
   return {
     evidence: {
@@ -963,11 +900,120 @@ function inspectProjectPackage(
       safetyIssueCount,
       estimatedPayloadBytes,
       packageLimitBytes: PROJECT_PACKAGE_LIMIT,
-      sizeIsEstimate,
+      sizeIsEstimate: true,
       preflightItems,
     },
     findings,
   };
+}
+
+function inspectEventStormRisks(
+  doc: ReadonlyEditorDocument,
+  nodesById: ReadonlyMap<string, DeepReadonly<NodeInstance>>,
+): MotionAuditFinding[] {
+  const findings: MotionAuditFinding[] = [];
+  type EventRef = { nodeId: string; ruleId: string; sourceId: string; sourceRuleId?: string };
+  const byRuleKey = new Map<string, EventRef>();
+  const listenerCount = new Map<string, number>();
+
+  for (const node of doc.nodes) {
+    const events = node.motion?.events ?? [];
+    for (const rule of events) {
+      if (rule.enabled === false) continue;
+      listenerCount.set(node.id, (listenerCount.get(node.id) ?? 0) + 1);
+      if (
+        (rule.retrigger === "parallel" || rule.retrigger === "queue") &&
+        rule.limit !== undefined &&
+        rule.limit >= 8
+      ) {
+        findings.push({
+          id: `event-burst-${node.id}-${rule.id}`,
+          source: "publish_check",
+          category: "safety",
+          severity: "warning",
+          code: "event_storm_risk",
+          scope: "node",
+          nodeId: node.id,
+          nodeName: node.name,
+          nodeType: node.type,
+          ruleKind: "events",
+          detail: `${rule.id} · ${rule.retrigger} limit=${rule.limit}`,
+          explanation: `对象「${node.name}」的联动事件 ${rule.id} 使用 ${rule.retrigger} 策略且并发/队列上限为 ${rule.limit}，高频触发时存在事件风暴风险。`,
+          repairHint: {
+            message: "建议降低 limit 上限或改用 ignore / merge / restart 策略。",
+            actionKind: "manual_repair",
+          },
+        });
+      }
+      if (rule.sourceId && rule.sourceRuleId) {
+        byRuleKey.set(JSON.stringify([node.id, rule.id]), {
+          nodeId: node.id,
+          ruleId: rule.id,
+          sourceId: rule.sourceId,
+          sourceRuleId: rule.sourceRuleId,
+        });
+      }
+    }
+  }
+
+  for (const [nodeId, count] of listenerCount) {
+    if (count < 8) continue;
+    const node = nodesById.get(nodeId);
+    findings.push({
+      id: `event-fanin-${nodeId}`,
+      source: "publish_check",
+      category: "safety",
+      severity: "warning",
+      code: "event_storm_risk",
+      scope: "node",
+      nodeId,
+      ...(node ? { nodeName: node.name, nodeType: node.type } : {}),
+      ruleKind: "events",
+      detail: `listeners=${count}`,
+      explanation: `对象「${node?.name ?? nodeId}」挂载了 ${count} 条启用中的联动事件规则，存在高频触发叠加风险。`,
+      repairHint: {
+        message: "建议合并或精简重复触发的联动事件规则。",
+        actionKind: "manual_repair",
+      },
+    });
+  }
+
+  const reportedCycles = new Set<string>();
+  for (const [startKey, start] of byRuleKey) {
+    const visited = new Set<string>([startKey]);
+    let cursor: EventRef | undefined = start;
+    while (cursor?.sourceRuleId) {
+      const nextKey = JSON.stringify([cursor.sourceId, cursor.sourceRuleId]);
+      if (visited.has(nextKey)) {
+        if (!reportedCycles.has(startKey)) {
+          reportedCycles.add(startKey);
+          const node = nodesById.get(start.nodeId);
+          findings.push({
+            id: `event-cycle-${start.nodeId}-${start.ruleId}`,
+            source: "publish_check",
+            category: "safety",
+            severity: "error",
+            code: "event_cycle",
+            scope: "node",
+            nodeId: start.nodeId,
+            ...(node ? { nodeName: node.name, nodeType: node.type } : {}),
+            ruleKind: "events",
+            detail: `${start.nodeId}/${start.ruleId} ↺ ${cursor.sourceId}/${cursor.sourceRuleId}`,
+            explanation: `联动事件规则 ${start.nodeId}/${start.ruleId} 存在循环依赖，可能引发事件风暴。`,
+            repairHint: {
+              message: "请断开循环引用的 sourceId/sourceRuleId 事件链。",
+              actionKind: "manual_repair",
+            },
+          });
+        }
+        break;
+      }
+      visited.add(nextKey);
+      cursor = byRuleKey.get(nextKey);
+    }
+  }
+
+  return findings;
 }
 
 function inspectPerformance(
@@ -1161,6 +1207,7 @@ function collectBindingDiagnostics(
   context: MotionAgentAuditContext,
   rows: readonly MotionRow[],
   nodesById: ReadonlyMap<string, DeepReadonly<NodeInstance>>,
+  effectiveCanRead: (nodeId: string, propertyId: string, device?: MotionDevice) => boolean,
 ): {
   diagnostics: MotionAuditBindingDiagnostic[];
   redactedInputCount: number;
@@ -1181,37 +1228,44 @@ function collectBindingDiagnostics(
 
       const device: MotionDevice = { connectionId, deviceId };
       const reading = findReading(context.readings, device, propertyId);
-      const record = context.lookupDevice?.(connectionId, deviceId) ?? null;
-      const prop = record
-        ? discoverDeviceRealtimeProperties(record).find((item) => item.key === propertyId)
+      const valueVisible = effectiveCanRead(row.nodeId, propertyId, device);
+      if (valueVisible) authorizedInputCount++;
+      else redactedInputCount++;
+
+      // Do not probe prop.value when unauthorized and reading metadata is absent (prevents nullness oracle).
+      const prop = valueVisible
+        ? (() => {
+            const record = context.lookupDevice?.(connectionId, deviceId) ?? null;
+            return record
+              ? discoverDeviceRealtimeProperties(record).find((item) => item.key === propertyId)
+              : undefined;
+          })()
         : undefined;
 
       const quality =
         reading?.status ??
-        (prop
-          ? prop.value === null
-            ? "empty"
-            : prop.value === undefined
-              ? "waiting"
-              : "ok"
+        (valueVisible
+          ? prop
+            ? prop.value === null
+              ? "empty"
+              : prop.value === undefined
+                ? "waiting"
+                : "ok"
+            : "waiting"
           : "waiting");
-      const valueVisible =
-        quality !== "authPaused" && context.canRead?.(row.nodeId, propertyId, device) === true;
-      if (valueVisible) authorizedInputCount++;
-      else redactedInputCount++;
 
       const shouldInclude =
         reading !== undefined || ABNORMAL_QUALITIES.has(quality) || !valueVisible;
       if (!shouldInclude) continue;
 
-      const scalar = toScalarValue(prop?.value);
+      const scalar = valueVisible ? toScalarValue(prop?.value) : undefined;
       diagnostics.push({
         nodeId: row.nodeId,
         nodeName,
         ruleKey: row.key,
         ruleKind: row.kind,
         propertyId,
-        device: summarizeDevice(context, connectionId, deviceId),
+        device: summarizeDevice(context, device),
         quality,
         valueVisible,
         ...(valueVisible && scalar !== undefined ? { value: scalar } : {}),
@@ -1304,9 +1358,11 @@ export function auditMotionProjectForAgent(
   const measuredMetrics = context.getMotionMetrics?.();
   const perfAudit = inspectPerformance(doc, rows, measuredMetrics, nodesById);
 
-  // 5. Combine and filter findings
+  // 5. Event storm checks + combine and filter findings
+  const eventStormFindings = inspectEventStormRisks(doc, nodesById);
   const allFindings: MotionAuditFinding[] = [
     ...publishFindings,
+    ...eventStormFindings,
     ...packageAudit.findings,
     ...perfAudit.findings,
   ];
@@ -1412,13 +1468,15 @@ export function auditMotionProjectForAgent(
       status: row.status,
       ...(row.playback === undefined ? {} : { playback: row.playback }),
       devices: row.devices
-        .map(([connectionId, deviceId]) => summarizeDevice(context, connectionId, deviceId))
+        .map(([connectionId, deviceId]) =>
+          connectionId && deviceId ? summarizeDevice(context, { connectionId, deviceId }) : null,
+        )
         .filter((device): device is MotionDeviceSummary => device !== null),
       fieldKeys: row.fields.map(([, , propertyId]) => propertyId).filter((key) => key.length > 0),
     }));
 
   const scopedRows = targetIdSet ? rows.filter((row) => targetIdSet.has(row.nodeId)) : rows;
-  const bindingResult = collectBindingDiagnostics(context, scopedRows, nodesById);
+  const bindingResult = collectBindingDiagnostics(context, scopedRows, nodesById, effectiveCanRead);
 
   const visibleFindings = filteredFindings.slice(0, limit);
   const truncated = filteredFindings.length > limit;
@@ -1471,7 +1529,8 @@ export function auditMotionProjectForAgent(
       bindingDiagnostics: bindingResult.diagnostics,
       privacy: {
         credentialsIncluded: false,
-        rawValuesRedacted: bindingResult.redactedInputCount > 0 || !context.canRead,
+        rawValuesRedacted:
+          bindingResult.redactedInputCount > 0 || bindingResult.authorizedInputCount === 0,
         redactedInputCount: bindingResult.redactedInputCount,
         authorizedInputCount: bindingResult.authorizedInputCount,
       },

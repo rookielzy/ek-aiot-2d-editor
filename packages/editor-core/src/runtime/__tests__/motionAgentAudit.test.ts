@@ -796,4 +796,163 @@ describe("auditMotionProjectForAgent", () => {
       expect(scopedMulti.data.affectedNodes.map((n) => n.nodeId)).toEqual(["shared-missing-1"]);
     }
   });
+
+  it("reports accurate conflict tie-break, staticAlternative hints, template-only SVG safety, no nullness oracle, rawValuesRedacted flag, and event-storm risks", () => {
+    const editor = createHeadlessEditor();
+    const doc = editor.exportDocument();
+    doc.dataSources.connections["conn-1"] = createConnection("conn-1", "冷站连接");
+    doc.dataSources.bindings["rect-1"] = {
+      nodeId: "rect-1",
+      connectionId: "conn-1",
+      deviceId: "dev-1",
+    };
+
+    const unsafeTemplateSvg: MaterialItem = {
+      type: "tpl-unsafe-svg",
+      name: "模板危险SVG",
+      category: "hvac",
+      thumbnail: "",
+      defaultVisual: {
+        width: 80,
+        height: 80,
+        renderType: "svg",
+        src: `${SVG_DATA_PREFIX}${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')}`,
+      },
+      impeller: { partId: "impeller-1", version: "1", pivotX: 50, pivotY: 50, radius: 30 },
+    };
+    doc.canvas.motion = {
+      purpose: "monitoring",
+      library: [
+        {
+          id: "tpl-only",
+          version: "1",
+          name: "仅库引用模板",
+          kind: "template",
+          type: "tpl-unsafe-svg",
+          motion: {
+            rotation: {
+              enabled: true,
+              rpm: 15,
+              pivotX: 50,
+              pivotY: 50,
+              direction: "clockwise",
+              target: { kind: "impeller", partId: "impeller-1", version: "1" },
+              feedback: { propertyId: "runningStatus", running: 42, offline: 17 },
+            },
+          },
+        },
+      ],
+    };
+
+    doc.nodes.push({
+      id: "rect-1",
+      type: "rect",
+      name: "规则与事件矩形",
+      visual: { ...baseVisual },
+      businessData: { dataBindings: [] },
+      motion: {
+        rotation: { enabled: true, rpm: 10, pivotX: 50, pivotY: 50, direction: "clockwise" },
+        styles: [
+          {
+            id: "a",
+            name: "A",
+            enabled: true,
+            priority: 100,
+            propertyId: "temp",
+            min: 10,
+            max: 50,
+            fill: "#111111",
+          },
+          {
+            id: "b",
+            name: "B",
+            enabled: true,
+            priority: 100,
+            propertyId: "temp",
+            min: 20,
+            max: 60,
+            fill: "#222222",
+          },
+        ],
+        events: [
+          {
+            id: "ev-a",
+            event: "start",
+            color: "#ff9900",
+            sourceId: "rect-1",
+            sourceRuleId: "ev-b",
+            retrigger: "queue",
+            limit: 8,
+          },
+          {
+            id: "ev-b",
+            event: "start",
+            color: "#ff9900",
+            sourceId: "rect-1",
+            sourceRuleId: "ev-a",
+          },
+        ],
+      },
+    });
+
+    const nullDevice = createDeviceRecord({
+      data: [{ key: "temp", desc: "温度", valueType: "number", unit: "℃", value: null }],
+    });
+    const result = auditMotionProjectForAgent({
+      document: doc,
+      materials: [unsafeTemplateSvg],
+      canRead: () => false,
+      lookupDevice: () => nullDevice,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    // 1. Tie-break explanation says earlier wins, NOT later ("后序")
+    const conflict = result.data.findings.find((f) => f.category === "conflict");
+    expect(conflict?.explanation).toContain("同优先级靠前");
+    expect(conflict?.explanation).not.toContain("后序");
+
+    // 2. staticAlternative hint on non-device-state node does NOT claim motion.style.upsert adds signalText
+    const staticRot = result.data.findings.find(
+      (f) => f.category === "static_alternative" && f.ruleKind === "rotation",
+    );
+    expect(staticRot?.repairHint.actionKind).toBe("manual_repair");
+    expect(staticRot?.repairHint.suggestedTool).toBeUndefined();
+
+    // 3. Template-only unsafe SVG is caught even with zero referencing nodes
+    expect(
+      result.data.projectPackage.preflightItems.some(
+        (item) =>
+          item.kind === "unsafe_svg_resource" && item.resourceRef.includes("tpl-unsafe-svg"),
+      ),
+    ).toBe(true);
+
+    // 4. Unauthorized absent reading does NOT probe prop.value === null ("empty" oracle blocked)
+    expect(result.data.bindingDiagnostics.length).toBeGreaterThan(0);
+    for (const diag of result.data.bindingDiagnostics) {
+      expect(diag.valueVisible).toBe(false);
+      expect(diag.quality).toBe("waiting");
+      expect("value" in diag).toBe(false);
+    }
+
+    // 5. Event-storm burst and cycle are detected on rect-1
+    expect(
+      result.data.findings.some((f) => f.code === "event_storm_risk" && f.nodeId === "rect-1"),
+    ).toBe(true);
+    expect(
+      result.data.findings.some((f) => f.code === "event_cycle" && f.nodeId === "rect-1"),
+    ).toBe(true);
+
+    // 6. rawValuesRedacted is true even when 0 inputs are in scope under deny-all canRead
+    const emptyDoc = createHeadlessEditor().exportDocument();
+    const emptyRes = auditMotionProjectForAgent({
+      document: emptyDoc,
+      materials: [],
+      canRead: () => false,
+    });
+    expect(emptyRes.ok).toBe(true);
+    if (emptyRes.ok) {
+      expect(emptyRes.data.privacy.rawValuesRedacted).toBe(true);
+    }
+  });
 });
