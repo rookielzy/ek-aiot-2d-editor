@@ -2131,6 +2131,71 @@ export function createEditorToolExecutor<TDocument>(
     return options.port.canWrite?.() ?? true;
   }
 
+  function buildMotionMutationCommand(
+    toolCall: Extract<
+      AgentEditorToolCall,
+      {
+        name:
+          | "motion.rotation.set"
+          | "motion.style.upsert"
+          | "motion.preset.apply"
+          | "motion.rule.delete";
+      }
+    >,
+    batchId: string,
+  ): { command: EditorToolCommand; summaries: { changed: string; noop: string; failed: string } } {
+    if (toolCall.name === "motion.rotation.set") {
+      const { expectedRevision: _r, fencingToken: _t, ...args } = toolCall.arguments;
+      void _r;
+      void _t;
+      return {
+        command: { kind: "motion.rotation.set", batchId, ...args },
+        summaries: {
+          changed: `已${args.operation === "create" ? "创建" : "更新"}对象 ${args.targetId} 的旋转规则。`,
+          noop: `对象 ${args.targetId} 的旋转规则无变化。`,
+          failed: `无法更新对象 ${args.targetId} 的旋转规则。`,
+        },
+      };
+    }
+    if (toolCall.name === "motion.style.upsert") {
+      const { expectedRevision: _r, fencingToken: _t, ...args } = toolCall.arguments;
+      void _r;
+      void _t;
+      return {
+        command: { kind: "motion.style.upsert", batchId, ...args },
+        summaries: {
+          changed: `已配置对象 ${args.targetId} 的样式规则「${args.rule.name}」。`,
+          noop: `对象 ${args.targetId} 的样式规则「${args.rule.name}」无变化。`,
+          failed: `无法配置对象 ${args.targetId} 的样式规则。`,
+        },
+      };
+    }
+    if (toolCall.name === "motion.preset.apply") {
+      const { expectedRevision: _r, fencingToken: _t, ...args } = toolCall.arguments;
+      void _r;
+      void _t;
+      return {
+        command: { kind: "motion.preset.apply", batchId, ...args },
+        summaries: {
+          changed: `已更新对象 ${args.targetId} 的预设/模板配置。`,
+          noop: `对象 ${args.targetId} 的预设/模板配置无变化。`,
+          failed: `无法应用动效预设/模板。`,
+        },
+      };
+    }
+    const { expectedRevision: _r, fencingToken: _t, ...args } = toolCall.arguments;
+    void _r;
+    void _t;
+    return {
+      command: { kind: "motion.rule.delete", batchId, ...args },
+      summaries: {
+        changed: `已删除对象 ${args.targetId} 的 ${args.ruleKind} 规则。`,
+        noop: `对象 ${args.targetId} 的 ${args.ruleKind} 规则无变化。`,
+        failed: `无法删除对象 ${args.targetId} 的动效规则。`,
+      },
+    };
+  }
+
   function executeMotionMutation(
     toolCall: Extract<
       AgentEditorToolCall,
@@ -2143,9 +2208,9 @@ export function createEditorToolExecutor<TDocument>(
       }
     >,
     context: AgentClientToolExecutionContext,
-    command: EditorToolCommand,
-    summaries: { changed: string; noop: string; failed: string },
   ): AgentEditorToolResult {
+    options.port.breakHistoryMerge();
+    const { command, summaries } = buildMotionMutationCommand(toolCall, context.batchId ?? "");
     const beforeRevision = snapshot().documentRevision;
     if (toolCall.arguments.expectedRevision !== beforeRevision) {
       return parseAgentEditorToolResult({
@@ -2248,69 +2313,13 @@ export function createEditorToolExecutor<TDocument>(
     if (toolCall.name === "motion.rules.find") return findMotionRules(toolCall);
     if (toolCall.name === "motion.fields.list") return listMotionFields(toolCall);
     if (toolCall.name === "motion.templates.list") return listMotionTemplates(toolCall);
-    if (toolCall.name === "motion.rotation.set") {
-      options.port.breakHistoryMerge();
-      const { expectedRevision: _rev, fencingToken: _token, ...args } = toolCall.arguments;
-      void _rev;
-      void _token;
-      return executeMotionMutation(
-        toolCall,
-        context,
-        { kind: "motion.rotation.set", batchId: context.batchId ?? "", ...args },
-        {
-          changed: `已${args.operation === "create" ? "创建" : "更新"}对象 ${args.targetId} 的旋转规则。`,
-          noop: `对象 ${args.targetId} 的旋转规则无变化。`,
-          failed: `无法更新对象 ${args.targetId} 的旋转规则。`,
-        },
-      );
-    }
-    if (toolCall.name === "motion.style.upsert") {
-      options.port.breakHistoryMerge();
-      const { expectedRevision: _rev, fencingToken: _token, ...args } = toolCall.arguments;
-      void _rev;
-      void _token;
-      return executeMotionMutation(
-        toolCall,
-        context,
-        { kind: "motion.style.upsert", batchId: context.batchId ?? "", ...args },
-        {
-          changed: `已配置对象 ${args.targetId} 的样式规则「${args.rule.name}」。`,
-          noop: `对象 ${args.targetId} 的样式规则「${args.rule.name}」无变化。`,
-          failed: `无法配置对象 ${args.targetId} 的样式规则。`,
-        },
-      );
-    }
-    if (toolCall.name === "motion.preset.apply") {
-      options.port.breakHistoryMerge();
-      const { expectedRevision: _rev, fencingToken: _token, ...args } = toolCall.arguments;
-      void _rev;
-      void _token;
-      return executeMotionMutation(
-        toolCall,
-        context,
-        { kind: "motion.preset.apply", batchId: context.batchId ?? "", ...args },
-        {
-          changed: `已更新对象 ${args.targetId} 的预设/模板配置。`,
-          noop: `对象 ${args.targetId} 的预设/模板配置无变化。`,
-          failed: `无法应用动效预设/模板。`,
-        },
-      );
-    }
-    if (toolCall.name === "motion.rule.delete") {
-      options.port.breakHistoryMerge();
-      const { expectedRevision: _rev, fencingToken: _token, ...args } = toolCall.arguments;
-      void _rev;
-      void _token;
-      return executeMotionMutation(
-        toolCall,
-        context,
-        { kind: "motion.rule.delete", batchId: context.batchId ?? "", ...args },
-        {
-          changed: `已删除对象 ${args.targetId} 的 ${args.ruleKind} 规则。`,
-          noop: `对象 ${args.targetId} 的 ${args.ruleKind} 规则无变化。`,
-          failed: `无法删除对象 ${args.targetId} 的动效规则。`,
-        },
-      );
+    if (
+      toolCall.name === "motion.rotation.set" ||
+      toolCall.name === "motion.style.upsert" ||
+      toolCall.name === "motion.preset.apply" ||
+      toolCall.name === "motion.rule.delete"
+    ) {
+      return executeMotionMutation(toolCall, context);
     }
     if (toolCall.name === "connections.find") return findConnections(toolCall);
     if (toolCall.name === "connections.get") return getConnections(toolCall);

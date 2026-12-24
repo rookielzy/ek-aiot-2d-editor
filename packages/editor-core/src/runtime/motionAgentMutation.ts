@@ -469,8 +469,61 @@ function findMaterial(
   return item ? (item as MaterialItem) : undefined;
 }
 
-function isRuleEqual(a: unknown, b: unknown): boolean {
+function isRuleEqual<T>(a: T, b: T): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function validateNumericMapping(
+  context: MotionAgentMutationContext,
+  nodeId: string,
+  slot: "parameter" | "directionInput",
+  label: string,
+  input: {
+    device?: MotionDevice;
+    propertyId: string;
+    source: "direct" | "linear" | "piecewise" | "curve";
+    points?: string;
+    inputStart?: number;
+    inputEnd?: number;
+  },
+): MotionAgentMutationError | null {
+  const resolved = resolveRealField(context, nodeId, slot, input.propertyId, input.device);
+  if (!resolved.ok) return resolved.error;
+  if (resolved.field.valueType !== "number") {
+    return {
+      code: "incompatible_motion_field_type",
+      message: `${label}字段 ${input.propertyId} 必须为 number 类型，实际为 ${resolved.field.valueType}。`,
+      details: {
+        targetId: nodeId,
+        slot,
+        propertyId: input.propertyId,
+        expectedType: "number",
+        actualType: resolved.field.valueType,
+      },
+    };
+  }
+  if (slot === "parameter" && input.source === "linear" && input.inputStart === input.inputEnd) {
+    return {
+      code: "invalid_motion_mapping",
+      message: "线性映射的 inputStart 与 inputEnd 不能相等。",
+      details: { targetId: nodeId, slot, source: "linear" },
+    };
+  }
+  if (
+    input.source === "piecewise" ||
+    input.source === "curve" ||
+    (slot === "directionInput" && input.source === "linear")
+  ) {
+    const tableError = parseMappingTable({ source: input.source, points: input.points ?? "" });
+    if (typeof tableError === "string") {
+      return {
+        code: "invalid_motion_mapping",
+        message: `${label}表（${input.source}）不合法：${tableError}。`,
+        details: { targetId: nodeId, slot, source: input.source, tableError },
+      };
+    }
+  }
+  return null;
 }
 
 export function prepareMotionRotationSetForAgent(
@@ -512,6 +565,14 @@ export function prepareMotionRotationSetForAgent(
 
   let nextRule: RotationRule;
   if (input.operation === "update") {
+    const conflicts = (input.clearFields ?? []).filter((field) => field in input.rule);
+    if (conflicts.length > 0) {
+      return fail(
+        "invalid_motion_rule",
+        `clearFields 与 rule 存在冲突字段：${conflicts.join(", ")}。`,
+        { targetId: node.id, conflicts },
+      );
+    }
     nextRule = structuredClone(existing!) as RotationRule;
     for (const field of input.clearFields ?? []) {
       delete nextRule[field];
@@ -625,80 +686,25 @@ export function prepareMotionRotationSetForAgent(
   }
 
   if (nextRule.parameter && nextRule.parameter.source !== "constant") {
-    const param = nextRule.parameter;
-    const resolved = resolveRealField(
+    const mappingError = validateNumericMapping(
       context,
       node.id,
       "parameter",
-      param.propertyId,
-      param.device,
+      "参数映射",
+      nextRule.parameter,
     );
-    if (!resolved.ok) return { ok: false, status: "failed", error: resolved.error };
-    if (resolved.field.valueType !== "number") {
-      return fail(
-        "incompatible_motion_field_type",
-        `参数映射字段 ${param.propertyId} 必须为 number 类型，实际为 ${resolved.field.valueType}。`,
-        {
-          targetId: node.id,
-          slot: "parameter",
-          propertyId: param.propertyId,
-          expectedType: "number",
-          actualType: resolved.field.valueType,
-        },
-      );
-    }
-    if (param.source === "linear" && param.inputStart === param.inputEnd) {
-      return fail("invalid_motion_mapping", "线性映射的 inputStart 与 inputEnd 不能相等。", {
-        targetId: node.id,
-        slot: "parameter",
-        source: "linear",
-      });
-    }
-    if (param.source === "piecewise" || param.source === "curve") {
-      const tableError = parseMappingTable({ source: param.source, points: param.points });
-      if (typeof tableError === "string") {
-        return fail(
-          "invalid_motion_mapping",
-          `参数映射表（${param.source}）不合法：${tableError}。`,
-          { targetId: node.id, slot: "parameter", source: param.source, tableError },
-        );
-      }
-    }
+    if (mappingError) return { ok: false, status: "failed", error: mappingError };
   }
 
   if (nextRule.directionInput) {
-    const dir = nextRule.directionInput;
-    const resolved = resolveRealField(
+    const dirError = validateNumericMapping(
       context,
       node.id,
       "directionInput",
-      dir.propertyId,
-      dir.device,
+      "方向输入",
+      nextRule.directionInput,
     );
-    if (!resolved.ok) return { ok: false, status: "failed", error: resolved.error };
-    if (resolved.field.valueType !== "number") {
-      return fail(
-        "incompatible_motion_field_type",
-        `方向输入字段 ${dir.propertyId} 必须为 number 类型，实际为 ${resolved.field.valueType}。`,
-        {
-          targetId: node.id,
-          slot: "directionInput",
-          propertyId: dir.propertyId,
-          expectedType: "number",
-          actualType: resolved.field.valueType,
-        },
-      );
-    }
-    if (dir.source !== "direct") {
-      const tableError = parseMappingTable({ source: dir.source, points: dir.points });
-      if (typeof tableError === "string") {
-        return fail(
-          "invalid_motion_mapping",
-          `方向映射表（${dir.source}）不合法：${tableError}。`,
-          { targetId: node.id, slot: "directionInput", source: dir.source, tableError },
-        );
-      }
-    }
+    if (dirError) return { ok: false, status: "failed", error: dirError };
   }
 
   const candidateNode = cloneNodeWithMotion(node);
@@ -897,6 +903,13 @@ export function prepareMotionPresetApplyForAgent(
         { targetId: node.id, preset: presetSource.preset },
       );
     }
+    if (!presetSource.parameter) {
+      return fail(
+        "missing_motion_field",
+        "阀门预设必须明确提供 parameter（含真实字段与量程映射），不得猜测缺项。",
+        { targetId: node.id, preset: presetSource.preset, slot: "parameter" },
+      );
+    }
     const mode = presetSource.preset === "valve_limits" ? "limits" : "percent";
     rule = {
       enabled: presetSource.enabled ?? true,
@@ -905,16 +918,7 @@ export function prepareMotionPresetApplyForAgent(
       pivotX: presetSource.pivotX ?? valve.pivotX,
       pivotY: presetSource.pivotY ?? valve.pivotY,
       target: { kind: "valve", mode, partId: valve.partId, version: valve.version },
-      parameter: presetSource.parameter ?? {
-        source: "linear",
-        target: "angle",
-        propertyId: "",
-        inputStart: 0,
-        inputEnd: 100,
-        outputStart: 0,
-        outputEnd: 90,
-        followMs: mode === "limits" ? 0 : 200,
-      },
+      parameter: presetSource.parameter,
     };
   } else {
     const part = presetSource.preset === "marker" ? undefined : resolveImpeller(node, material);

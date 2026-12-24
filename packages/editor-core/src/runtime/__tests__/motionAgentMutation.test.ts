@@ -733,4 +733,49 @@ describe("motionAgentMutation", () => {
     agentEditor.undo();
     expect(agentEditor.getSnapshot().document.nodes[0]!.motion?.styles).toHaveLength(1);
   });
+
+  it("rejects conflicting clearFields on update and missing parameter on valve presets", () => {
+    const doc = makeDoc(
+      [makeNode("pump-1", "pump", "1#泵"), makeNode("valve-1", "valve", "1#阀")],
+      {
+        "pump-1": { connectionId: "conn-1", deviceId: "dev-1" },
+        "valve-1": { connectionId: "conn-1", deviceId: "dev-1" },
+      },
+    );
+    const editor = createHeadlessEditor({ initialDocument: doc });
+    editor.execute(
+      createSetRotationRuleCommand("pump-1", {
+        enabled: true,
+        direction: "clockwise",
+        rpm: 30,
+        pivotX: 50,
+        pivotY: 50,
+        target: { kind: "impeller", partId: "impeller-1", version: "1" },
+        feedback: { propertyId: "runningStatus", running: 42 },
+      }),
+    );
+
+    const conflict = prepareMotionRotationSetForAgent(
+      { document: editor.getSnapshot().document, materials, lookupDevice: lookup },
+      {
+        targetId: "pump-1",
+        operation: "update",
+        rule: { feedback: { propertyId: "runningStatus", running: 42 } },
+        clearFields: ["feedback"],
+      },
+    );
+    expect(conflict).toMatchObject({ ok: false, error: { code: "invalid_motion_rule" } });
+
+    const missingValveParam = prepareMotionPresetApplyForAgent(
+      { document: editor.getSnapshot().document, materials, lookupDevice: lookup },
+      {
+        targetId: "valve-1",
+        source: { kind: "builtin", preset: "valve_percent" },
+      },
+    );
+    expect(missingValveParam).toMatchObject({
+      ok: false,
+      error: { code: "missing_motion_field" },
+    });
+  });
 });
