@@ -6,6 +6,7 @@ import {
   MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION,
   MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION,
   MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION,
+  MOTION_SCENARIO_AGENT_TOOL_CATALOG_VERSION,
   MOTION_PERSISTENT_CANVAS_TOOL_NAMES,
   MOTION_READ_ONLY_EDITOR_TOOL_NAMES,
   PERSISTENT_CANVAS_TOOL_NAMES,
@@ -15,10 +16,12 @@ import {
   agentEditorToolCallV5Schema,
   agentEditorToolCallV6Schema,
   agentEditorToolCallV7Schema,
+  agentEditorToolCallV8Schema,
   agentEditorToolResultSchema,
   agentEditorToolResultV5Schema,
   agentEditorToolResultV6Schema,
   agentEditorToolResultV7Schema,
+  agentEditorToolResultV8Schema,
   agentToolAffectedObjectCount,
   isPersistentCanvasToolCall,
   isReadOnlyEditorToolCall,
@@ -26,10 +29,12 @@ import {
   parseAgentEditorToolCallV5,
   parseAgentEditorToolCallV6,
   parseAgentEditorToolCallV7,
+  parseAgentEditorToolCallV8,
   parseAgentEditorToolResult,
   parseAgentEditorToolResultV5,
   parseAgentEditorToolResultV6,
   parseAgentEditorToolResultV7,
+  parseAgentEditorToolResultV8,
   persistentCanvasToolTargetIds,
 } from "../index";
 
@@ -96,14 +101,15 @@ const motionCalls = [
   },
 ] as const;
 
-describe("active Agent tool catalog v7 motion inspection, edit & batch contracts", () => {
-  it("activates catalog v7 with read-only + persistent motion batch tools and preserves v4/v5/v6 constants", () => {
+describe("active Agent tool catalog v8 motion inspection, edit, batch & scenario contracts", () => {
+  it("activates catalog v8 with read-only + persistent motion scenario tools and preserves v4/v5/v6/v7 constants", () => {
     expect(AGENT_PROTOCOL_VERSION).toBe(1);
     expect(TOPOLOGY_AGENT_TOOL_CATALOG_VERSION).toBe(4);
     expect(MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION).toBe(5);
     expect(MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION).toBe(6);
     expect(MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION).toBe(7);
-    expect(AGENT_TOOL_CATALOG_VERSION).toBe(7);
+    expect(MOTION_SCENARIO_AGENT_TOOL_CATALOG_VERSION).toBe(8);
+    expect(AGENT_TOOL_CATALOG_VERSION).toBe(8);
 
     expect(agentEditorToolCallV5Schema).toBe(agentEditorToolCallSchema);
     expect(agentEditorToolResultV5Schema).toBe(agentEditorToolResultSchema);
@@ -111,6 +117,8 @@ describe("active Agent tool catalog v7 motion inspection, edit & batch contracts
     expect(agentEditorToolResultV6Schema).toBe(agentEditorToolResultSchema);
     expect(agentEditorToolCallV7Schema).toBe(agentEditorToolCallSchema);
     expect(agentEditorToolResultV7Schema).toBe(agentEditorToolResultSchema);
+    expect(agentEditorToolCallV8Schema).toBe(agentEditorToolCallSchema);
+    expect(agentEditorToolResultV8Schema).toBe(agentEditorToolResultSchema);
 
     for (const toolName of MOTION_READ_ONLY_EDITOR_TOOL_NAMES) {
       expect(READ_ONLY_EDITOR_TOOL_NAMES).toContain(toolName);
@@ -802,6 +810,379 @@ describe("active Agent tool catalog v7 motion inspection, edit & batch contracts
           kind: "preset",
           expectedRevision: 4,
           fencingToken: 9,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+  });
+
+  it("parses Catalog v8 motion.scenario.preview, motion.sequence.apply, and motion.scenario.save with exact target impact", () => {
+    const previewSequenceCall = {
+      toolCallId: "motion-scenario-preview-seq-1",
+      name: "motion.scenario.preview",
+      arguments: {
+        plan: {
+          kind: "sequence",
+          steps: [
+            {
+              targetId: "pump-1",
+              duration: 800,
+              cycles: 2,
+              groups: ["process", "pump-line"],
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "running",
+                  kind: "number",
+                  value: 1,
+                },
+              ],
+            },
+            {
+              targetId: "pipe-1",
+              duration: 500,
+              after: "pump-1",
+              relation: "start",
+              delay: 500,
+              groups: ["process", "pump-line"],
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "speed",
+                  kind: "number",
+                  value: 0,
+                  keyframes: [
+                    { at: 250, value: 40, easing: { x1: 0.2, y1: 0, x2: 0.8, y2: 1 } },
+                    { at: 500, value: 80, easing: "easeOut" },
+                  ],
+                },
+              ],
+            },
+            {
+              targetId: "valve-1",
+              duration: 800,
+              after: "pipe-1",
+              relation: "event",
+              signal: "open",
+              timeoutMs: 2000,
+              onTimeout: "continue",
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "valve",
+                  propertyId: "opening",
+                  kind: "number",
+                  value: 80,
+                },
+              ],
+            },
+          ],
+          clearTargetIds: ["legacy-1"],
+        },
+      },
+    } as const;
+    const parsedPreviewSeq = parseAgentEditorToolCallV8(previewSequenceCall);
+    expect(parsedPreviewSeq).toEqual(previewSequenceCall);
+    expect(isReadOnlyEditorToolCall(parsedPreviewSeq)).toBe(true);
+    expect(isPersistentCanvasToolCall(parsedPreviewSeq)).toBe(false);
+
+    const previewScenarioCall = {
+      toolCallId: "motion-scenario-preview-scn-1",
+      name: "motion.scenario.preview",
+      arguments: {
+        plan: {
+          kind: "scenario",
+          name: "故障恢复演示",
+          overwriteExisting: false,
+          frames: [
+            {
+              at: 0,
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "running",
+                  kind: "number",
+                  value: 1,
+                },
+              ],
+            },
+            {
+              at: 1000,
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "running",
+                  kind: "offline",
+                  value: null,
+                },
+                {
+                  connectionId: "station",
+                  deviceId: "pipe",
+                  propertyId: "speed",
+                  kind: "expired",
+                  value: null,
+                },
+                {
+                  connectionId: "station",
+                  deviceId: "valve",
+                  propertyId: "alarm",
+                  kind: "bad",
+                  value: null,
+                },
+              ],
+            },
+            {
+              at: 2500,
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "running",
+                  kind: "number",
+                  value: 1,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    } as const;
+    expect(parseAgentEditorToolCallV8(previewScenarioCall)).toEqual(previewScenarioCall);
+
+    const applySequenceCall = {
+      toolCallId: "motion-sequence-apply-1",
+      name: "motion.sequence.apply",
+      arguments: {
+        steps: previewSequenceCall.arguments.plan.steps,
+        clearTargetIds: ["legacy-1", "pump-1"],
+        expectedRevision: 6,
+        fencingToken: 12,
+      },
+    } as const;
+    const parsedApplySeq = parseAgentEditorToolCallV8(applySequenceCall);
+    expect(parsedApplySeq).toEqual(applySequenceCall);
+    expect(isPersistentCanvasToolCall(parsedApplySeq)).toBe(true);
+    expect(persistentCanvasToolTargetIds(parsedApplySeq)).toEqual([
+      "legacy-1",
+      "pipe-1",
+      "pump-1",
+      "valve-1",
+    ]);
+    expect(agentToolAffectedObjectCount(parsedApplySeq)).toBe(4);
+
+    const saveScenarioCall = {
+      toolCallId: "motion-scenario-save-1",
+      name: "motion.scenario.save",
+      arguments: {
+        name: "故障恢复演示",
+        frames: previewScenarioCall.arguments.plan.frames,
+        overwriteExisting: true,
+        expectedRevision: 7,
+        fencingToken: 12,
+      },
+    } as const;
+    const parsedSaveScn = parseAgentEditorToolCallV8(saveScenarioCall);
+    expect(parsedSaveScn).toEqual(saveScenarioCall);
+    expect(isPersistentCanvasToolCall(parsedSaveScn)).toBe(true);
+    expect(persistentCanvasToolTargetIds(parsedSaveScn)).toEqual([]);
+    expect(agentToolAffectedObjectCount(parsedSaveScn)).toBe(1);
+
+    const marker = {
+      isSimulated: true,
+      source: "artificial_inputs",
+      canvasPurpose: "training",
+      liveSnapshotIncluded: false,
+      deviceControlAllowed: false,
+      label: "模拟演示（仅人工输入，不保存现场快照、不控制设备）",
+    } as const;
+
+    const previewSeqResult = {
+      toolCallId: "motion-scenario-preview-seq-1",
+      name: "motion.scenario.preview",
+      status: "noop",
+      summary: "序列预检通过：3 个步骤，总时长 1300 ms。",
+      data: {
+        documentRevision: 6,
+        kind: "sequence",
+        valid: true,
+        simulationMarker: marker,
+        issues: [],
+        durationMs: 1300,
+        openEnded: false,
+        affectedNodeIds: ["legacy-1", "pipe-1", "pump-1", "valve-1"],
+        sequenceTimeline: [
+          {
+            targetId: "pump-1",
+            targetName: "循环泵",
+            startAt: 0,
+            endAt: 1600,
+            duration: 800,
+            cycles: 2,
+            groups: ["process", "pump-line"],
+            waiting: false,
+          },
+        ],
+        waitingSignals: { conditions: [], events: ["open"] },
+        impact: {
+          affectedObjectCount: 4,
+          documentObjectCount: 4,
+          documentFraction: 1,
+          requiresApproval: true,
+          approvalReasons: ["at_least_3_and_quarter_document", "clears_existing_sequence_steps"],
+        },
+      },
+    } as const;
+    expect(parseAgentEditorToolResultV8(previewSeqResult)).toEqual(previewSeqResult);
+
+    const applySeqResult = {
+      toolCallId: "motion-sequence-apply-1",
+      name: "motion.sequence.apply",
+      status: "changed",
+      summary: "已应用 3 个模拟序列步骤。",
+      data: {
+        previousDocumentRevision: 6,
+        documentRevision: 7,
+        simulationMarker: marker,
+        appliedTargetIds: ["pump-1", "pipe-1", "valve-1"],
+        clearedTargetIds: ["legacy-1"],
+        stepCount: 3,
+        durationMs: 1300,
+        openEnded: false,
+        timeline: previewSeqResult.data.sequenceTimeline,
+        waitingSignals: { conditions: [], events: ["open"] },
+        warnings: [],
+      },
+    } as const;
+    expect(parseAgentEditorToolResultV8(applySeqResult)).toEqual(applySeqResult);
+
+    const saveScnResult = {
+      toolCallId: "motion-scenario-save-1",
+      name: "motion.scenario.save",
+      status: "changed",
+      summary: "已保存模拟场景「故障恢复演示」。",
+      data: {
+        previousDocumentRevision: 7,
+        documentRevision: 8,
+        simulationMarker: marker,
+        name: "故障恢复演示",
+        overwroteExisting: true,
+        frameCount: 3,
+        durationMs: 2500,
+        affectedNodeIds: ["pipe-1", "pump-1", "valve-1"],
+        timeline: [
+          {
+            frameIndex: 0,
+            at: 0,
+            inputCount: 1,
+            faultKinds: [],
+            targetNodeIds: ["pump-1"],
+          },
+          {
+            frameIndex: 1,
+            at: 1000,
+            inputCount: 3,
+            faultKinds: ["offline", "expired", "bad"],
+            targetNodeIds: ["pipe-1", "pump-1", "valve-1"],
+          },
+        ],
+      },
+    } as const;
+    expect(parseAgentEditorToolResultV8(saveScnResult)).toEqual(saveScnResult);
+
+    // Reject extra live-snapshot / device-control / sampled fields.
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-scn-sampled",
+        name: "motion.scenario.save",
+        arguments: {
+          name: "bad",
+          frames: [
+            {
+              at: 0,
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "running",
+                  kind: "number",
+                  value: 1,
+                  sampled: true,
+                },
+              ],
+            },
+          ],
+          expectedRevision: 1,
+          fencingToken: 1,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-scn-live",
+        name: "motion.scenario.save",
+        arguments: {
+          name: "bad",
+          liveSnapshot: true,
+          frames: [
+            {
+              at: 0,
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "running",
+                  kind: "number",
+                  value: 1,
+                },
+              ],
+            },
+          ],
+          expectedRevision: 1,
+          fencingToken: 1,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-seq-command",
+        name: "motion.sequence.apply",
+        arguments: {
+          deviceCommand: "start_pump",
+          steps: [],
+          expectedRevision: 1,
+          fencingToken: 1,
+        },
+      }),
+    ).toThrowError(/Agent editor tool call/);
+
+    expect(() =>
+      parseAgentEditorToolCall({
+        toolCallId: "bad-bezier",
+        name: "motion.sequence.apply",
+        arguments: {
+          steps: [
+            {
+              targetId: "pipe-1",
+              duration: 500,
+              inputs: [
+                {
+                  connectionId: "station",
+                  deviceId: "pump",
+                  propertyId: "speed",
+                  kind: "number",
+                  value: 0,
+                  keyframes: [{ at: 500, value: 80, easing: { x1: 1.5, y1: 0, x2: 0.5, y2: 1 } }],
+                },
+              ],
+            },
+          ],
+          expectedRevision: 1,
+          fencingToken: 1,
         },
       }),
     ).toThrowError(/Agent editor tool call/);

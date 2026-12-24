@@ -285,4 +285,108 @@ describe("Agent Risk Policy", () => {
     );
     expect(isActionProposalCurrent(proposal, call, 8)).toBe(false);
   });
+
+  it("enforces confirmation thresholds, clearTargetIds, and overwriteExisting escalations for Catalog v8 scenario tools", () => {
+    const step = (targetId: string) => ({
+      targetId,
+      duration: 500,
+      inputs: [
+        {
+          connectionId: "station",
+          deviceId: "pump",
+          propertyId: "t",
+          kind: "number" as const,
+          value: 1,
+        },
+      ],
+    });
+    const seqCall = (
+      targetIds: string[],
+      clearTargetIds?: string[],
+    ): Extract<AgentEditorToolCall, { name: "motion.sequence.apply" }> => ({
+      toolCallId: "seq-1",
+      name: "motion.sequence.apply",
+      arguments: {
+        steps: targetIds.map(step),
+        ...(clearTargetIds ? { clearTargetIds } : {}),
+        expectedRevision: 3,
+        fencingToken: 5,
+      },
+    });
+
+    // >= 10 objects triggers approval
+    expect(
+      evaluateAgentToolRisk(seqCall(ids(9)), { documentObjectCount: 100, documentRevision: 3 }),
+    ).toMatchObject({ decision: "auto", affectedObjectCount: 9 });
+    expect(
+      evaluateAgentToolRisk(seqCall(ids(10)), { documentObjectCount: 100, documentRevision: 3 }),
+    ).toMatchObject({ decision: "approval_required", affectedObjectCount: 10 });
+
+    // >= 3 and >= 25% triggers approval
+    expect(
+      evaluateAgentToolRisk(seqCall(ids(3)), { documentObjectCount: 12, documentRevision: 3 }),
+    ).toMatchObject({
+      decision: "approval_required",
+      affectedObjectCount: 3,
+      documentFraction: 0.25,
+    });
+    expect(
+      evaluateAgentToolRisk(seqCall(ids(3)), { documentObjectCount: 13, documentRevision: 3 }),
+    ).toMatchObject({ decision: "auto", affectedObjectCount: 3 });
+
+    // clearTargetIds always escalates even for a single node
+    expect(
+      evaluateAgentToolRisk(seqCall(["node-1"], ["node-2"]), {
+        documentObjectCount: 50,
+        documentRevision: 3,
+      }),
+    ).toMatchObject({ decision: "approval_required", affectedObjectCount: 2 });
+
+    // scenario.save auto for new scenario, approval_required for overwriteExisting: true
+    const scnCall = (
+      overwriteExisting?: boolean,
+    ): Extract<AgentEditorToolCall, { name: "motion.scenario.save" }> => ({
+      toolCallId: "scn-1",
+      name: "motion.scenario.save",
+      arguments: {
+        name: "故障恢复",
+        frames: [
+          {
+            at: 0,
+            inputs: [
+              {
+                connectionId: "station",
+                deviceId: "pump",
+                propertyId: "t",
+                kind: "number",
+                value: 1,
+              },
+            ],
+          },
+        ],
+        ...(overwriteExisting === undefined ? {} : { overwriteExisting }),
+        expectedRevision: 3,
+        fencingToken: 5,
+      },
+    });
+    expect(
+      evaluateAgentToolRisk(scnCall(false), { documentObjectCount: 2, documentRevision: 3 }),
+    ).toMatchObject({ decision: "auto", affectedObjectCount: 1 });
+    expect(
+      evaluateAgentToolRisk(scnCall(true), { documentObjectCount: 50, documentRevision: 3 }),
+    ).toMatchObject({ decision: "approval_required", affectedObjectCount: 1 });
+
+    // Proposal invalidates on target/argument/revision tampering
+    const proposal = createActionProposal(
+      seqCall(ids(3)),
+      { documentObjectCount: 12, documentRevision: 3 },
+      "prop-seq-1",
+    );
+    expect(isActionProposalCurrent(proposal, seqCall(ids(3)), 3)).toBe(true);
+    expect(isActionProposalCurrent(proposal, seqCall(["node-1", "node-2", "node-4"]), 3)).toBe(
+      false,
+    );
+    expect(isActionProposalCurrent(proposal, seqCall(ids(3), ["node-9"]), 3)).toBe(false);
+    expect(isActionProposalCurrent(proposal, seqCall(ids(3)), 4)).toBe(false);
+  });
 });

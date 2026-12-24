@@ -1750,7 +1750,8 @@ export function createEditorToolExecutor<TDocument>(
           | "motion.rules.find"
           | "motion.fields.list"
           | "motion.templates.list"
-          | "motion.batch.preview";
+          | "motion.batch.preview"
+          | "motion.scenario.preview";
       }
     >,
     status: "failed" | "rejected",
@@ -2173,6 +2174,43 @@ export function createEditorToolExecutor<TDocument>(
     });
   }
 
+  function previewMotionScenario(
+    toolCall: Extract<AgentEditorToolCall, { name: "motion.scenario.preview" }>,
+  ): AgentEditorToolResult {
+    const motionPort = options.port.motion;
+    if (!motionPort?.previewScenario) {
+      return motionError(
+        toolCall,
+        "failed",
+        "motion_scenario_preview_unavailable",
+        "当前编辑器未提供联动演示/模拟场景预检能力。",
+        "Motion scenario preview port is not available.",
+      );
+    }
+    const current = snapshot();
+    const preview = motionPort.previewScenario(toolCall.arguments.plan);
+    if (!preview.ok) {
+      return motionError(
+        toolCall,
+        preview.status,
+        preview.error.code,
+        preview.error.message,
+        preview.error.message,
+        preview.error.details,
+      );
+    }
+    return parseAgentEditorToolResult({
+      toolCallId: toolCall.toolCallId,
+      name: toolCall.name,
+      status: "noop",
+      summary: preview.summary,
+      data: {
+        documentRevision: current.documentRevision,
+        ...structuredClone(preview.data),
+      },
+    });
+  }
+
   function canWrite(): boolean {
     return options.port.canWrite?.() ?? true;
   }
@@ -2187,7 +2225,9 @@ export function createEditorToolExecutor<TDocument>(
           | "motion.preset.apply"
           | "motion.rule.delete"
           | "motion.preset.save"
-          | "motion.batch.apply";
+          | "motion.batch.apply"
+          | "motion.sequence.apply"
+          | "motion.scenario.save";
       }
     >,
     batchId: string,
@@ -2256,6 +2296,32 @@ export function createEditorToolExecutor<TDocument>(
         },
       };
     }
+    if (toolCall.name === "motion.sequence.apply") {
+      const { expectedRevision: _r, fencingToken: _t, ...args } = toolCall.arguments;
+      void _r;
+      void _t;
+      return {
+        command: { kind: "motion.sequence.apply", batchId, ...args },
+        summaries: {
+          changed: `已应用 ${args.steps.length} 个模拟演示序列步骤。`,
+          noop: `模拟演示序列无变化。`,
+          failed: `无法应用模拟演示序列。`,
+        },
+      };
+    }
+    if (toolCall.name === "motion.scenario.save") {
+      const { expectedRevision: _r, fencingToken: _t, ...args } = toolCall.arguments;
+      void _r;
+      void _t;
+      return {
+        command: { kind: "motion.scenario.save", batchId, ...args },
+        summaries: {
+          changed: `已保存模拟场景「${args.name}」。`,
+          noop: `模拟场景「${args.name}」无变化。`,
+          failed: `无法保存模拟场景「${args.name}」。`,
+        },
+      };
+    }
     const { expectedRevision: _r, fencingToken: _t, ...args } = toolCall.arguments;
     void _r;
     void _t;
@@ -2279,7 +2345,9 @@ export function createEditorToolExecutor<TDocument>(
           | "motion.preset.apply"
           | "motion.rule.delete"
           | "motion.preset.save"
-          | "motion.batch.apply";
+          | "motion.batch.apply"
+          | "motion.sequence.apply"
+          | "motion.scenario.save";
       }
     >,
     context: AgentClientToolExecutionContext,
@@ -2409,6 +2477,70 @@ export function createEditorToolExecutor<TDocument>(
         },
       });
     }
+    if (toolCall.name === "motion.sequence.apply") {
+      const seqOutput =
+        execution.status === "changed" || execution.status === "no-op"
+          ? execution.output?.motionSequenceApply
+          : undefined;
+      if (!seqOutput) {
+        return parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "failed",
+          summary: summaries.failed,
+          data: {
+            documentRevision,
+            error: {
+              code: "motion_sequence_apply_incomplete",
+              message: "Missing sequence apply output from editor port.",
+            },
+          },
+        });
+      }
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: execution.status === "changed" ? "changed" : "noop",
+        summary: execution.status === "changed" ? summaries.changed : summaries.noop,
+        data: {
+          previousDocumentRevision: beforeRevision,
+          documentRevision,
+          ...structuredClone(seqOutput),
+        },
+      });
+    }
+    if (toolCall.name === "motion.scenario.save") {
+      const scnOutput =
+        execution.status === "changed" || execution.status === "no-op"
+          ? execution.output?.motionScenarioSave
+          : undefined;
+      if (!scnOutput) {
+        return parseAgentEditorToolResult({
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "failed",
+          summary: summaries.failed,
+          data: {
+            documentRevision,
+            error: {
+              code: "motion_scenario_save_incomplete",
+              message: "Missing scenario save output from editor port.",
+            },
+          },
+        });
+      }
+      return parseAgentEditorToolResult({
+        toolCallId: toolCall.toolCallId,
+        name: toolCall.name,
+        status: execution.status === "changed" ? "changed" : "noop",
+        summary: execution.status === "changed" ? summaries.changed : summaries.noop,
+        data: {
+          previousDocumentRevision: beforeRevision,
+          documentRevision,
+          ...structuredClone(scnOutput),
+        },
+      });
+    }
     const motionOutput = execution.status === "changed" ? execution.output?.motion : undefined;
     return parseAgentEditorToolResult({
       toolCallId: toolCall.toolCallId,
@@ -2456,13 +2588,16 @@ export function createEditorToolExecutor<TDocument>(
     if (toolCall.name === "motion.fields.list") return listMotionFields(toolCall);
     if (toolCall.name === "motion.templates.list") return listMotionTemplates(toolCall);
     if (toolCall.name === "motion.batch.preview") return previewMotionBatch(toolCall);
+    if (toolCall.name === "motion.scenario.preview") return previewMotionScenario(toolCall);
     if (
       toolCall.name === "motion.rotation.set" ||
       toolCall.name === "motion.style.upsert" ||
       toolCall.name === "motion.preset.apply" ||
       toolCall.name === "motion.rule.delete" ||
       toolCall.name === "motion.preset.save" ||
-      toolCall.name === "motion.batch.apply"
+      toolCall.name === "motion.batch.apply" ||
+      toolCall.name === "motion.sequence.apply" ||
+      toolCall.name === "motion.scenario.save"
     ) {
       return executeMotionMutation(toolCall, context);
     }

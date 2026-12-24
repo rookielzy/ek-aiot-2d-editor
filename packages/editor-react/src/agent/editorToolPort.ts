@@ -41,8 +41,11 @@ import {
   prepareMotionPresetSaveForAgent,
   prepareMotionRotationSetForAgent,
   prepareMotionRuleDeleteForAgent,
+  prepareMotionScenarioSaveForAgent,
+  prepareMotionSequenceApplyForAgent,
   prepareMotionStyleUpsertForAgent,
   previewMotionBatchForAgent,
+  previewMotionScenarioForAgent,
   projectConnectionPortPose,
   selectClipboardSubgraph,
   type DataDeviceRealtimeItem,
@@ -56,6 +59,9 @@ import {
   type MotionBatchPreviewInput,
   type MotionPresetApplyInputSource,
   type MotionReport,
+  type MotionScenarioPlanInput,
+  type MotionScenarioSaveInput,
+  type MotionSequenceApplyInput,
   type MotionSources,
   type ReadingDiagnostic,
   type RotationRule,
@@ -167,7 +173,12 @@ type PreparedMotionCommand<TOutput> =
   | { ok: false; error: MotionAgentMutationError };
 
 function executePreparedMotionCommand<
-  TKey extends "motion" | "motionPresetSave" | "motionBatchApply",
+  TKey extends
+    | "motion"
+    | "motionPresetSave"
+    | "motionBatchApply"
+    | "motionSequenceApply"
+    | "motionScenarioSave",
 >(
   controller: EditorController,
   options: ReturnType<typeof historyOptions>,
@@ -190,6 +201,12 @@ function executePreparedMotionCommand<
   }
   if (prepared.noop || !prepared.command) return { status: "no-op" };
   const result = normalizeCommandResult(controller.actions.execute(prepared.command, options));
+  if (result.status === "no-op") {
+    return {
+      status: "no-op",
+      output: { [outputKey]: structuredClone(prepared.output) },
+    };
+  }
   if (result.status !== "changed") return result;
   return {
     status: "changed",
@@ -243,6 +260,31 @@ function executeControllerCommand(
         ...(command.skippedSubscribers === undefined
           ? {}
           : { skippedSubscribers: command.skippedSubscribers }),
+      }),
+    );
+  }
+  if (command.kind === "motion.sequence.apply") {
+    return executePreparedMotionCommand(
+      controller,
+      options,
+      "motionSequenceApply",
+      prepareMotionSequenceApplyForAgent(motionMutationContext(), {
+        steps: command.steps as MotionSequenceApplyInput["steps"],
+        ...(command.clearTargetIds === undefined ? {} : { clearTargetIds: command.clearTargetIds }),
+      }),
+    );
+  }
+  if (command.kind === "motion.scenario.save") {
+    return executePreparedMotionCommand(
+      controller,
+      options,
+      "motionScenarioSave",
+      prepareMotionScenarioSaveForAgent(motionMutationContext(), {
+        name: command.name,
+        frames: command.frames as MotionScenarioSaveInput["frames"],
+        ...(command.overwriteExisting === undefined
+          ? {}
+          : { overwriteExisting: command.overwriteExisting }),
       }),
     );
   }
@@ -623,6 +665,8 @@ export function createReactEditorToolPort(
       listTemplates: (filter) => listMotionTemplatesForAgent(motionContext(), filter),
       previewBatch: (input) =>
         previewMotionBatchForAgent(motionContext(), input as MotionBatchPreviewInput),
+      previewScenario: (input) =>
+        previewMotionScenarioForAgent(motionContext(), input as MotionScenarioPlanInput),
     },
     executeCommand: (command) => {
       if (command.kind !== "selection.set" && !(options.canWrite?.() ?? true)) {

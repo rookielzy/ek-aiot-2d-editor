@@ -21,8 +21,11 @@ import {
   prepareMotionPresetSaveForAgent,
   prepareMotionRotationSetForAgent,
   prepareMotionRuleDeleteForAgent,
+  prepareMotionScenarioSaveForAgent,
+  prepareMotionSequenceApplyForAgent,
   prepareMotionStyleUpsertForAgent,
   previewMotionBatchForAgent,
+  previewMotionScenarioForAgent,
   projectConnectionPortPose,
   type DataDeviceRealtimeItem,
   type DocumentCommand,
@@ -32,6 +35,9 @@ import {
   type MotionBatchPreviewInput,
   type MotionPresetApplyInputSource,
   type MotionReport,
+  type MotionScenarioPlanInput,
+  type MotionScenarioSaveInput,
+  type MotionSequenceApplyInput,
   type MotionSources,
   type ReadingDiagnostic,
   type RotationRule,
@@ -184,7 +190,12 @@ type PreparedMotionCommand<TOutput> =
   | { ok: false; error: MotionAgentMutationError };
 
 function executePreparedMotionCommand<
-  TKey extends "motion" | "motionPresetSave" | "motionBatchApply",
+  TKey extends
+    | "motion"
+    | "motionPresetSave"
+    | "motionBatchApply"
+    | "motionSequenceApply"
+    | "motionScenarioSave",
 >(
   store: VueEditorToolStore,
   batchId: string,
@@ -209,6 +220,12 @@ function executePreparedMotionCommand<
   const result = normalizeCommandResult(
     store.executeMotionCommand(prepared.command, { history: historyMetadata(batchId) }),
   );
+  if (result.status === "no-op") {
+    return {
+      status: "no-op",
+      output: { [outputKey]: structuredClone(prepared.output) },
+    };
+  }
   if (result.status !== "changed") return result;
   return {
     status: "changed",
@@ -256,6 +273,31 @@ function executeStoreCommand(
         ...(command.skippedSubscribers === undefined
           ? {}
           : { skippedSubscribers: command.skippedSubscribers }),
+      }),
+    );
+  }
+  if (command.kind === "motion.sequence.apply") {
+    return executePreparedMotionCommand(
+      store,
+      command.batchId,
+      "motionSequenceApply",
+      prepareMotionSequenceApplyForAgent(motionMutationContext(), {
+        steps: command.steps as MotionSequenceApplyInput["steps"],
+        ...(command.clearTargetIds === undefined ? {} : { clearTargetIds: command.clearTargetIds }),
+      }),
+    );
+  }
+  if (command.kind === "motion.scenario.save") {
+    return executePreparedMotionCommand(
+      store,
+      command.batchId,
+      "motionScenarioSave",
+      prepareMotionScenarioSaveForAgent(motionMutationContext(), {
+        name: command.name,
+        frames: command.frames as MotionScenarioSaveInput["frames"],
+        ...(command.overwriteExisting === undefined
+          ? {}
+          : { overwriteExisting: command.overwriteExisting }),
       }),
     );
   }
@@ -550,6 +592,8 @@ export function createVueEditorToolPort(
       listTemplates: (filter) => listMotionTemplatesForAgent(motionContext(), filter),
       previewBatch: (input) =>
         previewMotionBatchForAgent(motionContext(), input as MotionBatchPreviewInput),
+      previewScenario: (input) =>
+        previewMotionScenarioForAgent(motionContext(), input as MotionScenarioPlanInput),
     },
     executeCommand: (command) => {
       if (command.kind !== "selection.set" && !(options.canWrite?.() ?? true)) {

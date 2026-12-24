@@ -1595,4 +1595,284 @@ describe("Agent Client Core public lifecycle", () => {
     expect(executedIds.length).toBe(executedCountBeforeSteer);
     client.dispose();
   });
+
+  it("enforces approval gates, stale revision checks, commit rollback, receipts, and batch undo for Catalog v8 scenario tools", async () => {
+    const transport = new FakeAgentTransport();
+    let revision = 4;
+    let commitShouldFail = false;
+    let batchTipActive = false;
+    const executedIds: string[] = [];
+    const marker = {
+      isSimulated: true as const,
+      source: "artificial_inputs" as const,
+      canvasPurpose: "training" as const,
+      liveSnapshotIncluded: false as const,
+      deviceControlAllowed: false as const,
+      label: "模拟演示（仅人工输入，不保存现场快照、不控制设备）",
+    };
+    const undoBatch = vi.fn(() => {
+      if (!batchTipActive) return false;
+      batchTipActive = false;
+      return true;
+    });
+    const rollbackLatestBatchEntry = vi.fn(() => true);
+    const execute = vi.fn((toolCall: AgentEditorToolCall) => {
+      executedIds.push(toolCall.toolCallId);
+      if (toolCall.name === "motion.sequence.apply") {
+        revision += 1;
+        batchTipActive = true;
+        return {
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "changed" as const,
+          summary: "已应用模拟演示序列。",
+          data: {
+            previousDocumentRevision: revision - 1,
+            documentRevision: revision,
+            simulationMarker: marker,
+            appliedTargetIds: toolCall.arguments.steps.map((s) => s.targetId),
+            clearedTargetIds: toolCall.arguments.clearTargetIds ?? [],
+            stepCount: toolCall.arguments.steps.length,
+            durationMs: 500,
+            openEnded: false,
+            timeline: [],
+            waitingSignals: { conditions: [], events: [] },
+            warnings: [],
+          },
+        };
+      }
+      if (toolCall.name === "motion.scenario.save") {
+        revision += 1;
+        batchTipActive = true;
+        return {
+          toolCallId: toolCall.toolCallId,
+          name: toolCall.name,
+          status: "changed" as const,
+          summary: `已保存模拟场景「${toolCall.arguments.name}」。`,
+          data: {
+            previousDocumentRevision: revision - 1,
+            documentRevision: revision,
+            simulationMarker: marker,
+            name: toolCall.arguments.name,
+            overwroteExisting: Boolean(toolCall.arguments.overwriteExisting),
+            frameCount: toolCall.arguments.frames.length,
+            durationMs: 0,
+            affectedNodeIds: [],
+            timeline: [],
+          },
+        };
+      }
+      throw new Error(`Unexpected tool ${toolCall.name}`);
+    });
+    const commitAgentDocument = vi.fn(async () => {
+      if (commitShouldFail) throw new Error("host write failed");
+      return { commitId: `commit-${revision}`, revision };
+    });
+
+    const client = createAgentClient({
+      config: {
+        ...config(transport),
+        documentCommitAdapter: { commitAgentDocument },
+      },
+      toolPort: {
+        execute,
+        canWrite: () => true,
+        getDocumentRevision: () => revision,
+        getDocumentNodeCount: () => 4,
+        exportDocument: () => ({ revision }),
+        restoreDocument: () => true,
+        rollbackLatestBatchEntry,
+        canUndoBatch: () => batchTipActive,
+        undoBatch,
+        clearHighlights: () => {},
+      },
+      ownerId: "owner-scenario",
+      clock: () => new Date("2026-12-24T00:00:00.000Z"),
+    });
+
+    await client.start();
+    transport.subscriber?.onItem(
+      event("sc-1", "cursor-1", "conversation.created", { title: "演示会话" }),
+    );
+    transport.subscriber?.onItem(event("sc-2", "cursor-2", "conversation.selected", {}));
+    transport.subscriber?.onItem(
+      event("sc-3", "cursor-3", "write_lease.acquired", {
+        ownerId: "owner-scenario",
+        fencingToken: 9,
+        renewedAt: "2026-12-24T00:00:00.000Z",
+        expiresAt: "2026-12-24T01:00:00.000Z",
+      }),
+    );
+
+    const step = (targetId: string) => ({
+      targetId,
+      duration: 500,
+      inputs: [
+        {
+          connectionId: "station",
+          deviceId: "pump",
+          propertyId: "t",
+          kind: "number" as const,
+          value: 1,
+        },
+      ],
+    });
+    const largeSeqCall = {
+      toolCallId: "tc-seq-3",
+      name: "motion.sequence.apply",
+      arguments: {
+        steps: [step("pump-1"), step("pipe-1"), step("valve-1")],
+        expectedRevision: 4,
+        fencingToken: 9,
+      },
+    } as const;
+
+    // 1. 3/4 >= 25% requests approval; rejecting prevents execution
+    transport.subscriber?.onItem(
+      event("sc-4", "cursor-4", "turn.started", { status: "running" }, "turn-seq-reject"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "sc-5",
+        "cursor-5",
+        "tool_call.requested",
+        { summary: "应用 3 步演示", argumentsHash: "1".repeat(64), toolCall: largeSeqCall },
+        "turn-seq-reject",
+      ),
+    );
+    await vi.waitFor(() => expect(client.getSnapshot().pendingApproval).toBeDefined());
+    await client.rejectActionProposal();
+    expect(executedIds).toEqual([]);
+
+    // 2. Approved overwriteExisting scenario succeeds with receipt, then stale revision blocks late execution
+    const overwriteCall = {
+      toolCallId: "tc-scn-ow",
+      name: "motion.scenario.save",
+      arguments: {
+        name: "故障演示",
+        frames: [{ at: 0, inputs: step("pump-1").inputs }],
+        overwriteExisting: true,
+        expectedRevision: 4,
+        fencingToken: 9,
+      },
+    } as const;
+    transport.subscriber?.onItem(
+      event("sc-6", "cursor-6", "turn.started", { status: "running" }, "turn-scn-ow"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "sc-7",
+        "cursor-7",
+        "tool_call.requested",
+        { summary: "覆盖保存场景", argumentsHash: "2".repeat(64), toolCall: overwriteCall },
+        "turn-scn-ow",
+      ),
+    );
+    await vi.waitFor(() => expect(client.getSnapshot().pendingApproval).toBeDefined());
+    const owProposal = client.getSnapshot().pendingApproval!.proposal;
+    transport.subscriber?.onItem(
+      event(
+        "sc-7b",
+        "cursor-7b",
+        "tool_call.approval_resolved",
+        {
+          proposalId: owProposal.proposalId,
+          toolCallId: overwriteCall.toolCallId,
+          decision: "approved",
+        },
+        "turn-scn-ow",
+      ),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "sc-8",
+        "cursor-8",
+        "tool_call.requested",
+        {
+          summary: "已批准覆盖",
+          approvedProposalId: owProposal.proposalId,
+          argumentsHash: "2".repeat(64),
+          toolCall: overwriteCall,
+        },
+        "turn-scn-ow",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.receipt" && cmd.payload.receipt.toolCallId === "tc-scn-ow",
+        ),
+      ).toBe(true),
+    );
+    expect(executedIds).toEqual(["tc-scn-ow"]);
+
+    // 3. Host commit failure rolls back and discloses document_commit_failed
+    commitShouldFail = true;
+    const failSeqCall = {
+      toolCallId: "tc-seq-fail",
+      name: "motion.sequence.apply",
+      arguments: {
+        steps: [step("pump-1")],
+        expectedRevision: revision,
+        fencingToken: 9,
+      },
+    } as const;
+    transport.subscriber?.onItem(
+      event("sc-9", "cursor-9", "turn.started", { status: "running" }, "turn-seq-fail"),
+    );
+    transport.subscriber?.onItem(
+      event(
+        "sc-10",
+        "cursor-10",
+        "tool_call.requested",
+        { summary: "单步提交失败", argumentsHash: "3".repeat(64), toolCall: failSeqCall },
+        "turn-seq-fail",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.result" &&
+            cmd.payload.result.toolCallId === "tc-seq-fail" &&
+            cmd.payload.result.status === "failed" &&
+            "error" in cmd.payload.result.data &&
+            cmd.payload.result.data.error.code === "document_commit_failed",
+        ),
+      ).toBe(true),
+    );
+    expect(rollbackLatestBatchEntry).toHaveBeenCalled();
+
+    // 4. Stale approval (revision changed) cannot execute
+    revision += 1;
+    transport.subscriber?.onItem(
+      event(
+        "sc-11",
+        "cursor-11",
+        "tool_call.requested",
+        {
+          summary: "过期授权重放",
+          approvedProposalId: owProposal.proposalId,
+          argumentsHash: "2".repeat(64),
+          toolCall: { ...overwriteCall, toolCallId: "tc-scn-ow-stale" },
+        },
+        "turn-scn-ow",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        transport.commands.some(
+          (cmd) =>
+            cmd.commandType === "tool.result" &&
+            cmd.payload.result.toolCallId === "tc-scn-ow-stale" &&
+            cmd.payload.result.status === "rejected" &&
+            "error" in cmd.payload.result.data &&
+            cmd.payload.result.data.error.code === "stale_approval",
+        ),
+      ).toBe(true),
+    );
+    expect(executedIds).toEqual(["tc-scn-ow", "tc-seq-fail"]);
+    client.dispose();
+  });
 });

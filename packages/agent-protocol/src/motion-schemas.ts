@@ -5,6 +5,7 @@ import { clarificationDataSchema, writeLeaseFencingTokenSchema } from "./schema-
 export const MOTION_INSPECT_AGENT_TOOL_CATALOG_VERSION = 5 as const;
 export const MOTION_EDIT_AGENT_TOOL_CATALOG_VERSION = 6 as const;
 export const MOTION_BATCH_AGENT_TOOL_CATALOG_VERSION = 7 as const;
+export const MOTION_SCENARIO_AGENT_TOOL_CATALOG_VERSION = 8 as const;
 
 export const MOTION_READ_ONLY_EDITOR_TOOL_NAMES = [
   "motion.inspect",
@@ -12,6 +13,7 @@ export const MOTION_READ_ONLY_EDITOR_TOOL_NAMES = [
   "motion.fields.list",
   "motion.templates.list",
   "motion.batch.preview",
+  "motion.scenario.preview",
 ] as const;
 
 export const MOTION_PERSISTENT_CANVAS_TOOL_NAMES = [
@@ -21,6 +23,8 @@ export const MOTION_PERSISTENT_CANVAS_TOOL_NAMES = [
   "motion.rule.delete",
   "motion.preset.save",
   "motion.batch.apply",
+  "motion.sequence.apply",
+  "motion.scenario.save",
 ] as const;
 
 const nonEmptyStringSchema = { type: "string", minLength: 1 } as const;
@@ -839,6 +843,258 @@ export const motionBatchApplyToolCallSchema = {
   additionalProperties: false,
 } as const satisfies JSONSchema;
 
+export const motionSimulationKindSchema = {
+  enum: ["number", "boolean", "string", "enum", "missing", "empty", "expired", "offline", "bad"],
+} as const satisfies JSONSchema;
+
+export const motionScenarioInputValueSchema = {
+  anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }],
+} as const satisfies JSONSchema;
+
+export const motionScenarioInputSchema = {
+  type: "object",
+  properties: {
+    connectionId: nonEmptyStringSchema,
+    deviceId: nonEmptyStringSchema,
+    propertyId: nonEmptyStringSchema,
+    kind: motionSimulationKindSchema,
+    value: motionScenarioInputValueSchema,
+  },
+  required: ["connectionId", "deviceId", "propertyId", "kind", "value"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionSequenceEasingSchema = {
+  anyOf: [
+    {
+      enum: [
+        "linear",
+        "easeIn",
+        "easeOut",
+        "easeInOut",
+        "sine",
+        "quad",
+        "cubic",
+        "quart",
+        "expo",
+        "back",
+        "bounce",
+        "elastic",
+        "steps",
+      ],
+    },
+    {
+      type: "object",
+      properties: {
+        x1: { type: "number", minimum: 0, maximum: 1 },
+        y1: { type: "number", minimum: -10, maximum: 10 },
+        x2: { type: "number", minimum: 0, maximum: 1 },
+        y2: { type: "number", minimum: -10, maximum: 10 },
+      },
+      required: ["x1", "y1", "x2", "y2"],
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
+export const motionSequenceKeySchema = {
+  type: "object",
+  properties: {
+    at: { type: "integer", minimum: 0 },
+    value: { type: "number" },
+    easing: motionSequenceEasingSchema,
+  },
+  required: ["at", "value"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionSequenceInputSchema = {
+  type: "object",
+  properties: {
+    connectionId: nonEmptyStringSchema,
+    deviceId: nonEmptyStringSchema,
+    propertyId: nonEmptyStringSchema,
+    kind: motionSimulationKindSchema,
+    value: motionScenarioInputValueSchema,
+    keyframes: {
+      type: "array",
+      minItems: 1,
+      maxItems: 64,
+      items: motionSequenceKeySchema,
+    },
+  },
+  required: ["connectionId", "deviceId", "propertyId", "kind", "value"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionSequenceRelationSchema = {
+  enum: ["same", "start", "finish", "progress", "cycles", "condition", "event"],
+} as const satisfies JSONSchema;
+
+export const motionSequenceStepInputSchema = {
+  type: "object",
+  properties: {
+    targetId: nonEmptyStringSchema,
+    duration: { type: "integer", minimum: 1 },
+    inputs: {
+      type: "array",
+      minItems: 1,
+      maxItems: 50,
+      items: motionSequenceInputSchema,
+    },
+    groups: {
+      type: "array",
+      minItems: 1,
+      maxItems: 16,
+      uniqueItems: true,
+      items: nonEmptyStringSchema,
+    },
+    after: nonEmptyStringSchema,
+    cycles: { type: "integer", minimum: 0 },
+    relation: motionSequenceRelationSchema,
+    threshold: { type: "integer", minimum: 1 },
+    signal: nonEmptyStringSchema,
+    timeoutMs: { type: "integer", minimum: 1 },
+    onTimeout: { enum: ["stop", "continue"] },
+    delay: { type: "integer", minimum: 0 },
+  },
+  required: ["targetId", "duration", "inputs"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionScenarioFrameInputSchema = {
+  type: "object",
+  properties: {
+    at: { type: "integer", minimum: 0 },
+    inputs: {
+      type: "array",
+      minItems: 1,
+      maxItems: 128,
+      items: motionScenarioInputSchema,
+    },
+  },
+  required: ["at", "inputs"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+const motionSequencePlanTargetIdsSchema = {
+  type: "array",
+  minItems: 1,
+  maxItems: 50,
+  uniqueItems: true,
+  items: nonEmptyStringSchema,
+} as const satisfies JSONSchema;
+
+const motionScenarioNameSchema = {
+  type: "string",
+  minLength: 1,
+  maxLength: 120,
+  pattern: "\\S",
+} as const satisfies JSONSchema;
+
+export const motionScenarioPreviewToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.scenario.preview" },
+    arguments: {
+      type: "object",
+      properties: {
+        plan: {
+          anyOf: [
+            {
+              type: "object",
+              properties: {
+                kind: { const: "sequence" },
+                steps: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 50,
+                  items: motionSequenceStepInputSchema,
+                },
+                clearTargetIds: motionSequencePlanTargetIdsSchema,
+              },
+              required: ["kind", "steps"],
+              additionalProperties: false,
+            },
+            {
+              type: "object",
+              properties: {
+                kind: { const: "scenario" },
+                name: motionScenarioNameSchema,
+                frames: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 128,
+                  items: motionScenarioFrameInputSchema,
+                },
+                overwriteExisting: { type: "boolean" },
+              },
+              required: ["kind", "name", "frames"],
+              additionalProperties: false,
+            },
+          ],
+        },
+      },
+      required: ["plan"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionSequenceApplyToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.sequence.apply" },
+    arguments: {
+      type: "object",
+      properties: {
+        steps: {
+          type: "array",
+          minItems: 1,
+          maxItems: 50,
+          items: motionSequenceStepInputSchema,
+        },
+        clearTargetIds: motionSequencePlanTargetIdsSchema,
+        ...motionWriteCommonArguments,
+      },
+      required: ["steps", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionScenarioSaveToolCallSchema = {
+  type: "object",
+  properties: {
+    ...toolCallProperties,
+    name: { const: "motion.scenario.save" },
+    arguments: {
+      type: "object",
+      properties: {
+        name: motionScenarioNameSchema,
+        frames: {
+          type: "array",
+          minItems: 1,
+          maxItems: 128,
+          items: motionScenarioFrameInputSchema,
+        },
+        overwriteExisting: { type: "boolean" },
+        ...motionWriteCommonArguments,
+      },
+      required: ["name", "frames", "expectedRevision", "fencingToken"],
+      additionalProperties: false,
+    },
+  },
+  required: toolCallRequired,
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
 export const motionPersistentModelToolCallSchema = {
   anyOf: [
     motionRotationSetToolCallSchema,
@@ -847,6 +1103,8 @@ export const motionPersistentModelToolCallSchema = {
     motionRuleDeleteToolCallSchema,
     motionPresetSaveToolCallSchema,
     motionBatchApplyToolCallSchema,
+    motionSequenceApplyToolCallSchema,
+    motionScenarioSaveToolCallSchema,
   ],
 } as const satisfies JSONSchema;
 
@@ -857,6 +1115,7 @@ export const motionModelToolCallSchema = {
     motionFieldsListToolCallSchema,
     motionTemplatesListToolCallSchema,
     motionBatchPreviewToolCallSchema,
+    motionScenarioPreviewToolCallSchema,
     ...motionPersistentModelToolCallSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
@@ -2004,6 +2263,316 @@ export const motionRuleDeleteToolResultSchema = createMotionMutationToolResultSc
   motionMutationResultDataSchema,
 );
 
+export const motionSimulationMarkerSchema = {
+  type: "object",
+  properties: {
+    isSimulated: { const: true },
+    source: { const: "artificial_inputs" },
+    canvasPurpose: { enum: ["monitoring", "process", "training", "mixed"] },
+    liveSnapshotIncluded: { const: false },
+    deviceControlAllowed: { const: false },
+    label: nonEmptyStringSchema,
+  },
+  required: [
+    "isSimulated",
+    "source",
+    "canvasPurpose",
+    "liveSnapshotIncluded",
+    "deviceControlAllowed",
+    "label",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionScenarioIssueSchema = {
+  type: "object",
+  properties: {
+    severity: { enum: ["error", "warning"] },
+    code: {
+      enum: [
+        "missing_target",
+        "duplicate_target",
+        "missing_predecessor",
+        "dependency_cycle",
+        "unreachable_wait",
+        "inconsistent_group_parent",
+        "invalid_timing",
+        "invalid_keyframes",
+        "invalid_easing",
+        "missing_connection",
+        "unbound_input",
+        "duplicate_input",
+        "missing_field",
+        "invalid_input_type",
+        "invalid_fault_value",
+        "invalid_enum_value",
+        "invalid_scenario_name",
+        "scenario_already_exists",
+        "non_monotonic_frames",
+        "invalid_sequence_step",
+        "guaranteed_timeout_stop",
+      ],
+    },
+    message: nonEmptyStringSchema,
+    targetId: nonEmptyStringSchema,
+    frameIndex: { type: "integer", minimum: 0 },
+    at: { type: "integer", minimum: 0 },
+    after: nonEmptyStringSchema,
+    group: nonEmptyStringSchema,
+    signal: nonEmptyStringSchema,
+    connectionId: nonEmptyStringSchema,
+    deviceId: nonEmptyStringSchema,
+    propertyId: nonEmptyStringSchema,
+    cyclePath: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    repairHint: nonEmptyStringSchema,
+  },
+  required: ["severity", "code", "message"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionSequenceTimelineItemSchema = {
+  type: "object",
+  properties: {
+    targetId: nonEmptyStringSchema,
+    targetName: { type: "string" },
+    startAt: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+    endAt: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+    duration: { type: "integer", minimum: 1 },
+    cycles: { type: "integer", minimum: 0 },
+    after: nonEmptyStringSchema,
+    relation: motionSequenceRelationSchema,
+    groups: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    waiting: { type: "boolean" },
+  },
+  required: ["targetId", "targetName", "startAt", "endAt", "duration", "cycles", "waiting"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionScenarioTimelineItemSchema = {
+  type: "object",
+  properties: {
+    frameIndex: { type: "integer", minimum: 0 },
+    at: { type: "integer", minimum: 0 },
+    inputCount: { type: "integer", minimum: 0 },
+    faultKinds: {
+      type: "array",
+      items: motionSimulationKindSchema,
+    },
+    targetNodeIds: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+  },
+  required: ["frameIndex", "at", "inputCount", "faultKinds", "targetNodeIds"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionScenarioWaitingSignalsSchema = {
+  type: "object",
+  properties: {
+    conditions: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    events: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+  },
+  required: ["conditions", "events"],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionScenarioPreviewResultDataSchema = {
+  type: "object",
+  properties: {
+    documentRevision: documentRevisionSchema,
+    kind: { enum: ["sequence", "scenario"] },
+    valid: { type: "boolean" },
+    simulationMarker: motionSimulationMarkerSchema,
+    issues: {
+      type: "array",
+      items: motionScenarioIssueSchema,
+    },
+    durationMs: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+    openEnded: { type: "boolean" },
+    affectedNodeIds: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    sequenceTimeline: {
+      type: "array",
+      items: motionSequenceTimelineItemSchema,
+    },
+    scenarioTimeline: {
+      type: "array",
+      items: motionScenarioTimelineItemSchema,
+    },
+    waitingSignals: motionScenarioWaitingSignalsSchema,
+    scenarioName: nonEmptyStringSchema,
+    existingScenarioWillBeOverwritten: { type: "boolean" },
+    impact: {
+      type: "object",
+      properties: {
+        affectedObjectCount: { type: "integer", minimum: 0 },
+        documentObjectCount: { type: "integer", minimum: 0 },
+        documentFraction: { type: "number", minimum: 0, maximum: 1 },
+        requiresApproval: { type: "boolean" },
+        approvalReasons: {
+          type: "array",
+          items: {
+            enum: [
+              "at_least_10_objects",
+              "at_least_3_and_quarter_document",
+              "clears_existing_sequence_steps",
+              "overwrites_existing_scenario",
+            ],
+          },
+        },
+      },
+      required: [
+        "affectedObjectCount",
+        "documentObjectCount",
+        "documentFraction",
+        "requiresApproval",
+        "approvalReasons",
+      ],
+      additionalProperties: false,
+    },
+  },
+  required: [
+    "documentRevision",
+    "kind",
+    "valid",
+    "simulationMarker",
+    "issues",
+    "durationMs",
+    "openEnded",
+    "affectedNodeIds",
+    "impact",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionScenarioPreviewToolResultSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.scenario.preview" },
+        status: { const: "noop" },
+        data: motionScenarioPreviewResultDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        ...motionResultEnvelopeProperties,
+        name: { const: "motion.scenario.preview" },
+        status: { enum: motionFailureStatuses },
+        data: motionErrorDataSchema,
+      },
+      required: motionResultRequired,
+      additionalProperties: false,
+    },
+  ],
+} as const satisfies JSONSchema;
+
+export const motionSequenceApplyResultDataSchema = {
+  type: "object",
+  properties: {
+    previousDocumentRevision: documentRevisionSchema,
+    documentRevision: documentRevisionSchema,
+    simulationMarker: motionSimulationMarkerSchema,
+    appliedTargetIds: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    clearedTargetIds: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    stepCount: { type: "integer", minimum: 0 },
+    durationMs: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+    openEnded: { type: "boolean" },
+    timeline: {
+      type: "array",
+      items: motionSequenceTimelineItemSchema,
+    },
+    waitingSignals: motionScenarioWaitingSignalsSchema,
+    warnings: {
+      type: "array",
+      items: motionScenarioIssueSchema,
+    },
+  },
+  required: [
+    "previousDocumentRevision",
+    "documentRevision",
+    "simulationMarker",
+    "appliedTargetIds",
+    "clearedTargetIds",
+    "stepCount",
+    "durationMs",
+    "openEnded",
+    "timeline",
+    "waitingSignals",
+    "warnings",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionSequenceApplyToolResultSchema = createMotionMutationToolResultSchema(
+  "motion.sequence.apply",
+  motionSequenceApplyResultDataSchema,
+);
+
+export const motionScenarioSaveResultDataSchema = {
+  type: "object",
+  properties: {
+    previousDocumentRevision: documentRevisionSchema,
+    documentRevision: documentRevisionSchema,
+    simulationMarker: motionSimulationMarkerSchema,
+    name: nonEmptyStringSchema,
+    overwroteExisting: { type: "boolean" },
+    frameCount: { type: "integer", minimum: 1 },
+    durationMs: { type: "integer", minimum: 0 },
+    affectedNodeIds: {
+      type: "array",
+      items: nonEmptyStringSchema,
+    },
+    timeline: {
+      type: "array",
+      items: motionScenarioTimelineItemSchema,
+    },
+  },
+  required: [
+    "previousDocumentRevision",
+    "documentRevision",
+    "simulationMarker",
+    "name",
+    "overwroteExisting",
+    "frameCount",
+    "durationMs",
+    "affectedNodeIds",
+    "timeline",
+  ],
+  additionalProperties: false,
+} as const satisfies JSONSchema;
+
+export const motionScenarioSaveToolResultSchema = createMotionMutationToolResultSchema(
+  "motion.scenario.save",
+  motionScenarioSaveResultDataSchema,
+);
+
 export const motionPersistentAgentEditorToolResultSchema = {
   anyOf: [
     motionRotationSetToolResultSchema,
@@ -2012,6 +2581,8 @@ export const motionPersistentAgentEditorToolResultSchema = {
     motionRuleDeleteToolResultSchema,
     motionPresetSaveToolResultSchema,
     motionBatchApplyToolResultSchema,
+    motionSequenceApplyToolResultSchema,
+    motionScenarioSaveToolResultSchema,
   ],
 } as const satisfies JSONSchema;
 
@@ -2022,6 +2593,7 @@ export const motionAgentEditorToolResultSchema = {
     motionFieldsListToolResultSchema,
     motionTemplatesListToolResultSchema,
     motionBatchPreviewToolResultSchema,
+    motionScenarioPreviewToolResultSchema,
     ...motionPersistentAgentEditorToolResultSchema.anyOf,
   ],
 } as const satisfies JSONSchema;
@@ -2041,6 +2613,24 @@ export type MotionBatchIssue = FromSchema<typeof motionBatchIssueSchema>;
 export type MotionBatchPreviewResultData = FromSchema<typeof motionBatchPreviewResultDataSchema>;
 export type MotionPresetSaveResultData = FromSchema<typeof motionPresetSaveResultDataSchema>;
 export type MotionBatchApplyResultData = FromSchema<typeof motionBatchApplyResultDataSchema>;
+export type MotionSimulationKind = FromSchema<typeof motionSimulationKindSchema>;
+export type MotionScenarioInput = FromSchema<typeof motionScenarioInputSchema>;
+export type MotionSequenceEasing = FromSchema<typeof motionSequenceEasingSchema>;
+export type MotionSequenceKey = FromSchema<typeof motionSequenceKeySchema>;
+export type MotionSequenceInput = FromSchema<typeof motionSequenceInputSchema>;
+export type MotionSequenceRelation = FromSchema<typeof motionSequenceRelationSchema>;
+export type MotionSequenceStepInput = FromSchema<typeof motionSequenceStepInputSchema>;
+export type MotionScenarioFrameInput = FromSchema<typeof motionScenarioFrameInputSchema>;
+export type MotionSimulationMarker = FromSchema<typeof motionSimulationMarkerSchema>;
+export type MotionScenarioIssue = FromSchema<typeof motionScenarioIssueSchema>;
+export type MotionSequenceTimelineItem = FromSchema<typeof motionSequenceTimelineItemSchema>;
+export type MotionScenarioTimelineItem = FromSchema<typeof motionScenarioTimelineItemSchema>;
+export type MotionScenarioWaitingSignals = FromSchema<typeof motionScenarioWaitingSignalsSchema>;
+export type MotionScenarioPreviewResultData = FromSchema<
+  typeof motionScenarioPreviewResultDataSchema
+>;
+export type MotionSequenceApplyResultData = FromSchema<typeof motionSequenceApplyResultDataSchema>;
+export type MotionScenarioSaveResultData = FromSchema<typeof motionScenarioSaveResultDataSchema>;
 export type MotionRotationRulePatch = FromSchema<typeof motionRotationRulePatchSchema>;
 export type MotionStyleRuleInput = FromSchema<typeof motionStyleRuleInputSchema>;
 export type MotionPresetApplySource = FromSchema<typeof motionPresetApplySourceSchema>;

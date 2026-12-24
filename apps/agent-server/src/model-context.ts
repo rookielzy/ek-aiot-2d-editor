@@ -23,8 +23,10 @@ const DEFAULT_SYSTEM_CONSTRAINTS =
   "Never replace the document, access Konva, read credentials, or issue device commands. " +
   "Clarify duplicates, omit raw readings when valueVisible is false, verify real motion " +
   "parts/fields/units before editing (never guess), run motion.batch.preview before batch " +
-  "applying only selected compatible targets, disclose failures honestly, and confirm deletes " +
-  "and large changes.";
+  "applying only selected compatible targets, preview demo sequences/scenarios with " +
+  "motion.scenario.preview before motion.sequence.apply or motion.scenario.save (artificial " +
+  "inputs only; never save live snapshots or control devices), disclose failures honestly, and " +
+  "confirm deletes, overwrites, clears, and large changes.";
 
 const DEFAULT_AGENT_TOOL_CATALOG = [
   ...agentPlanToolCallSchema.anyOf.map((schema) => schema.properties.name.const),

@@ -275,6 +275,32 @@ export function createSetSequenceStepCommand(
     },
   );
 }
+export function createApplySequencePlanCommand(plan: {
+  steps: readonly { nodeId: string; step: NonNullable<NodeInstance["sequence"]> }[];
+  clearNodeIds?: readonly string[];
+}): DocumentCommand {
+  const steps = plan.steps.map(({ nodeId, step }) => ({
+    nodeId,
+    step: cloneSequenceStep(step),
+  }));
+  const clearNodeIds = [...new Set(plan.clearNodeIds ?? [])];
+  return issueDocumentCommand(
+    { type: "node.motion.sequence-plan" },
+    { steps, clearNodeIds },
+    (draft, intent) => {
+      const byId = new Map(draft.nodes.map((node) => [node.id, node]));
+      for (const nodeId of intent.clearNodeIds) {
+        const node = byId.get(nodeId);
+        if (node) delete node.sequence;
+      }
+      for (const { nodeId, step } of intent.steps) {
+        const node = byId.get(nodeId);
+        if (node) node.sequence = cloneSequenceStep(step);
+      }
+      return {};
+    },
+  );
+}
 export function createSaveScenarioCommand(
   scenario: import("../types/scenario").SimulationScenario,
 ): DocumentCommand {

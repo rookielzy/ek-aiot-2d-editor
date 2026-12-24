@@ -56,6 +56,8 @@ export const AGENT_TOOL_BASE_RISKS: Readonly<Record<PersistentCanvasToolName, Ag
     "motion.rule.delete": "approval_required",
     "motion.preset.save": "auto",
     "motion.batch.apply": "auto",
+    "motion.sequence.apply": "auto",
+    "motion.scenario.save": "auto",
   });
 
 function expectedRevision(toolCall: PersistentCanvasToolCall): number {
@@ -85,6 +87,17 @@ function impactSummary(toolCall: PersistentCanvasToolCall, affected: number): st
   }
   if (toolCall.name === "motion.batch.apply") {
     return `将批量适配并应用动效至 ${affected} 个对象。`;
+  }
+  if (toolCall.name === "motion.sequence.apply") {
+    const clearCount = toolCall.arguments.clearTargetIds?.length ?? 0;
+    return clearCount > 0
+      ? `将应用 ${toolCall.arguments.steps.length} 个模拟序列步骤并清除 ${clearCount} 个对象的现有步骤。`
+      : `将应用 ${toolCall.arguments.steps.length} 个模拟序列步骤（影响 ${affected} 个对象）。`;
+  }
+  if (toolCall.name === "motion.scenario.save") {
+    return toolCall.arguments.overwriteExisting
+      ? `将覆盖保存模拟场景「${toolCall.arguments.name}」（${toolCall.arguments.frames.length} 帧）。`
+      : `将保存模拟场景「${toolCall.arguments.name}」（${toolCall.arguments.frames.length} 帧）。`;
   }
   if (
     toolCall.name === "nodes.create" ||
@@ -155,9 +168,16 @@ export function evaluateAgentToolRisk(
     return { ...assessment, decision: "rejected", reason: "revision_changed" };
   }
   const largeChange = affected >= 10 || (affected >= 3 && fraction >= 0.25);
+  const scenarioEscalation =
+    (toolCall.name === "motion.sequence.apply" &&
+      (toolCall.arguments.clearTargetIds?.length ?? 0) > 0) ||
+    (toolCall.name === "motion.scenario.save" && toolCall.arguments.overwriteExisting === true);
   return {
     ...assessment,
-    decision: baseRisk === "approval_required" || largeChange ? "approval_required" : "auto",
+    decision:
+      baseRisk === "approval_required" || largeChange || scenarioEscalation
+        ? "approval_required"
+        : "auto",
   };
 }
 

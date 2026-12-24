@@ -1893,4 +1893,238 @@ describe("EditorToolExecutor motion edits and read-only guard (catalog v6)", () 
       },
     });
   });
+
+  it("supports catalog v8 motion.scenario.preview (even in read-only mode), motion.sequence.apply, and motion.scenario.save", () => {
+    let revision = 3;
+    let writable = false;
+    const marker = {
+      isSimulated: true as const,
+      source: "artificial_inputs" as const,
+      canvasPurpose: "training" as const,
+      liveSnapshotIncluded: false as const,
+      deviceControlAllowed: false as const,
+      label: "模拟演示（仅人工输入，不保存现场快照、不控制设备）",
+    };
+    const previewScenario = vi.fn(() => ({
+      ok: true as const,
+      summary: "序列预检通过。",
+      data: {
+        kind: "sequence" as const,
+        valid: true,
+        simulationMarker: marker,
+        issues: [],
+        durationMs: 800,
+        openEnded: false,
+        affectedNodeIds: ["pump-1"],
+        sequenceTimeline: [
+          {
+            targetId: "pump-1",
+            targetName: "泵 1",
+            startAt: 0,
+            endAt: 800,
+            duration: 800,
+            cycles: 1,
+            waiting: false,
+          },
+        ],
+        waitingSignals: { conditions: [], events: [] },
+        impact: {
+          affectedObjectCount: 1,
+          documentObjectCount: 4,
+          documentFraction: 0.25,
+          requiresApproval: false,
+          approvalReasons: [],
+        },
+      },
+    }));
+
+    const executeCommand = vi.fn<(command: EditorToolCommand) => EditorToolCommandResult>(
+      (command) => {
+        if (command.kind === "motion.sequence.apply") {
+          revision += 1;
+          return {
+            status: "changed" as const,
+            output: {
+              motionSequenceApply: {
+                simulationMarker: marker,
+                appliedTargetIds: ["pump-1"],
+                clearedTargetIds: [],
+                stepCount: 1,
+                durationMs: 800,
+                openEnded: false,
+                timeline: [],
+                waitingSignals: { conditions: [], events: [] },
+                warnings: [],
+              },
+            },
+          };
+        }
+        if (command.kind === "motion.scenario.save") {
+          revision += 1;
+          return {
+            status: "changed" as const,
+            output: {
+              motionScenarioSave: {
+                simulationMarker: marker,
+                name: command.name,
+                overwroteExisting: Boolean(command.overwriteExisting),
+                frameCount: command.frames.length,
+                durationMs: 1000,
+                affectedNodeIds: ["pump-1"],
+                timeline: [],
+              },
+            },
+          };
+        }
+        return { status: "no-op" as const };
+      },
+    );
+
+    const executor = createEditorToolExecutor({
+      port: {
+        getSnapshot: () => ({
+          documentRevision: revision,
+          snapshotRevision: revision,
+          nodes: [],
+          selectedNodeIds: [],
+          materials: [],
+          canvas: {
+            sizeMode: "fixed",
+            fixedSize: { width: 1200, height: 800 },
+            backgroundColor: "#fff",
+            grid: { enabled: true, size: 20, color: "#eee", opacity: 0.5, strokeWidth: 1 },
+          },
+          snapping: { enabled: true },
+          history: { canUndo: false, canRedo: false, undoTarget: null, redoTarget: null },
+        }),
+        canWrite: () => writable,
+        motion: {
+          inspectNode: () => null,
+          findRules: () => [],
+          listFields: () => ({ effectiveSources: [], fields: [] }),
+          listTemplates: () => ({ items: [], missingReferences: [] }),
+          previewScenario,
+        },
+        executeCommand,
+        breakHistoryMerge: vi.fn(),
+        exportDocument: () => ({}),
+        restoreDocument: () => true,
+        rollbackLatestBatchEntry: () => true,
+        canUndoBatch: () => false,
+        undoBatch: () => false,
+        showHighlights: vi.fn(),
+        clearHighlights: vi.fn(),
+      },
+    });
+
+    const step = {
+      targetId: "pump-1",
+      duration: 800,
+      inputs: [
+        { connectionId: "s", deviceId: "p", propertyId: "t", kind: "number" as const, value: 1 },
+      ],
+    };
+
+    // Read-only allows preview, rejects writes
+    expect(
+      executor.execute({
+        toolCallId: "scn-prev-ro",
+        name: "motion.scenario.preview",
+        arguments: { plan: { kind: "sequence", steps: [step] } },
+      }),
+    ).toMatchObject({ name: "motion.scenario.preview", status: "noop", data: { valid: true } });
+    expect(previewScenario).toHaveBeenCalledTimes(1);
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "seq-ro",
+          name: "motion.sequence.apply",
+          arguments: { steps: [step], expectedRevision: 3, fencingToken: 1 },
+        },
+        { batchId: "b-ro" },
+      ),
+    ).toMatchObject({ status: "rejected", data: { error: { code: "read_only_mode" } } });
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "scn-ro",
+          name: "motion.scenario.save",
+          arguments: {
+            name: "fault-demo",
+            frames: [{ at: 0, inputs: step.inputs }],
+            expectedRevision: 3,
+            fencingToken: 1,
+          },
+        },
+        { batchId: "b-ro" },
+      ),
+    ).toMatchObject({ status: "rejected", data: { error: { code: "read_only_mode" } } });
+
+    writable = true;
+    expect(
+      executor.execute(
+        {
+          toolCallId: "seq-ok",
+          name: "motion.sequence.apply",
+          arguments: { steps: [step], expectedRevision: 3, fencingToken: 1 },
+        },
+        { batchId: "b-ok" },
+      ),
+    ).toMatchObject({
+      status: "changed",
+      data: { previousDocumentRevision: 3, documentRevision: 4, appliedTargetIds: ["pump-1"] },
+    });
+
+    expect(
+      executor.execute(
+        {
+          toolCallId: "scn-ok",
+          name: "motion.scenario.save",
+          arguments: {
+            name: "fault-demo",
+            frames: [{ at: 0, inputs: step.inputs }],
+            expectedRevision: 4,
+            fencingToken: 1,
+          },
+        },
+        { batchId: "b-ok" },
+      ),
+    ).toMatchObject({
+      status: "changed",
+      data: { previousDocumentRevision: 4, documentRevision: 5, name: "fault-demo" },
+    });
+
+    // no-op returns noop (not incomplete error) when port returns no-op with output
+    executeCommand.mockImplementationOnce(() => ({
+      status: "no-op" as const,
+      output: {
+        motionSequenceApply: {
+          simulationMarker: marker,
+          appliedTargetIds: ["pump-1"],
+          clearedTargetIds: [],
+          stepCount: 1,
+          durationMs: 800,
+          openEnded: false,
+          timeline: [],
+          waitingSignals: { conditions: [], events: [] },
+          warnings: [],
+        },
+      },
+    }));
+    expect(
+      executor.execute(
+        {
+          toolCallId: "seq-noop",
+          name: "motion.sequence.apply",
+          arguments: { steps: [step], expectedRevision: 5, fencingToken: 1 },
+        },
+        { batchId: "b-noop" },
+      ),
+    ).toMatchObject({
+      status: "noop",
+      data: { previousDocumentRevision: 5, documentRevision: 5, appliedTargetIds: ["pump-1"] },
+    });
+  });
 });

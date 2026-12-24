@@ -989,6 +989,8 @@ describe("DeepSeekModelAdapter", () => {
       "motion__rule__delete",
       "motion__preset__save",
       "motion__batch__apply",
+      "motion__sequence__apply",
+      "motion__scenario__save",
     ];
     for (const name of writeToolNames) {
       const tool = body.tools.find((item) => item.function.name === name);
@@ -1001,6 +1003,17 @@ describe("DeepSeekModelAdapter", () => {
     expect(previewTool).toBeDefined();
     expect(previewTool?.function.parameters.properties).not.toHaveProperty("fencingToken");
     expect(previewTool?.function.parameters.properties).not.toHaveProperty("expectedRevision");
+
+    const scenarioPreviewTool = body.tools.find(
+      (item) => item.function.name === "motion__scenario__preview",
+    );
+    expect(scenarioPreviewTool).toBeDefined();
+    expect((scenarioPreviewTool?.function.parameters as { type?: string }).type).toBe("object");
+    expect(scenarioPreviewTool?.function.parameters.properties).toHaveProperty("plan");
+    expect(scenarioPreviewTool?.function.parameters.properties).not.toHaveProperty("fencingToken");
+    expect(scenarioPreviewTool?.function.parameters.properties).not.toHaveProperty(
+      "expectedRevision",
+    );
 
     expect(result).toMatchObject({
       status: "continue",

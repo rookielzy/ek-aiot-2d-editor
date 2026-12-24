@@ -7,6 +7,9 @@ import type {
   MotionFieldsListResultData,
   MotionInspectResultData,
   MotionRulesFindResultData,
+  MotionScenarioPreviewResultData,
+  MotionScenarioSaveResultData,
+  MotionSequenceApplyResultData,
   MotionTemplatesListResultData,
 } from "@ek-aiot/agent-protocol";
 
@@ -331,6 +334,16 @@ export interface EditorToolCommandMotionBatchApplyOutput {
   skippedTargetIds?: readonly string[];
 }
 
+export type EditorToolCommandMotionSequenceApplyOutput = Omit<
+  MotionSequenceApplyResultData,
+  "previousDocumentRevision" | "documentRevision"
+>;
+
+export type EditorToolCommandMotionScenarioSaveOutput = Omit<
+  MotionScenarioSaveResultData,
+  "previousDocumentRevision" | "documentRevision"
+>;
+
 export interface EditorToolCommandOutput {
   nodeId?: string;
   pipeId?: string;
@@ -344,6 +357,8 @@ export interface EditorToolCommandOutput {
   motion?: EditorToolCommandMotionOutput;
   motionPresetSave?: EditorToolCommandMotionPresetSaveOutput;
   motionBatchApply?: EditorToolCommandMotionBatchApplyOutput;
+  motionSequenceApply?: EditorToolCommandMotionSequenceApplyOutput;
+  motionScenarioSave?: EditorToolCommandMotionScenarioSaveOutput;
 }
 
 export type EditorToolCommand =
@@ -493,14 +508,24 @@ export type EditorToolCommand =
       Omit<
         Extract<AgentEditorToolCall, { name: "motion.batch.apply" }>["arguments"],
         "expectedRevision" | "fencingToken"
-      > & { kind: "motion.batch.apply" });
+      > & { kind: "motion.batch.apply" })
+  | (EditorToolCommandBase &
+      Omit<
+        Extract<AgentEditorToolCall, { name: "motion.sequence.apply" }>["arguments"],
+        "expectedRevision" | "fencingToken"
+      > & { kind: "motion.sequence.apply" })
+  | (EditorToolCommandBase &
+      Omit<
+        Extract<AgentEditorToolCall, { name: "motion.scenario.save" }>["arguments"],
+        "expectedRevision" | "fencingToken"
+      > & { kind: "motion.scenario.save" });
 
 export type EditorToolCommandResult =
   | {
       status: "changed";
       output?: EditorToolCommandOutput;
     }
-  | { status: "no-op" }
+  | { status: "no-op"; output?: EditorToolCommandOutput }
   | {
       status: "failed";
       reason: string;
@@ -549,12 +574,31 @@ export type EditorToolMotionBatchPreviewResult =
       error: EditorToolCommandDomainError;
     };
 
+export type EditorToolMotionScenarioPreviewQuery = Extract<
+  AgentEditorToolCall,
+  { name: "motion.scenario.preview" }
+>["arguments"]["plan"];
+export type EditorToolMotionScenarioPreviewObservation = Omit<
+  MotionScenarioPreviewResultData,
+  "documentRevision"
+>;
+export type EditorToolMotionScenarioPreviewResult =
+  | { ok: true; summary: string; data: EditorToolMotionScenarioPreviewObservation }
+  | {
+      ok: false;
+      status: "failed" | "rejected";
+      error: EditorToolCommandDomainError;
+    };
+
 export interface EditorToolMotionPort {
   inspectNode(nodeId: string): EditorToolMotionInspectObservation | null;
   findRules(query: EditorToolMotionRulesQuery): readonly EditorToolMotionRuleObservation[];
   listFields(input: EditorToolMotionFieldsQuery): EditorToolMotionFieldsObservation;
   listTemplates(filter: EditorToolMotionTemplatesQuery): EditorToolMotionTemplatesObservation;
   previewBatch?(input: EditorToolMotionBatchPreviewQuery): EditorToolMotionBatchPreviewResult;
+  previewScenario?(
+    input: EditorToolMotionScenarioPreviewQuery,
+  ): EditorToolMotionScenarioPreviewResult;
 }
 
 export interface EditorToolPort<TDocument = unknown> {

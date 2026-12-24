@@ -94,6 +94,12 @@ const TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze({
     "Save an existing configured node's motion/flow rules into the document library as an independent custom preset (preset) or a linked shared template (template). Uses formal commands, write lease, and host document commit.",
   "motion.batch.apply":
     "Atomically batch-adapt and apply motion rules from a node, custom preset, or shared template (or publish a shared template update) onto an explicit list of verified compatible targetIds. Preview with motion.batch.preview first; incompatible targets reject the entire batch with zero writes. Large changes (>= 10 objects, or >= 3 objects and >= 25% of document objects) require explicit user confirmation bound to targets, arguments, and document revision.",
+  "motion.scenario.preview":
+    "Read-only preflight preview for replayable demo sequences (kind: sequence) and artificial multi-device fault-recovery simulation scenarios (kind: scenario). Returns explicit simulationMarker, chronological timeline, and specific reasons for missing targets, dependency cycles (with cyclePath), unreachable waits, contradictory nested group parents, non-monotonic frames, invalid inputs, and approval impact. Never saves live snapshots, exposes credentials, or controls devices.",
+  "motion.sequence.apply":
+    "Atomically apply a validated, replayable artificial demo sequence (with optional nested groups, keyframes/easing, waits, timeouts, and optional clearTargetIds) onto resolved targets using a single undoable formal command. Preview with motion.scenario.preview first. Clearing existing steps or large changes (>= 10 objects, or >= 3 objects and >= 25% of document objects) require explicit user confirmation. Never saves live snapshots or controls devices.",
+  "motion.scenario.save":
+    "Save a validated, deterministic artificial multi-device simulation scenario (including fault/recovery kinds) into canvas.motion.scenarios. Preview with motion.scenario.preview first. Never copies live readings or controls devices; overwriting an existing scenario requires overwriteExisting: true and explicit user confirmation.",
 });
 
 export interface CreateDeepSeekModelOptions {

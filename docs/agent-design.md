@@ -94,6 +94,14 @@ Agent 只能调用结构化领域工具。画布写入最终落到现有 EditorS
   - `motion.batch.apply` 仅接受显式已解析的 `targetIds`，混入不兼容目标时整批原子拒绝并诚实披露 `completedTargetIds: []` 与 `incompatibleTargets`；兼容子集通过正式命令原子写入，保留各目标自身设备输入及独立跨设备来源（Q66）；
 - `motion.batch.apply` 复用风险策略的两条独立确认门槛（至少 10 个对象，或至少 3 个且占文档对象数至少四分之一）；`AgentClient` 在拒绝、撤回（`stopTurn`/`turn.stopped`）、转向（`steering_message.created`）、目标或参数变更及文档 revision 变化后立即使旧授权失效，绝不误写；多步骤批次中途失败（含宿主文档提交失败自动回滚）诚实报告已完成与未完成项，批次位于历史顶部时可整体撤销。
 
+### 2.8 第六个后续增量：可回放的联动演示与模拟场景（Catalog v8）
+
+- 工具目录版本 8 在 envelope 版本 1/2 上新增一项只读预检工具 `motion.scenario.preview` 及两项持久写工具 `motion.sequence.apply`、`motion.scenario.save`（保留 Catalog v4/v5/v6/v7 兼容常量与校验器）；
+- Vue 与 React 双壳共享 `editor-core` 的 `previewMotionScenarioForAgent`、`prepareMotionSequenceApplyForAgent`、`prepareMotionScenarioSaveForAgent`，复用正式 `createApplySequencePlanCommand`（`node.motion.sequence-plan` 原子写入与清除）、`createSaveScenarioCommand`（`canvas.save-scenario`）、`planSequence` 与 `validateEditorDocument`：
+  - `motion.scenario.preview`（纯只读，`edit + readOnly` 仍可用，顶层 `arguments` 为对象并由 `plan` 区分 `sequence` / `scenario`）始终返回明确模拟标记 `simulationMarker`（`isSimulated: true`、`source: "artificial_inputs"`、`liveSnapshotIncluded: false`、`deviceControlAllowed: false`）、按时间排序的序列/场景时间线、等待信号清单与确认影响范围，并给出缺失目标、依赖环（含 `cyclePath`）、不可达等待（`finish` 等待 `cycles: 0` 或 `cycles` 越界）、冲突嵌套父组、关键帧/缓动非法、未绑定输入、故障值非空、非单调帧时间戳及同名场景冲突的具体原因与修复提示；
+  - `motion.sequence.apply` 与 `motion.scenario.save` 严格禁止写入现场快照（`lookupDevice` 仅读取字段元数据，绝不读取实时 `.value`）与设备控制指令；存在任一阻断问题时整批原子拒绝并披露 `issues`；
+- 风险策略在两条独立大范围门槛（至少 10 个对象，或至少 3 个且占文档对象数至少四分之一）之外，对含 `clearTargetIds` 的序列写入及 `overwriteExisting: true` 的场景覆盖升级为 `approval_required`；双壳与 `AgentClient` 复用既有确认门、写执行租约、`tool.receipt`、宿主提交失败回滚及批次撤销，且只读/非编辑模式严格禁写。
+
 ## 3. 总体架构
 
 ```mermaid

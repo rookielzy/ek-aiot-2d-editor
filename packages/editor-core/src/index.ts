@@ -560,6 +560,35 @@ export {
   prepareMotionRuleDeleteForAgent,
   prepareMotionStyleUpsertForAgent,
 } from "./runtime/motionAgentMutation";
+export {
+  prepareMotionScenarioSaveForAgent,
+  prepareMotionSequenceApplyForAgent,
+  previewMotionScenarioForAgent,
+} from "./runtime/motionAgentScenario";
+export type {
+  MotionScenarioApprovalReason,
+  MotionScenarioFrameDraft,
+  MotionScenarioInputDraft,
+  MotionScenarioIssue,
+  MotionScenarioIssueCode,
+  MotionScenarioPlanInput,
+  MotionScenarioPreviewData,
+  MotionScenarioPreviewResult,
+  MotionScenarioSaveInput,
+  MotionScenarioSaveOutput,
+  MotionScenarioSavePreparationResult,
+  MotionScenarioTimelineItem,
+  MotionScenarioWaitingSignals,
+  MotionSequenceApplyInput,
+  MotionSequenceApplyOutput,
+  MotionSequenceApplyPreparationResult,
+  MotionSequenceInputDraft,
+  MotionSequenceKeyDraft,
+  MotionSequenceStepDraft,
+  MotionSequenceTimelineItem,
+  MotionSimulationKind,
+  MotionSimulationMarker,
+} from "./runtime/motionAgentScenario";
 export type {
   MotionAgentMutationContext,
   MotionAgentMutationError,

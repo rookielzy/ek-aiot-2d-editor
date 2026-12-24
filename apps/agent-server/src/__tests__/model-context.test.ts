@@ -102,12 +102,15 @@ describe("Model Context Projection", () => {
         "motion.fields.list",
         "motion.templates.list",
         "motion.batch.preview",
+        "motion.scenario.preview",
         "motion.rotation.set",
         "motion.style.upsert",
         "motion.preset.apply",
         "motion.rule.delete",
         "motion.preset.save",
         "motion.batch.apply",
+        "motion.sequence.apply",
+        "motion.scenario.save",
       ]),
     );
     expect(projection.rollingSummary.coveredEventCursor).toBe("2");
@@ -561,7 +564,7 @@ describe("Model Context Projection", () => {
         toolCalls: [],
         contentBlocks: [],
       },
-      { maxCharacters: 2_000, recentMessageLimit: 2, rollingSummaryMaxCharacters: 300 },
+      { maxCharacters: 2_400, recentMessageLimit: 2, rollingSummaryMaxCharacters: 300 },
     );
 
     expect(projection.currentIntent).toBe("Current exact intent");
@@ -570,7 +573,7 @@ describe("Model Context Projection", () => {
       content: "Current exact intent",
       eventCursor: "14",
     });
-    expect(projection.audit.usedCharacters).toBeLessThanOrEqual(2_000);
+    expect(projection.audit.usedCharacters).toBeLessThanOrEqual(2_400);
     expect(projection.audit.trimmedCategories).toContain("rolling_summary");
     expect(projection.rollingSummary.text).toContain("earlier summary facts omitted");
     expect(projection.audit.rollingSummarySourceEventCount).toBe(12);
