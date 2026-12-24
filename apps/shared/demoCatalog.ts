@@ -2,7 +2,7 @@ import { airStationFrames, createAirStationDocument, formatAirStationSummary } f
 import type { DemoCaseDefinition } from "./demoControls";
 import { createStationDocument, stationFrames } from "./station";
 
-export const demoCases: Record<"station" | "air", DemoCaseDefinition> = {
+export const demoCases = {
   station: {
     id: "station",
     title: { zh: "智慧冷站 · 模拟", en: "Cooling station · Simulation" },
@@ -20,9 +20,11 @@ export const demoCases: Record<"station" | "air", DemoCaseDefinition> = {
     defaultFrame: "loaded",
     formatOutput: formatAirStationSummary,
   },
-};
+} satisfies Record<string, DemoCaseDefinition>;
 
 export function getDemoCase(id: string | null): DemoCaseDefinition | undefined {
-  if (id === "station" || id === "air") return demoCases[id];
+  if (id !== null && Object.prototype.hasOwnProperty.call(demoCases, id)) {
+    return demoCases[id as keyof typeof demoCases];
+  }
   return undefined;
 }

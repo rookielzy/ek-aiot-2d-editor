@@ -2,9 +2,11 @@ import type {
   BindingValues,
   EditorDocument,
   NodeInstance,
+  PipeGeometryData,
   ScenarioFrame,
   SimulationScenario,
 } from "@ek-aiot/2d-editor-core";
+import type { DemoLocale } from "./demoControls";
 import { createDataBinding, createDemoDataConnection, createVisual } from "./sampleDocument";
 
 export const AIR_STATION_SCENARIO_NAME = "空压机站工况";
@@ -85,36 +87,21 @@ function toBindingValues(spec: AirStationFrameSpec): BindingValues {
   };
 }
 
-export const airStationFrames: Record<
+function buildAirStationFrames(): Record<
   AirStationFrameKey,
   { zh: string; en: string; values: BindingValues }
-> = {
-  runningUnloaded: {
-    zh: AIR_STATION_FRAME_TABLE.runningUnloaded.zh,
-    en: AIR_STATION_FRAME_TABLE.runningUnloaded.en,
-    values: toBindingValues(AIR_STATION_FRAME_TABLE.runningUnloaded),
-  },
-  loaded: {
-    zh: AIR_STATION_FRAME_TABLE.loaded.zh,
-    en: AIR_STATION_FRAME_TABLE.loaded.en,
-    values: toBindingValues(AIR_STATION_FRAME_TABLE.loaded),
-  },
-  unloaded: {
-    zh: AIR_STATION_FRAME_TABLE.unloaded.zh,
-    en: AIR_STATION_FRAME_TABLE.unloaded.en,
-    values: toBindingValues(AIR_STATION_FRAME_TABLE.unloaded),
-  },
-  stopped: {
-    zh: AIR_STATION_FRAME_TABLE.stopped.zh,
-    en: AIR_STATION_FRAME_TABLE.stopped.en,
-    values: toBindingValues(AIR_STATION_FRAME_TABLE.stopped),
-  },
-  dryerFault: {
-    zh: AIR_STATION_FRAME_TABLE.dryerFault.zh,
-    en: AIR_STATION_FRAME_TABLE.dryerFault.en,
-    values: toBindingValues(AIR_STATION_FRAME_TABLE.dryerFault),
-  },
-};
+> {
+  const entries = (Object.keys(AIR_STATION_FRAME_TABLE) as AirStationFrameKey[]).map((key) => {
+    const spec = AIR_STATION_FRAME_TABLE[key];
+    return [key, { zh: spec.zh, en: spec.en, values: toBindingValues(spec) }] as const;
+  });
+  return Object.fromEntries(entries) as Record<
+    AirStationFrameKey,
+    { zh: string; en: string; values: BindingValues }
+  >;
+}
+
+export const airStationFrames = buildAirStationFrames();
 
 export function createAirStationScenario(
   connectionId = createDemoDataConnection().id,
@@ -170,7 +157,8 @@ export function createAirStationScenario(
   return { name: AIR_STATION_SCENARIO_NAME, frames };
 }
 
-export function formatAirStationSummary(values: BindingValues, en: boolean): string {
+export function formatAirStationSummary(values: BindingValues, locale: DemoLocale): string {
+  const en = locale === "en-US";
   const run = values["compressor:run"];
   const load = values["compressor:load"];
   const fault = values["dryer:fault"];
@@ -203,9 +191,24 @@ export function formatAirStationSummary(values: BindingValues, en: boolean): str
   const pressureText =
     typeof pressure === "number" && Number.isFinite(pressure)
       ? `${pressure.toFixed(2)} MPa`
-      : "— MPa";
+      : "-- MPa";
   const faultText = fault === true ? (en ? "⚠ Dryer fault" : "⚠ 冷干机故障") : "";
   return [runText, loadText, pressureText, faultText].filter(Boolean).join(" · ");
+}
+
+function createAirPipeGeometry(): PipeGeometryData {
+  return {
+    kind: "pipe_path",
+    points: [
+      { x: 0, y: 4 },
+      { x: 150, y: 4 },
+    ],
+    cornerRadius: 0,
+    dashed: false,
+    arrowStart: false,
+    arrowEnd: true,
+    flowEnabled: false,
+  };
 }
 
 export function createAirStationDocument(): EditorDocument {
@@ -243,36 +246,14 @@ export function createAirStationDocument(): EditorDocument {
     y: 186,
     width: 150,
     height: 8,
-  }).geometryData = {
-    kind: "pipe_path",
-    points: [
-      { x: 0, y: 4 },
-      { x: 150, y: 4 },
-    ],
-    cornerRadius: 0,
-    dashed: false,
-    arrowStart: false,
-    arrowEnd: true,
-    flowEnabled: false,
-  };
+  }).geometryData = createAirPipeGeometry();
 
   add("pipe-dryer-tank", "pipe_path", "冷干机 → 储气罐", {
     x: 540,
     y: 186,
     width: 150,
     height: 8,
-  }).geometryData = {
-    kind: "pipe_path",
-    points: [
-      { x: 0, y: 4 },
-      { x: 150, y: 4 },
-    ],
-    cornerRadius: 0,
-    dashed: false,
-    arrowStart: false,
-    arrowEnd: true,
-    flowEnabled: false,
-  };
+  }).geometryData = createAirPipeGeometry();
 
   const compressor = add("compressor", "air_compressor", "空压机", {
     x: 70,
@@ -326,7 +307,7 @@ export function createAirStationDocument(): EditorDocument {
     createDataBinding({
       id: "tank-pressure",
       propertyId: "pressure",
-      propertyName: "储气罐压力",
+      propertyName: "压力 / Pressure",
       x: 0,
       y: -26,
       unit: "MPa",

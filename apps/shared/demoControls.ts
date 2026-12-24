@@ -1,17 +1,20 @@
-import type {
-  BindingValues,
-  DataRequestExecutor,
-  EditorDocument,
-  EditorModeType,
-  MotionViewer,
+import {
+  EditorMode,
+  type BindingValues,
+  type DataRequestExecutor,
+  type EditorDocument,
+  type EditorModeType,
+  type MotionViewer,
 } from "@ek-aiot/2d-editor-core";
 import "./station.css";
+
+export type DemoLocale = "zh-CN" | "en-US";
 
 export interface DemoShellProps {
   dataRequestExecutor: DataRequestExecutor;
   mode: EditorModeType;
   bindingValues: BindingValues;
-  locale: "zh-CN" | "en-US";
+  locale: DemoLocale;
   motionViewer: MotionViewer;
 }
 
@@ -27,7 +30,13 @@ export interface DemoCaseDefinition {
   createDocument: () => EditorDocument;
   frames: Record<string, DemoFrame>;
   defaultFrame: string;
-  formatOutput: (values: BindingValues, en: boolean) => string;
+  formatOutput: (values: BindingValues, locale: DemoLocale) => string;
+}
+
+const VALID_MODES = new Set<string>(Object.values(EditorMode));
+
+function parseMode(value: string): EditorModeType {
+  return VALID_MODES.has(value) ? (value as EditorModeType) : EditorMode.DISPLAY;
 }
 
 // The controls live outside the editor root so changing telemetry never remounts the document.
@@ -38,6 +47,7 @@ export function mountDemoControls(
   render: (props: DemoShellProps) => void,
 ): () => void {
   const en = new URLSearchParams(location.search).get("lang") === "en";
+  const locale: DemoLocale = en ? "en-US" : "zh-CN";
   const bar = document.createElement("nav");
   bar.className = "station-controls";
   const title = document.createElement("strong");
@@ -56,9 +66,9 @@ export function mountDemoControls(
 
   const mode = document.createElement("select");
   mode.ariaLabel = en ? "Mode" : "模式";
-  mode.add(new Option(en ? "Display" : "展示", "display"));
-  mode.add(new Option(en ? "Edit" : "编辑", "edit"));
-  mode.add(new Option(en ? "Preview" : "预览", "preview"));
+  mode.add(new Option(en ? "Display" : "展示", EditorMode.DISPLAY));
+  mode.add(new Option(en ? "Edit" : "编辑", EditorMode.EDIT));
+  mode.add(new Option(en ? "Preview" : "预览", EditorMode.PREVIEW));
 
   const still = document.createElement("input");
   still.type = "checkbox";
@@ -87,12 +97,12 @@ export function mountDemoControls(
   function update() {
     const frame = demoCase.frames[sample.value] ?? demoCase.frames[demoCase.defaultFrame];
     const values = frame?.values ?? {};
-    output.textContent = demoCase.formatOutput(values, en);
+    output.textContent = demoCase.formatOutput(values, locale);
     render({
-      mode: mode.value as EditorModeType,
+      mode: parseMode(mode.value),
       bindingValues: values,
       dataRequestExecutor,
-      locale: en ? "en-US" : "zh-CN",
+      locale,
       motionViewer: { mode: still.checked ? "static" : "full", previewSource: "live" },
     });
   }
