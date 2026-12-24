@@ -618,7 +618,8 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     frameFormat: "导出格式",
     frameEnd: "结束时间 (ms)",
     frameLoops: "播放次数",
-    frameHint: "仅 PNG 支持透明 · 最多 600 帧 · 每帧 8 MP · PNG 合计和 GIF 各限 128 MiB",
+    frameHint:
+      "仅用模拟场景，分享前检查敏感读数与底图。仅 PNG 支持透明。最多 600 帧（视频含重复播放），每帧 8 MP，累计 PNG 与编码各限 128 MiB。",
     frameExport: "导出动画",
     frameSaved: "动画已导出",
     frameStart: "开始时间 (ms)",
@@ -1162,7 +1163,8 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     frameFormat: "Export format",
     frameEnd: "End time (ms)",
     frameLoops: "Plays",
-    frameHint: "PNG alpha only · 600 frames · 8 MP/frame · 128 MiB each for PNG total and GIF",
+    frameHint:
+      "Simulation only. Check for sensitive readings and images before sharing. Only PNG supports transparency. 600 frames (including video repeats), 8 MP/frame, 128 MiB each for PNG total and encoded output.",
     frameExport: "Export animation",
     frameSaved: "Animation exported",
     frameStart: "Start time (ms)",

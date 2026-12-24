@@ -594,6 +594,8 @@ function onZoomOut(): void {
           <option value="png">PNG</option>
           <option value="zip">PNG ZIP</option>
           <option value="gif">GIF</option>
+          <option value="webm">WebM</option>
+          <option value="mp4">MP4</option>
         </select>
         <label
           >{{ format === "png" ? toolbarMessages.pngTime : toolbarMessages.frameStart }}
@@ -637,7 +639,7 @@ function onZoomOut(): void {
           ><output v-if="exportingPng">{{ progress }}</output>
         </div>
       </template>
-      <label v-if="!animation || format !== 'gif'" class="inline-flex items-center gap-1"
+      <label v-if="!animation || format === 'zip'" class="inline-flex items-center gap-1"
         ><input
           v-model="transparent"
           type="checkbox"

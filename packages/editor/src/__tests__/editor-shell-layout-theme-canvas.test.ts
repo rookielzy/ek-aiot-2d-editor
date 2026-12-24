@@ -1714,8 +1714,14 @@ it("exports a saved scenario without seeking the active player", async () => {
       }),
     );
     expect(stage.seekSimulation).not.toHaveBeenCalled();
-    await ui.input("导出格式", "zip");
+    await ui.input("导出格式", "webm");
     await ui.input("结束时间 (ms)", "1750");
+    expect(ui.container.querySelector('[aria-label="透明背景"]')).toBeNull();
+    expect(ui.container.textContent).toContain("敏感");
+    await ui.click("导出动画");
+    expect(ui.container.querySelector('[role="alert"]')?.textContent).toContain("PNG ZIP / GIF");
+    await ui.input("导出格式", "zip");
+
     vi.mocked(stage.exportPng).mockImplementationOnce(() => new Promise(() => {}));
     await ui.click("导出动画");
     const calls = vi.mocked(stage.exportPng).mock.calls;

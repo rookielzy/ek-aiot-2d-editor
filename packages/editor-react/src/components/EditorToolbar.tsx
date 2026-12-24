@@ -620,7 +620,14 @@ export function EditorToolbar({
               value={format}
               onChange={(e) => {
                 const value = e.target.value;
-                if (value === "gif" || value === "png" || value === "zip") setFormat(value);
+                if (
+                  value === "webm" ||
+                  value === "mp4" ||
+                  value === "gif" ||
+                  value === "png" ||
+                  value === "zip"
+                )
+                  setFormat(value);
               }}
               aria-label={messages.toolbar.frameFormat}
               disabled={exportingPng}
@@ -628,6 +635,8 @@ export function EditorToolbar({
               <option value="png">PNG</option>
               <option value="zip">PNG ZIP</option>
               <option value="gif">GIF</option>
+              <option value="webm">WebM</option>
+              <option value="mp4">MP4</option>
             </select>
             <label>
               {format === "png" ? messages.toolbar.pngTime : messages.toolbar.frameStart}{" "}
@@ -683,7 +692,7 @@ export function EditorToolbar({
             )}
           </>
         )}
-        {(!animation || format !== "gif") && (
+        {(!animation || format === "zip") && (
           <label className="inline-flex items-center gap-1">
             <input
               type="checkbox"

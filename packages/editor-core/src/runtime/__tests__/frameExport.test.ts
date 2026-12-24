@@ -79,3 +79,38 @@ it("encodes opaque GIF frames with one extra loop and releases every bitmap", as
     vi.unstubAllGlobals();
   }
 });
+
+it("offers image alternatives when video encoding is unavailable without capturing", async () => {
+  const capture = vi.fn(async () => new Blob(["png"]));
+  for (const format of ["webm", "mp4"] as const)
+    await expect(exportFrames(request, { ...settings, format }, capture)).rejects.toThrow(
+      new RegExp(format + ".*PNG ZIP.*GIF", "i"),
+    );
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it("counts repeated video frames against the budget before capture", async () => {
+  const capture = vi.fn(async () => new Blob(["png"]));
+  await expect(
+    exportFrames(request, { ...settings, format: "webm", loops: 201 }, capture),
+  ).rejects.toThrow(RangeError);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it("closes an oversized decoded video frame before starting the encoder", async () => {
+  const close = vi.fn();
+  vi.stubGlobal("VideoEncoder", class {});
+  vi.stubGlobal("VideoFrame", class {});
+  vi.stubGlobal("createImageBitmap", async () => ({ width: 4000, height: 2001, close }));
+  await expect(
+    exportFrames(
+      { ...request, transparent: true },
+      { ...settings, format: "mp4" },
+      async ({ transparent }) => {
+        expect(transparent).toBe(false);
+        return new Blob(["png"]);
+      },
+    ),
+  ).rejects.toThrow(RangeError);
+  expect(close).toHaveBeenCalledTimes(1);
+});

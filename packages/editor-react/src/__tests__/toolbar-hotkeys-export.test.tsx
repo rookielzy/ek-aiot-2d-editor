@@ -204,6 +204,14 @@ describe("ReactEditorShell toolbar, hotkeys and export flows", () => {
     );
     const format = container.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!;
     await act(async () => {
+      format.value = "mp4";
+      format.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector('[aria-label="Transparent background"]')).toBeNull();
+    expect(container.textContent).toContain("sensitive");
+    await click(buttonByText(container, "Export animation"));
+    await vi.waitFor(() => expect(container.textContent).toContain("PNG ZIP / GIF"));
+    await act(async () => {
       format.value = "zip";
       format.dispatchEvent(new Event("change", { bubbles: true }));
     });

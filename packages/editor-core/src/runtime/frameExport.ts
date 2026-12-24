@@ -2,14 +2,19 @@
 /// <reference path="../gifenc.d.ts" />
 import type { ExportPngOptions } from "../stage/createStage/publicTypes";
 type Simulation = Extract<ExportPngOptions, { source: "simulation" }>;
-export type FrameSettings = { format: "zip" | "gif"; end: number; fps: number; loops: number };
+export type FrameSettings = {
+  format: "zip" | "gif" | "webm" | "mp4";
+  end: number;
+  fps: number;
+  loops: number;
+};
 export async function exportFrames(
   request: Simulation,
   settings: FrameSettings,
   capture: (request: Simulation) => Promise<Blob>,
   progress?: (done: number, total: number) => void,
 ): Promise<Blob> {
-  const { end, fps, loops } = settings;
+  const { format, end, fps, loops } = settings;
   const start = request.at;
   const count = Math.ceil(((end - start) * fps) / 1000);
 
@@ -30,19 +35,14 @@ export async function exportFrames(
     throw new RangeError("0–86400000 ms · 1–50 fps · 1–65535 loops · ≤600 frames");
   const { signal } = request;
   signal?.throwIfAborted();
-  if (settings.format !== "zip" && settings.format !== "gif") throw new RangeError("PNG ZIP / GIF");
-  const codec = settings.format === "gif" ? await import("gifenc") : null;
-  const gif = codec?.GIFEncoder();
-  let size = "";
   let bytes = 0;
   const batch = {};
-  const files: Record<string, Uint8Array> = {};
-  for (let i = 0; i < count; i++) {
+  async function captureFrame(i: number) {
     signal?.throwIfAborted();
     const blob = await capture({
       ...request,
       batch,
-      transparent: gif ? false : request.transparent,
+      transparent: format === "zip" && request.transparent,
       maxPixels: 8_000_000,
       at: start + (i * 1000) / fps,
     });
@@ -50,6 +50,43 @@ export async function exportFrames(
     bytes += blob.size;
     if (!blob.size || bytes > 128 * 1024 * 1024) throw new RangeError("PNG · 0–128 MiB");
 
+    return blob;
+  }
+  if (format === "webm" || format === "mp4") {
+    if (count * loops > 600) throw new RangeError("≤600 frames");
+    try {
+      if (
+        typeof VideoEncoder === "undefined" ||
+        typeof VideoFrame === "undefined" ||
+        typeof createImageBitmap === "undefined"
+      )
+        throw Error("WebCodecs");
+      const { encodeVideo } = await import("./videoExport");
+      return await encodeVideo(
+        format,
+        end - start,
+        fps,
+        count,
+        loops,
+        captureFrame,
+        signal,
+        progress,
+      );
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof RangeError) throw error;
+      throw Error(
+        format + " → PNG ZIP / GIF · " + (error instanceof Error ? error.message : "WebCodecs"),
+      );
+    }
+  }
+  if (format !== "zip" && format !== "gif") throw new RangeError("PNG ZIP / GIF / WebM / MP4");
+  const codec = format === "gif" ? await import("gifenc") : null;
+  const gif = codec?.GIFEncoder();
+  let size = "";
+  const files: Record<string, Uint8Array> = {};
+  for (let i = 0; i < count; i++) {
+    const blob = await captureFrame(i);
     if (codec && gif) {
       const bitmap = await createImageBitmap(blob);
       const canvas = document.createElement("canvas");
