@@ -1,4 +1,9 @@
 import { airStationFrames, createAirStationDocument, formatAirStationSummary } from "./airStation";
+import {
+  basicMotionWallFrames,
+  createBasicMotionWallDocument,
+  formatBasicMotionSummary,
+} from "./basicMotionWall";
 import type { DemoCaseDefinition } from "./demoControls";
 import {
   createPowerMonitorDocument,
@@ -45,6 +50,14 @@ export const demoCases = {
     frames: powerMonitorFrames,
     defaultFrame: "forward",
     formatOutput: formatPowerMonitorSummary,
+  },
+  basics: {
+    id: "basics",
+    title: { zh: "基础动效展示墙 · B01–B12", en: "Basic motion wall · B01–B12" },
+    createDocument: createBasicMotionWallDocument,
+    frames: basicMotionWallFrames,
+    defaultFrame: "active",
+    formatOutput: formatBasicMotionSummary,
   },
 } satisfies Record<string, DemoCaseDefinition>;
 

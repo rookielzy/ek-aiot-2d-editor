@@ -1,7 +1,12 @@
 import { createRef } from "react";
-import type { ReactEditorShellHandle } from "@ek-aiot/2d-editor-react";
+import type { StageHandle } from "@ek-aiot/2d-editor-core";
+import {
+  createEditorController,
+  ReactEditorShell,
+  type ReactEditorShellHandle,
+} from "@ek-aiot/2d-editor-react";
+import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
 import { mountMotionHost, type HostProps } from "../../shared/motionHostControls";
-import { ReactEditorShell } from "@ek-aiot/2d-editor-react";
 import { getDemoCase } from "../../shared/demoCatalog";
 import { mountDemoControls } from "../../shared/demoControls";
 import { createRoot } from "react-dom/client";
@@ -36,7 +41,31 @@ if (demoParam === "motion-host") {
   });
 } else {
   const app = createRoot(root);
-  if (demoCase) {
+  if (demoParam === "basics" && demoCase) {
+    const initialDocument = demoCase.createDocument();
+    const controller = createEditorController({ initialDocument });
+    let stage: StageHandle | null = null;
+    mountBasicMotionWallControls(
+      root,
+      initialDocument,
+      (props) =>
+        app.render(
+          <ReactEditorShell
+            controller={controller}
+            onStageHandleChange={(next) => {
+              stage = next;
+            }}
+            {...props}
+          />,
+        ),
+      {
+        getStage: () => stage,
+        onSelectNode: (id) => {
+          controller.actions.setSelectedNodeIds([id]);
+        },
+      },
+    );
+  } else if (demoCase) {
     const initialDocument = demoCase.createDocument();
     mountDemoControls(root, demoCase, initialDocument, (props) =>
       app.render(<ReactEditorShell initialDocument={initialDocument} {...props} />),

@@ -2980,6 +2980,109 @@ it("shows a fixed glow frame with alternating style colors and restores the body
   expect(border()).toBeUndefined();
 });
 
+it("allows solo emphasis when peers are disabled or paused, and still blocks stacking when unpaused", () => {
+  const { handle } = setup();
+  const { frame, pending } = manualFrames();
+  handle.setCanvasConfig({ ...createDefaultCanvasConfig(), motion: { purpose: "process" } });
+  const glowNode = {
+    ...device(),
+    id: "glow",
+    motion: {
+      emphasis: {
+        kind: "glow" as const,
+        target: "body" as const,
+        frequency: 1,
+        count: 2,
+        color: "#f59e0b",
+        radius: 12,
+        intensity: 0.75,
+        enabled: true,
+      },
+    },
+  };
+  const shakeNode = {
+    ...device(),
+    id: "shake",
+    motion: {
+      emphasis: {
+        kind: "shake" as const,
+        direction: "horizontal" as const,
+        amplitude: 4,
+        frequency: 1,
+        count: 2,
+        color: "#f97316",
+        enabled: true,
+      },
+    },
+  };
+  const opacityNode = {
+    ...device(),
+    id: "opacity",
+    motion: {
+      transform: {
+        kind: "opacity" as const,
+        enabled: true,
+        target: "body" as const,
+        periodMs: 1200,
+        alternate: true,
+        min: 0.3,
+        max: 1,
+      },
+    },
+  };
+
+  // Disabled emphasis on a peer must not block the sole enabled emphasis.
+  handle.setNodes([
+    { ...glowNode, motion: { emphasis: { ...glowNode.motion.emphasis, enabled: false } } },
+    shakeNode,
+  ]);
+  handle.setMode(EditorMode.PREVIEW);
+  frame(0);
+  frame(250);
+  const shakeMarker = () => handle.stage.findOne<Konva.Text>(".emphasis")!;
+  expect(shakeMarker().x()).toBeCloseTo(4);
+
+  // All enabled and unpaused: strong intrusive effects never auto-stack.
+  handle.setNodes([glowNode, shakeNode, opacityNode]);
+  const glowFrame = handle.stage.findOne<Konva.Rect>(".emphasis-frame")!;
+  expect(glowFrame.stroke()).toBe("#f59e0b");
+  expect(glowFrame.shadowBlur()).toBe(0);
+  expect(shakeMarker().x()).toBe(0);
+
+  // Solo shake via motionViewer.objects: peers paused, shake plays cleanly.
+  // Playback clock stayed running at t=250 because opacityNode was active, so t=500 is +250 ms.
+  handle.setMotionViewer({
+    mode: "full",
+    objects: {
+      glow: { paused: true, mode: "static" },
+      opacity: { paused: true, mode: "static" },
+      shake: { paused: false, mode: "full" },
+    },
+  });
+  frame(500);
+  expect(shakeMarker().x()).toBeCloseTo(4);
+
+  // Reduced motion immediately resets shake back to origin.
+  handle.setMotionViewer({ mode: "reduced" });
+  expect(shakeMarker().x()).toBe(0);
+  expect(pending.size).toBe(0);
+
+  // Switching solo from shake to glow animates glow without paused shake overwriting it.
+  handle.setMotionViewer({
+    mode: "full",
+    objects: {
+      glow: { paused: false, mode: "full" },
+      opacity: { paused: true, mode: "static" },
+      shake: { paused: true, mode: "static" },
+    },
+  });
+  frame(600);
+  frame(1100);
+  expect(handle.stage.findOne<Konva.Rect>(".emphasis-frame")!.shadowOpacity()).toBeCloseTo(0.75);
+  expect(shakeMarker().x()).toBe(0);
+  handle.destroy();
+});
+
 it("reverses belt travel continuously and parks a local arm without feedback", () => {
   const { handle } = setup();
   const { frame, pending } = manualFrames();

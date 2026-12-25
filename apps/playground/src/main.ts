@@ -6,7 +6,9 @@ import "@ek-aiot/2d-editor/style.css";
 import App from "./App.vue";
 
 import { createEditorStore, EditorShell } from "@ek-aiot/2d-editor";
+import type { StageHandle } from "@ek-aiot/2d-editor-core";
 
+import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
 import { getDemoCase } from "../../shared/demoCatalog";
 import { mountDemoControls, type DemoShellProps } from "../../shared/demoControls";
 import { mountMotionShell } from "./mountMotionShell";
@@ -21,14 +23,44 @@ if (demoParam === "motion-host") {
 } else if (demoCase) {
   const props = shallowRef<DemoShellProps>();
   const initialDocument = demoCase.createDocument();
-  mountDemoControls(document.getElementById("app")!, demoCase, initialDocument, (value) => {
-    props.value = value;
-  });
+  let stage: StageHandle | null = null;
+  let selectNode: ((id: string) => void) | undefined;
+  if (demoParam === "basics") {
+    mountBasicMotionWallControls(
+      document.getElementById("app")!,
+      initialDocument,
+      (value) => {
+        props.value = value;
+      },
+      {
+        getStage: () => stage,
+        onSelectNode: (id) => selectNode?.(id),
+      },
+    );
+  } else {
+    mountDemoControls(document.getElementById("app")!, demoCase, initialDocument, (value) => {
+      props.value = value;
+    });
+  }
   createApp({
     setup() {
       const storeId = demoCase.id;
-      createEditorStore(storeId)().resetDocument(initialDocument, demoCase.id, "replace");
-      return () => h(EditorShell, { ...props.value, storeId });
+      const store = createEditorStore(storeId)();
+      store.resetDocument(initialDocument, storeId, "replace");
+      if (demoParam === "basics") {
+        selectNode = (id) => {
+          store.setSelectedNodeIds([id]);
+        };
+        selectNode("b01");
+      }
+      return () =>
+        h(EditorShell, {
+          ...props.value,
+          storeId,
+          onStageReady: (next: StageHandle | null) => {
+            stage = next;
+          },
+        });
     },
   })
     .use(createPinia())

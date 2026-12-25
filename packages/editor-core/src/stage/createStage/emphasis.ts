@@ -117,19 +117,20 @@ export function createEmphasisPlayback(world: Konva.Group, rate: (id: string) =>
     // One shared allowance for the entire scene. Never accelerate above the authored frequency.
     let single = process;
     let seen = false;
-    for (const node of nodes.values()) {
+    for (const [id, node] of nodes) {
       if (!single) break;
-      if (!node.visual.visible) continue;
+      if (!node.visual.visible || !rate(id)) continue;
       const { emphasis, transform, styles } = node.motion ?? {};
+      const activeEmphasis = emphasis?.enabled === false ? undefined : emphasis;
       if (
-        (emphasis && seen) ||
+        (activeEmphasis && seen) ||
         styles?.some((rule) => rule.enabled && rule.alternateWith) ||
         transformEffects(transform).some(
           (effect) => effect.enabled && (effect.kind === "opacity" || effect.kind === "breathe"),
         )
       )
         single = false;
-      if (emphasis) seen = true;
+      if (activeEmphasis) seen = true;
     }
     for (const [id, node] of nodes) {
       const render = renders.get(id);
@@ -169,11 +170,12 @@ export function createEmphasisPlayback(world: Konva.Group, rate: (id: string) =>
         group.add(marker);
       }
       if (!single) continue;
+      const speed = Math.min(1, rate(id)) * rule.frequency;
+      if (!speed && (seen || previous?.id !== id)) continue;
       const cycles =
         previous?.id === id && JSON.stringify(previous.rule) === JSON.stringify(rule)
           ? previous.cycles
           : 0;
-      const speed = Math.min(1, rate(id)) * rule.frequency;
       current = { marker, rule, id, speed, cycles };
       if (cycles >= rule.count) marker.destroy();
       else if (speed > 0) paint(marker, rule, cycles);
