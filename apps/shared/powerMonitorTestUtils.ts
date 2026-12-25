@@ -1,13 +1,15 @@
 import {
   createHeadlessEditor,
+  createScenarioPlayer,
   createSetRangeFillCommand,
+  EditorMode,
   type EditorDocument,
   type MaterialItem,
+  type MeterRule,
   type StageHandle,
 } from "@ek-aiot/2d-editor-core";
 import type { DemoLocale } from "./demoControls";
 import {
-  createCanvasContextStub,
   createDemoStage,
   findKonvaChildren,
   readKonvaDash,
@@ -19,11 +21,8 @@ import {
   readKonvaText,
   readKonvaVisible,
   roundToMicro,
-  toNodeBindingValues,
 } from "./demoStageTestUtils";
 import { createPowerMonitorDocument } from "./powerMonitor";
-
-export { createCanvasContextStub, toNodeBindingValues };
 
 type DemoShape = ReturnType<StageHandle["stage"]["find"]>[number];
 
@@ -33,6 +32,21 @@ export function createPowerStage(
   locale: DemoLocale = "zh-CN",
 ): { handle: StageHandle; container: HTMLDivElement } {
   return createDemoStage(materials, doc, locale);
+}
+
+export function getMeterRangeRule(doc: EditorDocument): MeterRule {
+  const rule = doc.nodes.find((n) => n.id === "meter")?.motion?.rangeFill;
+  if (!rule || rule.kind !== "meter") {
+    throw new Error("Expected meter rangeFill rule on node #meter");
+  }
+  return rule;
+}
+
+export function findBusOverlayNode(busGroup: DemoShape | undefined): DemoShape | undefined {
+  return findKonvaChildren(busGroup, "Line").find((shape) => {
+    const dash = readKonvaDash(shape);
+    return Array.isArray(dash) && dash.length > 0;
+  });
 }
 
 export interface PowerStageSnapshot {
@@ -85,10 +99,7 @@ export function readPowerStageState(handle: StageHandle): PowerStageSnapshot {
   const busStateNode = findKonvaChildren(busGroup, ".pipe-state")[0];
   const busArrowNode = findKonvaChildren(busGroup, ".pipe-runtime-arrow")[0];
   const busArrowVisible = Boolean(readKonvaVisible(busArrowNode));
-  const busOverlayNode = findKonvaChildren(busGroup, "Line").find((shape) => {
-    const dash = readKonvaDash(shape);
-    return Array.isArray(dash) && dash.length > 0;
-  });
+  const busOverlayNode = findBusOverlayNode(busGroup);
 
   return {
     cabinetState: readKonvaText(cabinetStateNode),
@@ -110,10 +121,79 @@ export function readPowerStageState(handle: StageHandle): PowerStageSnapshot {
 export function createCanonicalEditedPowerMonitorJson(): string {
   const initialDocument = createPowerMonitorDocument();
   const editor = createHeadlessEditor({ initialDocument });
-  const meterRule = initialDocument.nodes.find((n) => n.id === "meter")!.motion!.rangeFill!;
-  if (meterRule.kind !== "meter") {
-    throw new Error("Expected meter rangeFill rule");
-  }
+  const meterRule = getMeterRangeRule(initialDocument);
   editor.execute(createSetRangeFillCommand("meter", { ...meterRule, min: -200, max: 200 }));
   return JSON.stringify(editor.exportDocument());
+}
+
+export interface EditedPowerReplaySamples {
+  at0: PowerStageSnapshot;
+  at1000: PowerStageSnapshot;
+  at1100: PowerStageSnapshot;
+  at1200: PowerStageSnapshot;
+  staticAt1200: PowerStageSnapshot;
+  at3000: PowerStageSnapshot;
+  at3200: PowerStageSnapshot;
+  at4000: PowerStageSnapshot;
+  at5000: PowerStageSnapshot;
+}
+
+/** Replays an edited (-200..200 kW) power monitor document on a fresh Stage and collects key frames. */
+export function collectEditedPowerReplaySamples(
+  materials: readonly MaterialItem[],
+  doc: EditorDocument,
+): EditedPowerReplaySamples {
+  const { handle, container } = createPowerStage(materials, doc, "zh-CN");
+  handle.setMode(EditorMode.PREVIEW);
+  const player = createScenarioPlayer(
+    () => handle,
+    () => {},
+  );
+  try {
+    player.load(doc, doc.canvas.motion!.scenarios![0]!);
+
+    player.seek(0);
+    const at0 = readPowerStageState(handle);
+
+    player.seek(1000);
+    const at1000 = readPowerStageState(handle);
+
+    player.seek(1100);
+    const at1100 = readPowerStageState(handle);
+
+    player.seek(1200);
+    const at1200 = readPowerStageState(handle);
+
+    handle.setMotionViewer({ mode: "static" });
+    const staticAt1200 = readPowerStageState(handle);
+    handle.setMotionViewer({ mode: "full" });
+
+    player.seek(3000);
+    const at3000 = readPowerStageState(handle);
+
+    player.seek(3200);
+    const at3200 = readPowerStageState(handle);
+
+    player.seek(4000);
+    const at4000 = readPowerStageState(handle);
+
+    player.seek(5000);
+    const at5000 = readPowerStageState(handle);
+
+    return {
+      at0,
+      at1000,
+      at1100,
+      at1200,
+      staticAt1200,
+      at3000,
+      at3200,
+      at4000,
+      at5000,
+    };
+  } finally {
+    player.close();
+    handle.destroy();
+    container.remove();
+  }
 }

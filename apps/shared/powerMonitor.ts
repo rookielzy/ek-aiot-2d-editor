@@ -151,15 +151,15 @@ export function formatPowerMonitorSummary(
   hostAlarms?: HostAlarms,
 ): string {
   const en = locale === "en-US";
-  const power = values["cabinet:power"];
-  const kw = values["meter:power"];
+  const breakerEnergized = values["cabinet:power"];
+  const meterPowerKw = values["meter:power"];
 
   const breakerText =
-    power === true
+    breakerEnergized === true
       ? en
         ? "Energized"
         : "通电"
-      : power === false
+      : breakerEnergized === false
         ? en
           ? "De-energized"
           : "断电"
@@ -168,20 +168,20 @@ export function formatPowerMonitorSummary(
           : "通断未知";
 
   const powerText =
-    typeof kw === "number" && Number.isFinite(kw)
+    typeof meterPowerKw === "number" && Number.isFinite(meterPowerKw)
       ? `${
-          kw > 0
+          meterPowerKw > 0
             ? en
               ? "Forward"
               : "正向"
-            : kw < 0
+            : meterPowerKw < 0
               ? en
                 ? "Reverse"
                 : "反向"
               : en
                 ? "Stopped"
                 : "停止"
-        } ${kw} kW`
+        } ${meterPowerKw} kW`
       : "-- kW";
 
   const cabinetAlarm =

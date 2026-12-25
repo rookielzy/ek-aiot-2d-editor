@@ -14,9 +14,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDemoCase } from "../../../shared/demoCatalog";
 import { mountDemoControls, type DemoShellProps } from "../../../shared/demoControls";
 import {
+  createCanvasContextStub,
   createGetRequestDescriptor,
   findKonvaChildren,
   readKonvaDash,
+  toNodeBindingValues,
 } from "../../../shared/demoStageTestUtils";
 import {
   POWER_MONITOR_SCENARIO_NAME,
@@ -26,11 +28,12 @@ import {
   powerMonitorFrames,
 } from "../../../shared/powerMonitor";
 import {
+  collectEditedPowerReplaySamples,
   createCanonicalEditedPowerMonitorJson,
-  createCanvasContextStub,
   createPowerStage,
+  findBusOverlayNode,
+  getMeterRangeRule,
   readPowerStageState,
-  toNodeBindingValues,
 } from "../../../shared/powerMonitorTestUtils";
 
 function manualFrames() {
@@ -114,6 +117,7 @@ describe("power distribution monitoring demo (#76)", () => {
     const { frame } = manualFrames();
     const doc = createPowerMonitorDocument();
     const busGeometry = doc.nodes.find((n) => n.id === "bus")!.geometryData!;
+    expect(busGeometry.flowStyle?.kind).toBe("glow");
     expect(resolvePipeFlowState(busGeometry, { speed: 60 }, 0)).toEqual({
       velocity: 60,
       direction: 1,
@@ -131,14 +135,20 @@ describe("power distribution monitoring demo (#76)", () => {
     try {
       handle.setMode(EditorMode.DISPLAY);
       const busGroup = findKonvaChildren(handle.stage, "#bus")[0];
-      const busOverlay = () =>
-        findKonvaChildren(busGroup, "Line").find((shape) => {
-          const dash = readKonvaDash(shape);
-          return Array.isArray(dash) && dash.length > 0;
-        });
+      const busOverlay = () => findBusOverlayNode(busGroup);
 
       const forward = powerMonitorFrames.forward.values;
       handle.setBindingValues(forward, toNodeBindingValues(forward));
+      const overlayNode = busOverlay()!;
+      const layerContext = overlayNode.getLayer()!.getContext();
+      const gradientSpy = vi.spyOn(layerContext, "createLinearGradient");
+      const arcSpy = vi.spyOn(layerContext, "arc");
+      overlayNode.drawScene();
+      expect(gradientSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(arcSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(arcSpy.mock.calls.length).toBeLessThanOrEqual(64);
+      gradientSpy.mockRestore();
+      arcSpy.mockRestore();
       let state = readPowerStageState(handle);
       expect(state.cabinetState).toBe("● 通电 / On");
       expect(state.cabinetLampFills).toEqual(["#16a34a"]);
@@ -446,8 +456,7 @@ describe("power distribution monitoring demo (#76)", () => {
     const store = createEditorStore("power-monitor-test")();
     store.resetDocument(initialDocument, "power", "replace");
 
-    const meterRule = initialDocument.nodes.find((n) => n.id === "meter")!.motion!.rangeFill!;
-    if (meterRule.kind !== "meter") throw new Error("Expected meter rule");
+    const meterRule = getMeterRangeRule(initialDocument);
     expect(store.setRangeFill("meter", { ...meterRule, min: -200, max: 200 }).status).toBe(
       "changed",
     );
@@ -473,39 +482,22 @@ describe("power distribution monitoring demo (#76)", () => {
 
     const parsed = parseEditorDocumentJson(editedJson);
     if (!parsed.ok) throw new Error(parsed.error);
-    const { handle, container } = createPowerStage(createBuiltinMaterials(), parsed.value, "zh-CN");
-    handle.setMode(EditorMode.PREVIEW);
-    const player = createScenarioPlayer(
-      () => handle,
-      () => {},
-    );
-    try {
-      player.load(parsed.value, parsed.value.canvas.motion!.scenarios![0]!);
-      player.seek(0);
-      expect(readPowerStageState(handle).meterNeedleAngle).toBeCloseTo(310.5);
-      expect(readPowerStageState(handle).meterFeedback).toBe("60.0 kW · 负载 65%");
-      player.seek(1000);
-      expect(readPowerStageState(handle).meterNeedleAngle).toBeCloseTo(310.5);
-      player.seek(1100);
-      expect(readPowerStageState(handle).meterNeedleAngle).toBeCloseTo(275.0625);
-      player.seek(1200);
-      expect(readPowerStageState(handle).meterNeedleAngle).toBeCloseTo(239.625);
-      expect(readPowerStageState(handle).meterFeedback).toBe("-45.0 kW · 负载 39%");
-      player.seek(3000);
-      expect(readPowerStageState(handle).meterNeedleAngle).toBeCloseTo(239.625);
-      player.seek(3200);
-      expect(readPowerStageState(handle).meterNeedleAngle).toBeCloseTo(270);
-      expect(readPowerStageState(handle).meterFeedback).toBe("0.0 kW · 负载 50%");
-      player.seek(4000);
-      expect(readPowerStageState(handle).cabinetState).toBe("○ 断电 / Off");
-      player.seek(5000);
-      expect(readPowerStageState(handle).meterNeedleAngle).toBeUndefined();
-      expect(readPowerStageState(handle).cabinetState).toBe("信号未知 · power");
-    } finally {
-      player.close();
-      handle.destroy();
-      container.remove();
-    }
+    const samples = collectEditedPowerReplaySamples(createBuiltinMaterials(), parsed.value);
+    expect(samples.at0.meterNeedleAngle).toBeCloseTo(310.5);
+    expect(samples.at0.meterFeedback).toBe("60.0 kW · 负载 65%");
+    expect(samples.at1000.meterNeedleAngle).toBeCloseTo(310.5);
+    expect(samples.at1100.meterNeedleAngle).toBeCloseTo(275.0625);
+    expect(samples.at1200.meterNeedleAngle).toBeCloseTo(239.625);
+    expect(samples.at1200.meterFeedback).toBe("-45.0 kW · 负载 39%");
+    expect(samples.staticAt1200.busArrowVisible).toBe(true);
+    expect(samples.staticAt1200.busArrowDirection).toBe("reverse");
+    expect(samples.staticAt1200.busState).toBe("反向 · -45");
+    expect(samples.at3000.meterNeedleAngle).toBeCloseTo(239.625);
+    expect(samples.at3200.meterNeedleAngle).toBeCloseTo(270);
+    expect(samples.at3200.meterFeedback).toBe("0.0 kW · 负载 50%");
+    expect(samples.at4000.cabinetState).toBe("○ 断电 / Off");
+    expect(samples.at5000.meterNeedleAngle).toBeUndefined();
+    expect(samples.at5000.cabinetState).toBe("信号未知 · power");
 
     const parsedCustom = parseEditorDocumentJson(customLabelJson);
     if (!parsedCustom.ok) throw new Error(parsedCustom.error);
