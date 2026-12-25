@@ -17,11 +17,17 @@ import {
   readKonvaRotation,
   readKonvaText,
   readKonvaVisible,
+  roundToMicro,
   toNodeBindingValues,
 } from "./demoStageTestUtils";
 import { createWaterSystemDocument } from "./waterSystem";
 
 export { createCanvasContextStub, toNodeBindingValues };
+
+/** Number of wave surface samples emitted by `rangeFill.ts` before the closing base vertices. */
+const LIQUID_WAVE_SAMPLE_COUNT = 48;
+
+type DemoShape = ReturnType<StageHandle["stage"]["find"]>[number];
 
 export function createWaterStage(
   materials: readonly MaterialItem[],
@@ -46,17 +52,20 @@ export interface WaterStageSnapshot {
   meterReading: string | undefined;
 }
 
-function readWaveMeanY(waveNode: unknown): number | undefined {
+function readWaveMeanY(waveNode: DemoShape | undefined): number | undefined {
   const points = readKonvaPoints(waveNode);
-  if (!points || points.length < 96) return undefined;
+  if (!points || points.length < LIQUID_WAVE_SAMPLE_COUNT * 2) return undefined;
   let sum = 0;
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < LIQUID_WAVE_SAMPLE_COUNT; i++) {
     sum += points[2 * i + 1]!;
   }
-  return Math.round((sum / 48) * 1_000_000) / 1_000_000;
+  return roundToMicro(sum / LIQUID_WAVE_SAMPLE_COUNT);
 }
 
-function readArrowDirection(arrowNode: unknown, visible: boolean): "forward" | "reverse" | "none" {
+function readArrowDirection(
+  arrowNode: DemoShape | undefined,
+  visible: boolean,
+): "forward" | "reverse" | "none" {
   if (!visible) return "none";
   const points = readKonvaPoints(arrowNode);
   if (!points || points.length < 4) return "none";
@@ -65,13 +74,13 @@ function readArrowDirection(arrowNode: unknown, visible: boolean): "forward" | "
   return "none";
 }
 
-function readRoundedDashOffset(overlayNode: unknown): number | undefined {
+function readRoundedDashOffset(overlayNode: DemoShape | undefined): number | undefined {
   const offset = readKonvaDashOffset(overlayNode);
-  return offset === undefined ? undefined : Math.round(offset * 1_000_000) / 1_000_000;
+  return offset === undefined ? undefined : roundToMicro(offset);
 }
 
 export function readWaterStageState(handle: StageHandle): WaterStageSnapshot {
-  const stage: unknown = handle.stage;
+  const { stage } = handle;
   const rangeFeedbackNode = findKonvaChildren(stage, ".range-feedback")[0];
   const liquidWaveNode = findKonvaChildren(stage, ".liquid-wave")[0];
   const tankGroup = findKonvaChildren(stage, "#tank")[0];

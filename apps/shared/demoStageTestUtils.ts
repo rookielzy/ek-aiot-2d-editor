@@ -3,22 +3,58 @@ import {
   DEFAULT_STAGE_UI_MESSAGES,
   ROTATION_FEEDBACK_LABELS,
   type BindingValues,
+  type DataRequestDescriptor,
   type EditorDocument,
   type MaterialItem,
   type StageHandle,
 } from "@ek-aiot/2d-editor-core";
 import type { DemoLocale } from "./demoControls";
 
+type DemoStage = StageHandle["stage"];
+type DemoShape = ReturnType<DemoStage["find"]>[number];
+interface DemoNodeLike {
+  find?: (selector: string) => DemoShape[];
+  text?: () => string;
+  name?: () => string;
+  width?: () => number;
+  points?: () => number[];
+  rotation?: () => number;
+  visible?: () => boolean;
+  dashOffset?: () => number;
+  dash?: () => number[];
+}
+
 const noop = () => undefined;
+
+export function roundToMicro(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+export function createGetRequestDescriptor(url: string): DataRequestDescriptor {
+  return {
+    method: "GET",
+    readOnly: true,
+    url,
+    headers: {},
+    body: null,
+    auth: { kind: "none" },
+    credentialRef: null,
+    timeoutMs: 10_000,
+    maxResponseBytes: 1_000_000,
+    signal: new AbortController().signal,
+  };
+}
 
 export function createCanvasContextStub(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const pixels = new Uint8ClampedArray(400);
   pixels.fill(255);
+  const gradientStub: CanvasGradient = { addColorStop: noop };
+  const textMetricsStub = { width: 40 } as TextMetrics;
   const context: Partial<CanvasRenderingContext2D> = {
     canvas,
-    createLinearGradient: () => ({ addColorStop: noop }) as unknown as CanvasGradient,
+    createLinearGradient: () => gradientStub,
     getImageData: () => ({ data: pixels, width: 10, height: 10, colorSpace: "srgb" }),
-    measureText: () => ({ width: 40 }) as TextMetrics,
+    measureText: () => textMetricsStub,
   };
   return new Proxy(context, {
     get: (target, property) => Reflect.get(target, property) ?? noop,
@@ -59,70 +95,51 @@ export function toNodeBindingValues(
   return grouped;
 }
 
-export function findKonvaChildren(node: unknown, selector: string): unknown[] {
-  if (
-    node &&
-    typeof node === "object" &&
-    "find" in node &&
-    typeof (node as { find: unknown }).find === "function"
-  ) {
-    const result = (node as { find: (query: string) => unknown }).find(selector);
-    return Array.isArray(result) ? result : [];
-  }
-  return [];
+export function findKonvaChildren(
+  node: DemoStage | DemoShape | undefined,
+  selector: string,
+): DemoShape[] {
+  const queryable: DemoNodeLike | undefined = node;
+  if (typeof queryable?.find !== "function") return [];
+  return queryable.find(selector);
 }
 
-function callMethod<T>(
-  node: unknown,
-  method: string,
-  guard: (v: unknown) => v is T,
-): T | undefined {
-  if (
-    node &&
-    typeof node === "object" &&
-    method in node &&
-    typeof (node as Record<string, unknown>)[method] === "function"
-  ) {
-    const value = (node as Record<string, () => unknown>)[method]!();
-    return guard(value) ? value : undefined;
-  }
-  return undefined;
+export function readKonvaText(node: DemoShape | undefined): string | undefined {
+  const candidate: DemoNodeLike | undefined = node;
+  return typeof candidate?.text === "function" ? candidate.text() : undefined;
 }
 
-const isString = (value: unknown): value is string => typeof value === "string";
-const isNumber = (value: unknown): value is number => typeof value === "number";
-const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
-const isNumberArray = (value: unknown): value is number[] =>
-  Array.isArray(value) && value.every((item) => typeof item === "number");
-
-export function readKonvaText(node: unknown): string | undefined {
-  return callMethod(node, "text", isString);
+export function readKonvaName(node: DemoShape | undefined): string | undefined {
+  const candidate: DemoNodeLike | undefined = node;
+  return typeof candidate?.name === "function" ? candidate.name() : undefined;
 }
 
-export function readKonvaName(node: unknown): string | undefined {
-  return callMethod(node, "name", isString);
+export function readKonvaWidth(node: DemoShape | undefined): number | undefined {
+  const candidate: DemoNodeLike | undefined = node;
+  return typeof candidate?.width === "function" ? candidate.width() : undefined;
 }
 
-export function readKonvaWidth(node: unknown): number | undefined {
-  return callMethod(node, "width", isNumber);
+export function readKonvaPoints(node: DemoShape | undefined): number[] | undefined {
+  const candidate: DemoNodeLike | undefined = node;
+  return typeof candidate?.points === "function" ? candidate.points() : undefined;
 }
 
-export function readKonvaPoints(node: unknown): number[] | undefined {
-  return callMethod(node, "points", isNumberArray);
+export function readKonvaRotation(node: DemoShape | undefined): number | undefined {
+  const candidate: DemoNodeLike | undefined = node;
+  return typeof candidate?.rotation === "function" ? candidate.rotation() : undefined;
 }
 
-export function readKonvaRotation(node: unknown): number | undefined {
-  return callMethod(node, "rotation", isNumber);
+export function readKonvaVisible(node: DemoShape | undefined): boolean | undefined {
+  const candidate: DemoNodeLike | undefined = node;
+  return typeof candidate?.visible === "function" ? candidate.visible() : undefined;
 }
 
-export function readKonvaVisible(node: unknown): boolean | undefined {
-  return callMethod(node, "visible", isBoolean);
+export function readKonvaDashOffset(node: DemoShape | undefined): number | undefined {
+  const candidate: DemoNodeLike | undefined = node;
+  return typeof candidate?.dashOffset === "function" ? candidate.dashOffset() : undefined;
 }
 
-export function readKonvaDashOffset(node: unknown): number | undefined {
-  return callMethod(node, "dashOffset", isNumber);
-}
-
-export function readKonvaDash(node: unknown): number[] | undefined {
-  return callMethod(node, "dash", isNumberArray);
+export function readKonvaDash(node: DemoShape | undefined): number[] | undefined {
+  const candidate: DemoNodeLike | undefined = node;
+  return typeof candidate?.dash === "function" ? candidate.dash() : undefined;
 }

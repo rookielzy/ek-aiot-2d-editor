@@ -9,13 +9,13 @@ import {
   parseEditorDocumentJson,
   resolvePipeFlowState,
   validateEditorDocument,
-  type DataRequestDescriptor,
 } from "@ek-aiot/2d-editor-core";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDemoCase } from "../../../shared/demoCatalog";
 import { mountDemoControls, type DemoShellProps } from "../../../shared/demoControls";
+import { createGetRequestDescriptor } from "../../../shared/demoStageTestUtils";
 import {
   WATER_SYSTEM_SCENARIO_NAME,
   createWaterSystemDocument,
@@ -30,21 +30,6 @@ import {
   readWaterStageState,
   toNodeBindingValues,
 } from "../../../shared/waterSystemTestUtils";
-
-function requestFor(url: string): DataRequestDescriptor {
-  return {
-    method: "GET",
-    readOnly: true,
-    url,
-    headers: {},
-    body: null,
-    auth: { kind: "none" },
-    credentialRef: null,
-    timeoutMs: 10_000,
-    maxResponseBytes: 1_000_000,
-    signal: new AbortController().signal,
-  };
-}
 
 function manualFrames() {
   let nextId = 1;
@@ -472,7 +457,7 @@ describe("water treatment system demo (#75)", () => {
       expect(document.querySelector("output")?.textContent).toBe(expectedNormalText);
 
       const deviceList = await last().dataRequestExecutor(
-        requestFor("http://127.0.0.1:4310/api/devices"),
+        createGetRequestDescriptor("http://127.0.0.1:4310/api/devices"),
       );
       expect(JSON.parse(deviceList.body)).toEqual([
         { deviceId: "tank", deviceName: "清水池" },
@@ -480,7 +465,7 @@ describe("water treatment system demo (#75)", () => {
         { deviceId: "meter", deviceName: "双向流量计" },
       ]);
       const realtime = await last().dataRequestExecutor(
-        requestFor("http://127.0.0.1:4310/api/devices/realtime"),
+        createGetRequestDescriptor("http://127.0.0.1:4310/api/devices/realtime"),
       );
       expect(realtime.body).toBe("[]");
 

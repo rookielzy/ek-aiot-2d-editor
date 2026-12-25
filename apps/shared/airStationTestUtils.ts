@@ -37,7 +37,7 @@ export interface AirStageSnapshot {
 }
 
 export function readAirStageState(handle: StageHandle): AirStageSnapshot {
-  const stage: unknown = handle.stage;
+  const { stage } = handle;
   const mechanical = findKonvaChildren(stage, ".mechanical-feedback").map(readKonvaText);
   const rangeFeedbackNode = findKonvaChildren(stage, ".range-feedback")[0];
   const rangeBarNode = findKonvaChildren(stage, ".range-bar")[0];
