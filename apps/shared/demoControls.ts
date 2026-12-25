@@ -4,6 +4,7 @@ import {
   type DataRequestExecutor,
   type EditorDocument,
   type EditorModeType,
+  type HostAlarms,
   type MotionViewer,
 } from "@ek-aiot/2d-editor-core";
 import "./station.css";
@@ -14,6 +15,7 @@ export interface DemoShellProps {
   dataRequestExecutor: DataRequestExecutor;
   mode: EditorModeType;
   bindingValues: BindingValues;
+  hostAlarms?: HostAlarms;
   locale: DemoLocale;
   motionViewer: MotionViewer;
 }
@@ -22,6 +24,7 @@ export interface DemoFrame {
   zh: string;
   en: string;
   values: BindingValues;
+  hostAlarms?: HostAlarms;
 }
 
 export interface DemoCaseDefinition {
@@ -30,7 +33,7 @@ export interface DemoCaseDefinition {
   createDocument: () => EditorDocument;
   frames: Record<string, DemoFrame>;
   defaultFrame: string;
-  formatOutput: (values: BindingValues, locale: DemoLocale) => string;
+  formatOutput: (values: BindingValues, locale: DemoLocale, hostAlarms?: HostAlarms) => string;
 }
 
 const VALID_MODES = new Set<string>(Object.values(EditorMode));
@@ -97,10 +100,12 @@ export function mountDemoControls(
   function update() {
     const frame = demoCase.frames[sample.value] ?? demoCase.frames[demoCase.defaultFrame];
     const values = frame?.values ?? {};
-    output.textContent = demoCase.formatOutput(values, locale);
+    const hostAlarms = frame?.hostAlarms ?? {};
+    output.textContent = demoCase.formatOutput(values, locale, hostAlarms);
     render({
       mode: parseMode(mode.value),
       bindingValues: values,
+      hostAlarms,
       dataRequestExecutor,
       locale,
       motionViewer: { mode: still.checked ? "static" : "full", previewSource: "live" },

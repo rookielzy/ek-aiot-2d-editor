@@ -1,5 +1,10 @@
 import { airStationFrames, createAirStationDocument, formatAirStationSummary } from "./airStation";
 import type { DemoCaseDefinition } from "./demoControls";
+import {
+  createPowerMonitorDocument,
+  formatPowerMonitorSummary,
+  powerMonitorFrames,
+} from "./powerMonitor";
 import { createStationDocument, stationFrames } from "./station";
 import {
   createWaterSystemDocument,
@@ -32,6 +37,14 @@ export const demoCases = {
     frames: waterSystemFrames,
     defaultFrame: "normal",
     formatOutput: formatWaterSystemSummary,
+  },
+  power: {
+    id: "power",
+    title: { zh: "配电监控 · 模拟", en: "Power distribution · Simulation" },
+    createDocument: createPowerMonitorDocument,
+    frames: powerMonitorFrames,
+    defaultFrame: "forward",
+    formatOutput: formatPowerMonitorSummary,
   },
 } satisfies Record<string, DemoCaseDefinition>;
 
