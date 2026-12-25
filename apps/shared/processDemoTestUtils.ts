@@ -8,15 +8,13 @@ import {
   sequenceFrames,
   type BindingValues,
   type EditorDocument,
-  type MaterialItem,
   type PathTravel,
   type SequenceStep,
   type StageHandle,
 } from "@ek-aiot/2d-editor-core";
-import type { DemoLocale } from "./demoControls";
 import {
-  createDemoStage,
   findKonvaChildren,
+  readKonvaDashOffset,
   readKonvaRotation,
   readKonvaText,
   readKonvaVisible,
@@ -26,19 +24,11 @@ import { createProcessDemoDocument } from "./processDemo";
 
 type DemoShape = ReturnType<StageHandle["stage"]["find"]>[number];
 interface TransformableLike {
-  getAbsoluteTransform?: (top?: unknown) => {
+  getAbsoluteTransform?: (top?: DemoShape) => {
     point: (p: { x: number; y: number }) => { x: number; y: number };
   };
   getParent?: () => DemoShape | null;
   dashEnabled?: () => boolean;
-}
-
-export function createProcessDemoStage(
-  materials: readonly MaterialItem[],
-  doc: EditorDocument = createProcessDemoDocument(),
-  locale: DemoLocale = "zh-CN",
-): { handle: StageHandle; container: HTMLDivElement } {
-  return createDemoStage(materials, doc, locale);
 }
 
 /**
@@ -81,6 +71,8 @@ export interface ProcessStageSnapshot {
   pumpFeedback: string | undefined;
   valveAHandleAngle: number | undefined;
   valveBHandleAngle: number | undefined;
+  routeA2PipeState: string | undefined;
+  routeA2DashOffset: number | undefined;
   carrierMeasuredPos: { x: number; y: number } | undefined;
   carrierMeasuredStatus: string | undefined;
   carrierDemoPos: { x: number; y: number } | undefined;
@@ -110,6 +102,7 @@ export function readProcessStageState(handle: StageHandle): ProcessStageSnapshot
   const pumpGroup = findKonvaChildren(stage, "#pump")[0];
   const valveAGroup = findKonvaChildren(stage, "#valve-a")[0];
   const valveBGroup = findKonvaChildren(stage, "#valve-b")[0];
+  const routeA2Group = findKonvaChildren(stage, "#route-a2")[0];
   const carrierMeasuredGroup = findKonvaChildren(stage, "#carrier-measured")[0];
   const carrierDemoGroup = findKonvaChildren(stage, "#carrier-demo")[0];
 
@@ -126,12 +119,16 @@ export function readProcessStageState(handle: StageHandle): ProcessStageSnapshot
   const pumpRot = readKonvaRotation(findKonvaChildren(pumpGroup, ".pump-impeller")[0]);
   const valveARot = readKonvaRotation(findKonvaChildren(valveAGroup, ".valve-handle")[0]);
   const valveBRot = readKonvaRotation(findKonvaChildren(valveBGroup, ".valve-handle")[0]);
+  const routeA2Overlay = findKonvaChildren(routeA2Group, "Line")[1];
+  const routeA2Offset = readKonvaDashOffset(routeA2Overlay);
 
   return {
     pumpImpellerRotation: pumpRot === undefined ? undefined : roundToMicro(pumpRot),
     pumpFeedback: readKonvaText(findKonvaChildren(pumpGroup, ".rotation-feedback")[0]),
     valveAHandleAngle: valveARot === undefined ? undefined : roundToMicro(valveARot),
     valveBHandleAngle: valveBRot === undefined ? undefined : roundToMicro(valveBRot),
+    routeA2PipeState: readKonvaText(findKonvaChildren(routeA2Group, ".pipe-state")[0]),
+    routeA2DashOffset: routeA2Offset === undefined ? undefined : roundToMicro(routeA2Offset),
     carrierMeasuredPos: readTravelCenter(handle, "carrier-measured", 22, 22),
     carrierMeasuredStatus: readKonvaText(
       findKonvaChildren(carrierMeasuredGroup, ".travel-status")[0],
@@ -194,6 +191,7 @@ export interface ProcessReplaySample {
   readonly at: number;
   readonly valveAHandleAngle: number | undefined;
   readonly valveBHandleAngle: number | undefined;
+  readonly routeA2PipeState: string | undefined;
   readonly carrierMeasuredPos: { x: number; y: number } | undefined;
   readonly carrierMeasuredStatus: string | undefined;
   readonly valveASource: string | undefined;
@@ -216,6 +214,7 @@ export function collectProcessSequenceReplaySamples(
       at,
       valveAHandleAngle: state.valveAHandleAngle,
       valveBHandleAngle: state.valveBHandleAngle,
+      routeA2PipeState: state.routeA2PipeState,
       carrierMeasuredPos: state.carrierMeasuredPos,
       carrierMeasuredStatus: state.carrierMeasuredStatus,
       valveASource: state.valveASource,

@@ -214,11 +214,14 @@ export function createRuntimeDisplay(params: {
   let replay: Parameters<StageHandle["seekSimulation"]>[0] | undefined;
   let position = 0,
     cursor = 0;
+  const keepActiveScene = () => mode !== EditorMode.EDIT && !preview;
   const seekSimulation: StageHandle["seekSimulation"] = (frames, at) => {
     if (destroyed || params.getMode() === EditorMode.DISPLAY || !Number.isFinite(at) || at < 0)
       return;
     if (replay !== frames || at < position) {
-      clearPreview(mode !== EditorMode.EDIT && !preview);
+      const keepScene = keepActiveScene();
+      if (keepScene) events.settleEntrance();
+      clearPreview(keepScene);
       replay = frames;
       cursor = 0;
       rotation.setReplayTime(0);
@@ -262,8 +265,7 @@ export function createRuntimeDisplay(params: {
   };
   function setMotionSimulation(next: typeof simulation) {
     if (destroyed || params.getMode() === EditorMode.DISPLAY || (!next && !simulation)) return;
-    if (replay || !!next !== !!simulation || preview)
-      clearPreview(mode !== EditorMode.EDIT && !preview);
+    if (replay || !!next !== !!simulation || preview) clearPreview(keepActiveScene());
     simulation = next;
     syncMotionState();
     refreshBindingTexts();
@@ -589,7 +591,7 @@ export function createRuntimeDisplay(params: {
         live() && !simulation ? hostAlarms : undefined,
       );
     else emphasis.clear();
-    if (wholeCanvas && (!replay || mode !== EditorMode.EDIT)) events.sync();
+    if (mode !== EditorMode.EDIT || preview?.scope === "canvas") events.sync();
     else events.exit();
     markSources();
     traces.advance(0);

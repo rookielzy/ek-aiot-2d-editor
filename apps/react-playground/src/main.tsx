@@ -89,6 +89,9 @@ if (demoParam === "motion-host") {
         onResetDocument: (next) => {
           controller.resetDocument(next, { lifecycleType: "replace", reason: "process" });
         },
+        onSetPurpose: (purpose) => {
+          controller.actions.setCanvasPurpose(purpose);
+        },
       },
     );
   } else if (demoCase) {

@@ -8,6 +8,7 @@ import {
   type CanvasPurpose,
   type EditorDocument,
   type EditorModeType,
+  type ScenarioState,
   type StageHandle,
 } from "@ek-aiot/2d-editor-core";
 import {
@@ -34,6 +35,7 @@ export interface ProcessDemoControlHooks {
   readonly getStage?: () => StageHandle | null;
   readonly getDocument?: () => EditorDocument;
   readonly onResetDocument?: (doc: EditorDocument) => void;
+  readonly onSetPurpose?: (purpose: CanvasPurpose) => void;
 }
 
 const VALID_PREFERENCES = new Set<string>(["full", "reduced", "static"]);
@@ -231,7 +233,7 @@ export function mountProcessDemoControls(
 
   let activeSource: "live" | "simulation" = "live";
   let conditionHeld = false;
-  let seqOutcome: string = "";
+  let seqOutcome: ScenarioState["outcome"] = "";
   let customNotice = "";
 
   const currentDoc = () => hooks.getDocument?.() ?? initialDocument;
@@ -408,7 +410,7 @@ export function mountProcessDemoControls(
     syncUi();
   };
 
-  const onVariantOrPurposeChange = () => {
+  const onVariantChange = () => {
     cancelToLive();
     const nextDoc = createProcessDemoDocument(
       parseVariant(variantSelect.value),
@@ -418,8 +420,28 @@ export function mountProcessDemoControls(
     emitShellProps();
   };
 
+  const onPurposeChange = () => {
+    const purpose = parsePurpose(purposeSelect.value);
+    if (hooks.onSetPurpose) {
+      hooks.onSetPurpose(purpose);
+    } else {
+      const existing = currentDoc();
+      hooks.onResetDocument?.({
+        ...existing,
+        canvas: {
+          ...existing.canvas,
+          motion: {
+            ...existing.canvas.motion,
+            purpose,
+          },
+        },
+      });
+    }
+    emitShellProps();
+  };
+
   const onModeChange = () => {
-    if (parseDemoMode(modeSelect.value, EditorMode.PREVIEW) === EditorMode.DISPLAY) {
+    if (parseDemoMode(modeSelect.value, EditorMode.PREVIEW) !== EditorMode.PREVIEW) {
       cancelToLive();
     }
     emitShellProps();
@@ -444,8 +466,8 @@ export function mountProcessDemoControls(
   cancelLiveBtn.addEventListener("click", onCancelLive);
   playTraceBtn.addEventListener("click", onPlayTrace);
   stopTraceBtn.addEventListener("click", onStopTrace);
-  variantSelect.addEventListener("change", onVariantOrPurposeChange);
-  purposeSelect.addEventListener("change", onVariantOrPurposeChange);
+  variantSelect.addEventListener("change", onVariantChange);
+  purposeSelect.addEventListener("change", onPurposeChange);
   modeSelect.addEventListener("change", onModeChange);
   frameSelect.addEventListener("change", onControlChange);
   preferenceSelect.addEventListener("change", onControlChange);
@@ -463,8 +485,8 @@ export function mountProcessDemoControls(
     cancelLiveBtn.removeEventListener("click", onCancelLive);
     playTraceBtn.removeEventListener("click", onPlayTrace);
     stopTraceBtn.removeEventListener("click", onStopTrace);
-    variantSelect.removeEventListener("change", onVariantOrPurposeChange);
-    purposeSelect.removeEventListener("change", onVariantOrPurposeChange);
+    variantSelect.removeEventListener("change", onVariantChange);
+    purposeSelect.removeEventListener("change", onPurposeChange);
     modeSelect.removeEventListener("change", onModeChange);
     frameSelect.removeEventListener("change", onControlChange);
     preferenceSelect.removeEventListener("change", onControlChange);

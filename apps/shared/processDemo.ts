@@ -2,8 +2,11 @@ import type {
   BindingValues,
   CanvasPurpose,
   EditorDocument,
+  FlowStyle,
   NodeInstance,
+  PipePoint,
   ScenarioFrame,
+  ScenarioInput,
   SequenceStep,
   SimulationScenario,
   TopologicalConnection,
@@ -24,7 +27,6 @@ export interface ProcessTraceBranchSpec {
   readonly zh: string;
   readonly en: string;
   readonly connectionIds: readonly string[];
-  readonly routeNodeIds: readonly string[];
 }
 
 export const PROCESS_TRACE_BRANCHES = {
@@ -33,21 +35,18 @@ export const PROCESS_TRACE_BRANCHES = {
     zh: "工艺支路 A（泵 → 集管 → A阀 → A罐）",
     en: "Branch A (Pump → Manifold → Valve A → Tank A)",
     connectionIds: ["conn-main", "conn-a1", "conn-a2"],
-    routeNodeIds: ["route-main", "route-a1", "route-a2"],
   },
   branchB: {
     id: "branchB",
     zh: "旁通支路 B（泵 → 集管 → B阀 → B罐）",
     en: "Branch B (Pump → Manifold → Valve B → Tank B)",
     connectionIds: ["conn-main", "conn-b1", "conn-b2"],
-    routeNodeIds: ["route-main", "route-b1", "route-b2"],
   },
   crossingBroken: {
     id: "crossingBroken",
     zh: "相交断路校验（主干 → 交叉排污线）",
     en: "Crossing check (Main → Crossing drain)",
     connectionIds: ["conn-main", "conn-cross"],
-    routeNodeIds: [],
   },
 } as const satisfies Record<string, ProcessTraceBranchSpec>;
 
@@ -134,19 +133,32 @@ const PROCESS_DEMO_FRAME_TABLE = {
 
 export type ProcessDemoFrameKey = keyof typeof PROCESS_DEMO_FRAME_TABLE;
 
+interface SignalBindingMapping {
+  readonly field: Exclude<keyof ProcessDemoFrameSpec, "at" | "zh" | "en">;
+  readonly deviceId: string;
+  readonly propertyId: string;
+  readonly kind: "boolean" | "number";
+}
+
+const PROCESS_SIGNAL_MAPPINGS: readonly SignalBindingMapping[] = [
+  { field: "pumpRun", deviceId: "pump", propertyId: "run", kind: "boolean" },
+  { field: "pumpRpm", deviceId: "pump", propertyId: "rpm", kind: "number" },
+  { field: "pumpFlow", deviceId: "pump", propertyId: "flow", kind: "number" },
+  { field: "valveAOpening", deviceId: "valve-a", propertyId: "opening", kind: "number" },
+  { field: "valveBOpening", deviceId: "valve-b", propertyId: "opening", kind: "number" },
+  { field: "branchAFlow", deviceId: "branch-a", propertyId: "flow", kind: "number" },
+  { field: "branchBFlow", deviceId: "branch-b", propertyId: "flow", kind: "number" },
+  { field: "tankALevel", deviceId: "tank-a", propertyId: "level", kind: "number" },
+  { field: "tankBLevel", deviceId: "tank-b", propertyId: "level", kind: "number" },
+  { field: "carrierDistance", deviceId: "carrier", propertyId: "distance", kind: "number" },
+];
+
 function toBindingValues(spec: ProcessDemoFrameSpec): BindingValues {
-  return {
-    "pump:run": spec.pumpRun,
-    "pump:rpm": spec.pumpRpm,
-    "pump:flow": spec.pumpFlow,
-    "valve-a:opening": spec.valveAOpening,
-    "valve-b:opening": spec.valveBOpening,
-    "branch-a:flow": spec.branchAFlow,
-    "branch-b:flow": spec.branchBFlow,
-    "tank-a:level": spec.tankALevel,
-    "tank-b:level": spec.tankBLevel,
-    "carrier:distance": spec.carrierDistance,
-  };
+  const values: BindingValues = {};
+  for (const { field, deviceId, propertyId } of PROCESS_SIGNAL_MAPPINGS) {
+    values[`${deviceId}:${propertyId}`] = spec[field];
+  }
+  return values;
 }
 
 function buildProcessDemoFrames(): Record<
@@ -191,45 +203,17 @@ export function formatProcessDemoSummary(values: BindingValues, locale: DemoLoca
     : `实时 · 泵 ${rpm ?? 0} rpm · ${activeBranch} · 行程 ${distance ?? 0}%`;
 }
 
-function numericInput(
-  connectionId: string,
-  deviceId: string,
-  propertyId: string,
-  value: number | null,
-) {
-  return value === null
-    ? { connectionId, deviceId, propertyId, kind: "empty" as const, value: null }
-    : { connectionId, deviceId, propertyId, kind: "number" as const, value };
-}
-
-function booleanInput(
-  connectionId: string,
-  deviceId: string,
-  propertyId: string,
-  value: boolean | null,
-) {
-  return value === null
-    ? { connectionId, deviceId, propertyId, kind: "empty" as const, value: null }
-    : { connectionId, deviceId, propertyId, kind: "boolean" as const, value };
-}
-
 export function createProcessDemoScenario(
   connectionId = createDemoDataConnection().id,
 ): SimulationScenario {
   const frames: ScenarioFrame[] = Object.values(PROCESS_DEMO_FRAME_TABLE).map((spec) => ({
     at: spec.at,
-    inputs: [
-      booleanInput(connectionId, "pump", "run", spec.pumpRun),
-      numericInput(connectionId, "pump", "rpm", spec.pumpRpm),
-      numericInput(connectionId, "pump", "flow", spec.pumpFlow),
-      numericInput(connectionId, "valve-a", "opening", spec.valveAOpening),
-      numericInput(connectionId, "valve-b", "opening", spec.valveBOpening),
-      numericInput(connectionId, "branch-a", "flow", spec.branchAFlow),
-      numericInput(connectionId, "branch-b", "flow", spec.branchBFlow),
-      numericInput(connectionId, "tank-a", "level", spec.tankALevel),
-      numericInput(connectionId, "tank-b", "level", spec.tankBLevel),
-      numericInput(connectionId, "carrier", "distance", spec.carrierDistance),
-    ],
+    inputs: PROCESS_SIGNAL_MAPPINGS.map(({ field, deviceId, propertyId, kind }): ScenarioInput => {
+      const value = spec[field];
+      return value === null
+        ? { connectionId, deviceId, propertyId, kind: "empty", value: null }
+        : { connectionId, deviceId, propertyId, kind, value };
+    }),
   }));
   return { name: PROCESS_DEMO_SCENARIO_NAME, frames };
 }
@@ -273,6 +257,15 @@ export function createProcessDemoSequenceMap(
           duration: 1000,
           inputs: [valveOpeningInput],
         };
+
+  const branchAFlowInput = () => ({
+    connectionId,
+    deviceId: "branch-a",
+    propertyId: "flow",
+    kind: "number" as const,
+    value: 0,
+    keyframes: [{ at: 1000, value: 75, easing: "easeOut" as const }],
+  });
 
   return {
     pump: {
@@ -338,16 +331,14 @@ export function createProcessDemoSequenceMap(
       after: "valve-a",
       relation: "finish",
       duration: 1000,
-      inputs: [
-        {
-          connectionId,
-          deviceId: "branch-a",
-          propertyId: "flow",
-          kind: "number",
-          value: 0,
-          keyframes: [{ at: 1000, value: 75, easing: "easeOut" }],
-        },
-      ],
+      inputs: [branchAFlowInput()],
+    },
+    "route-a2": {
+      groups: ["process-startup", "branch-a-stage"],
+      after: "route-a1",
+      relation: "same",
+      duration: 1000,
+      inputs: [branchAFlowInput()],
     },
     "tank-a": {
       groups: ["process-startup", "branch-a-stage"],
@@ -401,153 +392,197 @@ export function createProcessDemoDocument(
     return node;
   }
 
+  function addRoute(
+    id: string,
+    name: string,
+    connectionRouteId: string,
+    bounds: Pick<NodeInstance["visual"], "x" | "y" | "width" | "height">,
+    points: PipePoint[],
+    flow?: { deviceId: string; propertyId: string; style: FlowStyle },
+    visualExtra: Partial<NodeInstance["visual"]> = {},
+  ) {
+    const node = add(id, "connection_route", name, bounds, visualExtra);
+    node.geometryData = {
+      kind: "connection_route",
+      connectionId: connectionRouteId,
+      mode: "orthogonal",
+      waypoints: [],
+      points,
+      clearance: 8,
+      leadLength: 16,
+      ...(flow
+        ? {
+            flowEnabled: true,
+            flowSpeedMode: "signed" as const,
+            flowSpeed: 100,
+            flowSpeedBinding: {
+              connectionId,
+              deviceId: flow.deviceId,
+              propertyId: flow.propertyId,
+            },
+            signedFlow: { fullScale: 100, start: 0, stop: 0 },
+            flowStyle: flow.style,
+          }
+        : { flowEnabled: false }),
+    };
+    return node;
+  }
+
+  function addValve(id: string, name: string, y: number): NodeInstance {
+    const valve = add(id, "valve", name, { x: 540, y, width: 80, height: 80 });
+    valve.connectionPorts = [
+      {
+        id: "inlet",
+        name: "入口",
+        role: "inlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 0, y: 0.5 },
+        outward: { x: -1, y: 0 },
+      },
+      {
+        id: "outlet",
+        name: "出口",
+        role: "outlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 1, y: 0.5 },
+        outward: { x: 1, y: 0 },
+      },
+    ];
+    valve.motion = {
+      rotation: {
+        enabled: true,
+        direction: "clockwise",
+        rpm: 0,
+        pivotX: 50,
+        pivotY: 25,
+        target: { kind: "valve", mode: "percent", partId: "handle", version: "1" },
+        parameter: {
+          source: "linear",
+          target: "angle",
+          propertyId: "opening",
+          inputStart: 0,
+          inputEnd: 100,
+          outputStart: 0,
+          outputEnd: 90,
+          followMs: 0,
+        },
+      },
+    };
+    return valve;
+  }
+
+  function addTank(id: string, name: string, y: number): NodeInstance {
+    const tank = add(id, "air_receiver_tank", name, { x: 780, y, width: 120, height: 120 });
+    tank.connectionPorts = [
+      {
+        id: "inlet",
+        name: "进水口",
+        role: "inlet",
+        category: "process-piping",
+        medium: "water",
+        position: { x: 0, y: 0.5 },
+        outward: { x: -1, y: 0 },
+      },
+    ];
+    tank.motion = {
+      rangeFill: {
+        kind: "pressure",
+        enabled: true,
+        propertyId: "level",
+        min: 0,
+        max: 100,
+        unit: "%",
+        amplitude: 0,
+        speed: 0,
+      },
+    };
+    return tank;
+  }
+
   // Topological connection routes (drawn beneath devices so ports and carriers remain crisp).
-  add("route-main", "connection_route", "主供水管路（泵 → 集管）", {
-    x: 180,
-    y: 246,
-    width: 120,
-    height: 8,
-  }).geometryData = {
-    kind: "connection_route",
-    connectionId: "conn-main",
-    mode: "orthogonal",
-    waypoints: [],
-    points: [
+  const branchAFlowStyle: FlowStyle = { kind: "arrows", color: "#22d3ee", width: 5, spacing: 28 };
+  const branchBFlowStyle: FlowStyle = { kind: "dash", color: "#94a3b8", width: 4, spacing: 24 };
+
+  addRoute(
+    "route-main",
+    "主供水管路（泵 → 集管）",
+    "conn-main",
+    { x: 180, y: 246, width: 120, height: 8 },
+    [
       { x: 0, y: 4 },
       { x: 120, y: 4 },
     ],
-    clearance: 8,
-    leadLength: 16,
-    flowEnabled: true,
-    flowSpeedMode: "signed",
-    flowSpeed: 100,
-    flowSpeedBinding: { connectionId, deviceId: "pump", propertyId: "flow" },
-    signedFlow: { fullScale: 100, start: 0, stop: 0 },
-    flowStyle: { kind: "glow", color: "#38bdf8", width: 5, spacing: 24 },
-  };
-
-  add("route-a1", "connection_route", "支路 A 上游（集管 → A阀）", {
-    x: 420,
-    y: 126,
-    width: 120,
-    height: 98,
-  }).geometryData = {
-    kind: "connection_route",
-    connectionId: "conn-a1",
-    mode: "orthogonal",
-    waypoints: [],
-    points: [
+    {
+      deviceId: "pump",
+      propertyId: "flow",
+      style: { kind: "glow", color: "#38bdf8", width: 5, spacing: 24 },
+    },
+  );
+  addRoute(
+    "route-a1",
+    "支路 A 上游（集管 → A阀）",
+    "conn-a1",
+    { x: 420, y: 126, width: 120, height: 98 },
+    [
       { x: 0, y: 94 },
       { x: 60, y: 94 },
       { x: 60, y: 4 },
       { x: 120, y: 4 },
     ],
-    clearance: 8,
-    leadLength: 16,
-    flowEnabled: true,
-    flowSpeedMode: "signed",
-    flowSpeed: 100,
-    flowSpeedBinding: { connectionId, deviceId: "branch-a", propertyId: "flow" },
-    signedFlow: { fullScale: 100, start: 0, stop: 0 },
-    flowStyle: { kind: "arrows", color: "#22d3ee", width: 5, spacing: 28 },
-  };
-
-  add("route-a2", "connection_route", "支路 A 下游（A阀 → A罐）", {
-    x: 620,
-    y: 126,
-    width: 160,
-    height: 8,
-  }).geometryData = {
-    kind: "connection_route",
-    connectionId: "conn-a2",
-    mode: "orthogonal",
-    waypoints: [],
-    points: [
+    { deviceId: "branch-a", propertyId: "flow", style: branchAFlowStyle },
+  );
+  addRoute(
+    "route-a2",
+    "支路 A 下游（A阀 → A罐）",
+    "conn-a2",
+    { x: 620, y: 126, width: 160, height: 8 },
+    [
       { x: 0, y: 4 },
       { x: 160, y: 4 },
     ],
-    clearance: 8,
-    leadLength: 16,
-    flowEnabled: true,
-    flowSpeedMode: "signed",
-    flowSpeed: 100,
-    flowSpeedBinding: { connectionId, deviceId: "branch-a", propertyId: "flow" },
-    signedFlow: { fullScale: 100, start: 0, stop: 0 },
-    flowStyle: { kind: "arrows", color: "#22d3ee", width: 5, spacing: 28 },
-  };
-
-  add(
+    { deviceId: "branch-a", propertyId: "flow", style: branchAFlowStyle },
+  );
+  addRoute(
     "route-b1",
-    "connection_route",
     "支路 B 上游（集管 → B阀）",
+    "conn-b1",
     { x: 420, y: 276, width: 120, height: 78 },
-    { stroke: "#64748b" },
-  ).geometryData = {
-    kind: "connection_route",
-    connectionId: "conn-b1",
-    mode: "orthogonal",
-    waypoints: [],
-    points: [
+    [
       { x: 0, y: 4 },
       { x: 60, y: 4 },
       { x: 60, y: 74 },
       { x: 120, y: 74 },
     ],
-    clearance: 8,
-    leadLength: 16,
-    flowEnabled: true,
-    flowSpeedMode: "signed",
-    flowSpeed: 100,
-    flowSpeedBinding: { connectionId, deviceId: "branch-b", propertyId: "flow" },
-    signedFlow: { fullScale: 100, start: 0, stop: 0 },
-    flowStyle: { kind: "dash", color: "#94a3b8", width: 4, spacing: 24 },
-  };
-
-  add(
-    "route-b2",
-    "connection_route",
-    "支路 B 下游（B阀 → B罐）",
-    { x: 620, y: 346, width: 160, height: 8 },
+    { deviceId: "branch-b", propertyId: "flow", style: branchBFlowStyle },
     { stroke: "#64748b" },
-  ).geometryData = {
-    kind: "connection_route",
-    connectionId: "conn-b2",
-    mode: "orthogonal",
-    waypoints: [],
-    points: [
+  );
+  addRoute(
+    "route-b2",
+    "支路 B 下游（B阀 → B罐）",
+    "conn-b2",
+    { x: 620, y: 346, width: 160, height: 8 },
+    [
       { x: 0, y: 4 },
       { x: 160, y: 4 },
     ],
-    clearance: 8,
-    leadLength: 16,
-    flowEnabled: true,
-    flowSpeedMode: "signed",
-    flowSpeed: 100,
-    flowSpeedBinding: { connectionId, deviceId: "branch-b", propertyId: "flow" },
-    signedFlow: { fullScale: 100, start: 0, stop: 0 },
-    flowStyle: { kind: "dash", color: "#94a3b8", width: 4, spacing: 24 },
-  };
-
+    { deviceId: "branch-b", propertyId: "flow", style: branchBFlowStyle },
+    { stroke: "#64748b" },
+  );
   // Visually crosses route-main at x = 240 without any topological connection to pump or manifold.
-  add(
+  addRoute(
     "route-cross",
-    "connection_route",
     "交叉排污管（独立未连通）",
+    "conn-cross",
     { x: 236, y: 110, width: 8, height: 280 },
-    { stroke: "#94a3b8", strokeWidth: 4 },
-  ).geometryData = {
-    kind: "connection_route",
-    connectionId: "conn-cross",
-    mode: "orthogonal",
-    waypoints: [],
-    points: [
+    [
       { x: 4, y: 0 },
       { x: 4, y: 280 },
     ],
-    clearance: 8,
-    leadLength: 16,
-    flowEnabled: false,
-  };
+    undefined,
+    { stroke: "#94a3b8", strokeWidth: 4 },
+  );
 
   // Devices and topology ports.
   const pump = add("pump", "pump", "循环泵 P-01", { x: 40, y: 180, width: 140, height: 140 });
@@ -677,165 +712,21 @@ export function createProcessDemoDocument(
     ],
   };
 
-  const valveA = add("valve-a", "valve", "支路 A 调节阀", { x: 540, y: 90, width: 80, height: 80 });
-  valveA.connectionPorts = [
+  const valveA = addValve("valve-a", "支路 A 调节阀", 90);
+  valveA.motion!.events = [
     {
-      id: "inlet",
-      name: "入口",
-      role: "inlet",
-      category: "process-piping",
-      medium: "water",
-      position: { x: 0, y: 0.5 },
-      outward: { x: -1, y: 0 },
-    },
-    {
-      id: "outlet",
-      name: "出口",
-      role: "outlet",
-      category: "process-piping",
-      medium: "water",
-      position: { x: 1, y: 0.5 },
-      outward: { x: 1, y: 0 },
+      id: "valve-a-enter",
+      event: "scene-enter",
+      effect: "transition",
+      color: "#22d3ee",
+      delayMs: 300,
+      durationMs: 500,
+      slideX: 20,
     },
   ];
-  valveA.motion = {
-    rotation: {
-      enabled: true,
-      direction: "clockwise",
-      rpm: 0,
-      pivotX: 50,
-      pivotY: 25,
-      target: { kind: "valve", mode: "percent", partId: "handle", version: "1" },
-      parameter: {
-        source: "linear",
-        target: "angle",
-        propertyId: "opening",
-        inputStart: 0,
-        inputEnd: 100,
-        outputStart: 0,
-        outputEnd: 90,
-        followMs: 0,
-      },
-    },
-    events: [
-      {
-        id: "valve-a-enter",
-        event: "scene-enter",
-        effect: "transition",
-        color: "#22d3ee",
-        delayMs: 300,
-        durationMs: 500,
-        slideX: 20,
-      },
-    ],
-  };
-
-  const tankA = add("tank-a", "air_receiver_tank", "支路 A 工艺罐", {
-    x: 780,
-    y: 70,
-    width: 120,
-    height: 120,
-  });
-  tankA.connectionPorts = [
-    {
-      id: "inlet",
-      name: "进水口",
-      role: "inlet",
-      category: "process-piping",
-      medium: "water",
-      position: { x: 0, y: 0.5 },
-      outward: { x: -1, y: 0 },
-    },
-  ];
-  tankA.motion = {
-    rangeFill: {
-      kind: "pressure",
-      enabled: true,
-      propertyId: "level",
-      min: 0,
-      max: 100,
-      unit: "%",
-      amplitude: 0,
-      speed: 0,
-    },
-  };
-
-  const valveB = add("valve-b", "valve", "支路 B 旁通阀", {
-    x: 540,
-    y: 310,
-    width: 80,
-    height: 80,
-  });
-  valveB.connectionPorts = [
-    {
-      id: "inlet",
-      name: "入口",
-      role: "inlet",
-      category: "process-piping",
-      medium: "water",
-      position: { x: 0, y: 0.5 },
-      outward: { x: -1, y: 0 },
-    },
-    {
-      id: "outlet",
-      name: "出口",
-      role: "outlet",
-      category: "process-piping",
-      medium: "water",
-      position: { x: 1, y: 0.5 },
-      outward: { x: 1, y: 0 },
-    },
-  ];
-  valveB.motion = {
-    rotation: {
-      enabled: true,
-      direction: "clockwise",
-      rpm: 0,
-      pivotX: 50,
-      pivotY: 25,
-      target: { kind: "valve", mode: "percent", partId: "handle", version: "1" },
-      parameter: {
-        source: "linear",
-        target: "angle",
-        propertyId: "opening",
-        inputStart: 0,
-        inputEnd: 100,
-        outputStart: 0,
-        outputEnd: 90,
-        followMs: 0,
-      },
-    },
-  };
-
-  const tankB = add("tank-b", "air_receiver_tank", "支路 B 缓冲罐", {
-    x: 780,
-    y: 290,
-    width: 120,
-    height: 120,
-  });
-  tankB.connectionPorts = [
-    {
-      id: "inlet",
-      name: "进水口",
-      role: "inlet",
-      category: "process-piping",
-      medium: "water",
-      position: { x: 0, y: 0.5 },
-      outward: { x: -1, y: 0 },
-    },
-  ];
-  tankB.motion = {
-    rangeFill: {
-      kind: "pressure",
-      enabled: true,
-      propertyId: "level",
-      min: 0,
-      max: 100,
-      unit: "%",
-      amplitude: 0,
-      speed: 0,
-    },
-  };
+  const tankA = addTank("tank-a", "支路 A 工艺罐", 70);
+  const valveB = addValve("valve-b", "支路 B 旁通阀", 310);
+  const tankB = addTank("tank-b", "支路 B 缓冲罐", 290);
 
   // Independent crossing endpoints (proves geometric crossing != topological adjacency).
   const auxInlet = add(

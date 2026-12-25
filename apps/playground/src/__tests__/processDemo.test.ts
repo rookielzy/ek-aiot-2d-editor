@@ -41,7 +41,6 @@ import {
   applyProcessLiveValues,
   collectProcessSequenceReplaySamples,
   createCanonicalEditedProcessDemoJson,
-  createProcessDemoStage,
   getProcessDemoCanonicalEdits,
   readProcessStageState,
 } from "../../../shared/processDemoTestUtils";
@@ -83,7 +82,7 @@ describe("process orchestration demo (#78)", () => {
       brokenAt: 1,
     });
 
-    // Finite default sequence: nested groups, sequential + parallel steps, keyframes + Bezier easing.
+    // Finite default sequence: nested groups, sequential + parallel steps (including downstream route-a2), keyframes + Bezier easing.
     const plan = planSequence(doc);
     if (plan.error) throw new Error(`Unexpected sequence error: ${plan.error}`);
     expect(plan.issues).toEqual([]);
@@ -94,6 +93,7 @@ describe("process orchestration demo (#78)", () => {
     expect(plan.starts.get("valve-a")).toBe(600);
     expect(plan.starts.get("carrier-measured")).toBe(600);
     expect(plan.starts.get("route-a1")).toBe(1600);
+    expect(plan.starts.get("route-a2")).toBe(1600);
     expect(plan.starts.get("tank-a")).toBe(1600);
 
     // Verify nested groups on timeline tracks.
@@ -178,7 +178,8 @@ describe("process orchestration demo (#78)", () => {
     );
   });
 
-  it("mounts bilingual process orchestration controls with branch trace, crossing rejection, sequence jump/cancel, source badges, and mock-only device requests", async () => {
+  it("mounts bilingual process controls with branch trace, crossing rejection, Esc cancel, mode/purpose preservation, and mock-only device requests", async () => {
+    const { frame } = createManualFrames(vi.stubGlobal.bind(vi));
     for (const [query, expectedTitle, expectedBroken] of [
       ["?demo=process", "工艺编排演示", "第 2 步断路"],
       ["?demo=process&lang=en", "Process Orchestration", "broken at step 2"],
@@ -210,13 +211,22 @@ describe("process orchestration demo (#78)", () => {
             handle.setNodes(next.nodes);
             handle.setTopologicalConnections(next.topologicalConnections);
           },
+          onSetPurpose: (purpose) => {
+            currentDoc = {
+              ...currentDoc,
+              canvas: {
+                ...currentDoc.canvas,
+                motion: { ...currentDoc.canvas.motion, purpose },
+              },
+            };
+            handle.setCanvasConfig(currentDoc.canvas);
+          },
         },
       );
 
       try {
-        expect(document.querySelector(".process-demo-controls")?.textContent).toContain(
-          expectedTitle,
-        );
+        const nav = document.querySelector<HTMLElement>(".process-demo-controls")!;
+        expect(nav.textContent).toContain(expectedTitle);
         expect(rendered[rendered.length - 1]?.mode).toBe(EditorMode.PREVIEW);
 
         const sourceBadge = document.querySelector<HTMLElement>('[data-role="source-badge"]')!;
@@ -236,6 +246,24 @@ describe("process orchestration demo (#78)", () => {
         const cancelLiveBtn = document.querySelector<HTMLButtonElement>(
           'button[data-action="cancel-live"]',
         )!;
+        const modeSelect = document.querySelector<HTMLSelectElement>(
+          'select[data-control="mode"]',
+        )!;
+        const purposeSelect = document.querySelector<HTMLSelectElement>(
+          'select[data-control="purpose"]',
+        )!;
+        const variantSelect = document.querySelector<HTMLSelectElement>(
+          'select[data-control="variant"]',
+        )!;
+        const playSeqBtn = document.querySelector<HTMLButtonElement>(
+          'button[data-action="play-sequence"]',
+        )!;
+        const pauseSeqBtn = document.querySelector<HTMLButtonElement>(
+          'button[data-action="pause-sequence"]',
+        )!;
+        const conditionBtn = document.querySelector<HTMLButtonElement>(
+          'button[data-action="toggle-condition"]',
+        )!;
 
         // Explicit Branch A trace highlights Branch A routes only; crossing check is rejected cleanly.
         branchSelect.value = "branchA";
@@ -249,9 +277,36 @@ describe("process orchestration demo (#78)", () => {
         expect(handle.stage.find(".process-trace")).toHaveLength(0);
         expect(statusOutput.textContent).toContain(expectedBroken);
 
-        // Jump to end switches source badge to simulation, cancel returns cleanly to live.
+        // Jump to end switches source badge to simulation; switching to EDIT cancels simulation!
         jumpEndBtn.click();
         expect(sourceBadge.dataset.source).toBe("simulation");
+        modeSelect.value = EditorMode.EDIT;
+        modeSelect.dispatchEvent(new Event("change"));
+        expect(sourceBadge.dataset.source).toBe("live");
+
+        // Changing canvas purpose preserves author edits (custom node name) instead of rebuilding doc!
+        currentDoc.nodes.find((n) => n.id === "valve-a")!.name = "Edited Valve";
+        purposeSelect.value = "monitoring";
+        purposeSelect.dispatchEvent(new Event("change"));
+        expect(currentDoc.canvas.motion?.purpose).toBe("monitoring");
+        expect(currentDoc.nodes.find((n) => n.id === "valve-a")!.name).toBe("Edited Valve");
+        purposeSelect.value = "process";
+        purposeSelect.dispatchEvent(new Event("change"));
+
+        // Variant switch -> play -> pause -> resume -> condition -> Esc cancel!
+        variantSelect.value = "condition-continue";
+        variantSelect.dispatchEvent(new Event("change"));
+        playSeqBtn.click();
+        expect(sourceBadge.dataset.source).toBe("simulation");
+        expect(pauseSeqBtn.disabled).toBe(false);
+        pauseSeqBtn.click();
+        pauseSeqBtn.click();
+        frame(0);
+        frame(200);
+        conditionBtn.click();
+        expect(conditionBtn.ariaPressed).toBe("true");
+        nav.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        expect(sourceBadge.dataset.source).toBe("live");
         cancelLiveBtn.click();
         expect(sourceBadge.dataset.source).toBe("live");
 
@@ -307,7 +362,7 @@ describe("process orchestration demo (#78)", () => {
 
     // 2) Condition wait released at 400 ms before 800 ms timeout; pause freezes wait & ignores signals.
     const continueDoc = createProcessDemoDocument("condition-continue");
-    const { handle, container } = createProcessDemoStage(materials, continueDoc, "zh-CN");
+    const { handle, container } = createDemoStage(materials, continueDoc, "zh-CN");
     try {
       handle.setMode(EditorMode.PREVIEW);
       handle.setMotionViewer({ mode: "full", previewSource: "live" });
@@ -339,7 +394,7 @@ describe("process orchestration demo (#78)", () => {
       frame(time);
       expect(readProcessStageState(handle).valveAHandleAngle).toBe(0);
 
-      // Now release condition at 400 ms: valve-a reaches 72° at 1400 ms and sequence finishes at 2400 ms.
+      // Now release condition at 400 ms: valve-a reaches 72° at 1400 ms and downstream route-a2 flows until 2400 ms.
       player.setSequenceCondition(PROCESS_DEMO_CONDITION_SIGNAL, true);
       time += 1000;
       frame(time);
@@ -398,7 +453,7 @@ describe("process orchestration demo (#78)", () => {
   it("traces only the explicitly selected branch (I12), rejects crossing links, and supports static/reduced simultaneous highlight (Q7, Q10)", () => {
     const { pending, frame } = createManualFrames(vi.stubGlobal.bind(vi));
     const doc = createProcessDemoDocument();
-    const { handle, container } = createProcessDemoStage(createBuiltinMaterials(), doc, "zh-CN");
+    const { handle, container } = createDemoStage(createBuiltinMaterials(), doc, "zh-CN");
     try {
       handle.setMode(EditorMode.PREVIEW);
       handle.setMotionViewer({ mode: "full", previewSource: "live" });
@@ -464,13 +519,13 @@ describe("process orchestration demo (#78)", () => {
     }
   });
 
-  it("supports timeline keyframe dragging, reproducible seeking, nested ungroup/undo, jump-to-end, cancel, and live switch with zero stray events (Q51, Q10, Q30)", () => {
+  it("supports timeline keyframe drag, solo/mute, trim, nested ungroup/undo, jump-to-end (without pre-skipping entrance), cancel, and live switch with zero stray events (Q51, Q10, Q30)", () => {
     setActivePinia(createPinia());
     const store = createEditorStore("process-timeline-vue")();
     store.resetDocument(createProcessDemoDocument(), "process", "replace");
 
     const { pending, frame } = createManualFrames(vi.stubGlobal.bind(vi));
-    const { handle, container } = createProcessDemoStage(
+    const { handle, container } = createDemoStage(
       createBuiltinMaterials(),
       store.exportDocument(),
       "zh-CN",
@@ -487,8 +542,8 @@ describe("process orchestration demo (#78)", () => {
       handle.setMotionSources?.({ canRead: () => true });
       const liveValues = { ...processDemoFrames.runningB.values };
       applyProcessLiveValues(handle, store.exportDocument(), liveValues);
-      // Clear initial entrance events before measuring timeline actions.
-      handle.motionEvents.skipEntrance();
+      // Do NOT call skipEntrance() here: verify timeline seek settles unfinished entrance silently!
+      expect(readProcessStageState(handle).sceneTransitionCount).toBe(6);
       motionNotifications.length = 0;
 
       const timeline = attachTimeline(
@@ -509,23 +564,29 @@ describe("process orchestration demo (#78)", () => {
         },
       );
       timeline.render(store.exportDocument());
+      expect(readProcessStageState(handle).sceneTransitionCount).toBe(0);
 
       // Baseline at t = 1100 ms (500 ms into valve-a's 1000 ms Bezier keyframe): strictly < 72°.
-      const seekBar = timelineHost.querySelector<HTMLInputElement>('input[name="timelineSeek"]')!;
       const seekTo = (ms: number) => {
-        seekBar.value = String(ms);
-        seekBar.dispatchEvent(new Event("input"));
+        const bar = timelineHost.querySelector<HTMLInputElement>('input[name="timelineSeek"]')!;
+        bar.value = String(ms);
+        bar.dispatchEvent(new Event("input"));
       };
       seekTo(1100);
       const beforeDragAngle = readProcessStageState(handle).valveAHandleAngle!;
       expect(beforeDragAngle).toBeGreaterThan(50);
       expect(beforeDragAngle).toBeLessThan(70);
 
+      // Mute valve-a hides its simulated angle while keeping other tracks active; unmute restores.
+      timelineHost.querySelector<HTMLButtonElement>('button[name="mute-valve-a"]')!.click();
+      expect(readProcessStageState(handle).valveAHandleAngle).toBe(0);
+      timelineHost.querySelector<HTMLButtonElement>('button[name="mute-valve-a"]')!.click();
+      expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(beforeDragAngle);
+
       // Open keyframe editor for valve-a and drag keyframe diamond from 1000 ms -> 500 ms via pointer drag.
       timelineHost.querySelector<HTMLButtonElement>('button[name="keys-valve-a"]')!.click();
       const keyMarker = timelineHost.querySelector<HTMLButtonElement>('button[name="key-1000"]')!;
       expect(keyMarker).not.toBeNull();
-      // Default timeline scale is 0.1 px/ms, so -50 px moves keyframe by -500 ms (1000 -> 500 ms).
       keyMarker.dispatchEvent(new MouseEvent("pointerdown", { button: 0, clientX: 200 }));
       keyMarker.dispatchEvent(new MouseEvent("pointermove", { button: 0, clientX: 150 }));
       keyMarker.dispatchEvent(new MouseEvent("pointerup", { button: 0, clientX: 150 }));
@@ -536,33 +597,33 @@ describe("process orchestration demo (#78)", () => {
       ).toBe(500);
 
       // Re-seeking to t = 1100 ms after dragging away reproduces the exact same 72° angle every time.
-      const seekBarAfter = timelineHost.querySelector<HTMLInputElement>(
-        'input[name="timelineSeek"]',
-      )!;
-      const seekAfter = (ms: number) => {
-        seekBarAfter.value = String(ms);
-        seekBarAfter.dispatchEvent(new Event("input"));
-      };
-      seekAfter(1100);
+      seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(72);
-      seekAfter(200);
+      seekTo(200);
       expect(readProcessStageState(handle).valveAHandleAngle).toBe(0);
-      seekAfter(1100);
+      seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(72);
+
+      // Trim end of valve-a via keyboard ArrowLeft (snap 100 ms: duration 1000 -> 900) and undo cleanly.
+      const trimEnd = timelineHost.querySelector<HTMLButtonElement>('button[name="end-valve-a"]')!;
+      trimEnd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      expect(store.exportDocument().nodes.find((n) => n.id === "valve-a")?.sequence?.duration).toBe(
+        900,
+      );
+      store.undo();
+      expect(store.exportDocument().nodes.find((n) => n.id === "valve-a")?.sequence?.duration).toBe(
+        1000,
+      );
 
       // Undo restores exact pre-drag Bezier interpolation at t = 1100 ms; redo restores 72°.
       store.undo();
       timeline.render(store.exportDocument());
-      const seekUndo = timelineHost.querySelector<HTMLInputElement>('input[name="timelineSeek"]')!;
-      seekUndo.value = "1100";
-      seekUndo.dispatchEvent(new Event("input"));
+      seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(beforeDragAngle);
 
       store.redo();
       timeline.render(store.exportDocument());
-      const seekRedo = timelineHost.querySelector<HTMLInputElement>('input[name="timelineSeek"]')!;
-      seekRedo.value = "1100";
-      seekRedo.dispatchEvent(new Event("input"));
+      seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(72);
 
       // Nested group ungroup + undo preserves keyframe timing and group structure.
@@ -576,11 +637,12 @@ describe("process orchestration demo (#78)", () => {
       ).toEqual(["process-startup", "branch-a-stage"]);
       timeline.render(store.exportDocument());
 
-      // Jump to end (2600 ms): reaches final state with ZERO stray motion events!
+      // Jump to end (2600 ms): reaches final state including downstream route-a2 flow with ZERO stray motion events!
       timelineHost.querySelector<HTMLButtonElement>('button[name="timelineEnd"]')!.click();
       const endState = readProcessStageState(handle);
       expect(endState.valveAHandleAngle).toBeCloseTo(72);
       expect(endState.valveASource).toBe("simulation");
+      expect(endState.routeA2PipeState).toBe("正向");
       expect(endState.carrierMeasuredStatus).toBe("模拟");
       expect(endState.carrierMeasuredPos?.x).toBeCloseTo(540);
       expect(endState.carrierMeasuredPos?.y).toBeCloseTo(130);
@@ -617,8 +679,8 @@ describe("process orchestration demo (#78)", () => {
     }
   });
 
-  it("verifies I08 measured & demo travel, B11/B12 entrance/exit, all 4 canvas purposes without disconnect fallback, and dual-stage isolation (Q7, Q65, Q70)", () => {
-    const { frame } = createManualFrames(vi.stubGlobal.bind(vi));
+  it("verifies I01/I05/I08/B11/B12 static & reduced alternatives, all 4 canvas purposes without disconnect fallback, and dual-stage isolation (Q7, Q65, Q70)", () => {
+    const { pending, frame } = createManualFrames(vi.stubGlobal.bind(vi));
     const materials = createBuiltinMaterials();
 
     // Verify all 4 CanvasPurpose values: only "process" and "mixed" allow illustration (carrier-demo + sweep/entrance).
@@ -630,7 +692,7 @@ describe("process orchestration demo (#78)", () => {
     ];
     for (const [purpose, allowsDemo] of expectations) {
       const doc = createProcessDemoDocument("timeline", purpose);
-      const { handle, container } = createProcessDemoStage(materials, doc, "zh-CN");
+      const { handle, container } = createDemoStage(materials, doc, "zh-CN");
       try {
         handle.setMode(EditorMode.DISPLAY);
         handle.setMotionSources?.({ canRead: () => true });
@@ -639,9 +701,11 @@ describe("process orchestration demo (#78)", () => {
         const state = readProcessStageState(handle);
         expect(state.carrierDemoHasLayer).toBe(allowsDemo);
         expect(state.sceneSweepCount).toBe(allowsDemo ? 1 : 0);
+        expect(state.sceneMaskCount).toBe(allowsDemo ? 1 : 0);
         // 3 SVG devices (pump, manifold, valve-a) x 2 wrapped shapes (primary + image) = 6 layers.
         expect(state.sceneTransitionCount).toBe(allowsDemo ? 6 : 0);
         expect(state.carrierMeasuredStatus).toBe("未知 · 空值");
+        expect(state.pumpFeedback).toContain("空值");
         expect(state.pumpSource).toBe("live");
         if (allowsDemo) {
           expect(state.carrierDemoStatus).toBe("示意");
@@ -651,6 +715,7 @@ describe("process orchestration demo (#78)", () => {
           expect(readProcessStageState(handle).carrierDemoPos!.x).toBeGreaterThan(startX);
           handle.motionEvents.skipEntrance();
           expect(readProcessStageState(handle).sceneSweepCount).toBe(0);
+          expect(readProcessStageState(handle).sceneMaskCount).toBe(0);
           expect(readProcessStageState(handle).sceneTransitionCount).toBe(0);
         }
       } finally {
@@ -659,10 +724,10 @@ describe("process orchestration demo (#78)", () => {
       }
     }
 
-    // Dual Stage instance isolation (Q65) + B12 leaveScene completion + I08 measured live reading.
+    // Verify static & reduced motion alternatives on live runningA (I01 impeller freezes while feedback remains readable, I08 demo disabled, B11/B12 cleared).
     const doc = createProcessDemoDocument();
-    const stageA = createProcessDemoStage(materials, doc, "zh-CN");
-    const stageB = createProcessDemoStage(materials, doc, "en-US");
+    const stageA = createDemoStage(materials, doc, "zh-CN");
+    const stageB = createDemoStage(materials, doc, "en-US");
     try {
       stageA.handle.setMode(EditorMode.PREVIEW);
       stageB.handle.setMode(EditorMode.PREVIEW);
@@ -676,10 +741,27 @@ describe("process orchestration demo (#78)", () => {
       stageA.handle.motionEvents.skipEntrance();
       stageB.handle.motionEvents.skipEntrance();
 
-      expect(readProcessStageState(stageA.handle).carrierMeasuredStatus).toBe("实测 · 65");
+      // Advance running pump in full mode (45 rpm = 270 deg/s => 0.25s = 67.5°).
+      frame(0);
+      frame(250);
+      const runningState = readProcessStageState(stageA.handle);
+      expect(runningState.pumpImpellerRotation).toBeCloseTo(67.5);
+      expect(runningState.pumpFeedback).toContain("运行");
+      expect(runningState.carrierMeasuredStatus).toBe("实测 · 65");
       expect(readProcessStageState(stageB.handle).carrierMeasuredStatus).toBe("Measured · 0");
 
-      // Seeking simulation & tracing Branch A on stageB must NOT affect stageA!
+      // Switch stageA to reduced & static: demo carrier disappears, pump feedback & valve angle remain readable, 0 pending frames when stageB also static.
+      stageA.handle.setMotionViewer({ mode: "reduced", previewSource: "live" });
+      expect(readProcessStageState(stageA.handle).carrierDemoHasLayer).toBe(false);
+      stageA.handle.setMotionViewer({ mode: "static", previewSource: "live" });
+      const staticState = readProcessStageState(stageA.handle);
+      expect(staticState.pumpFeedback).toContain("运行");
+      expect(staticState.valveAHandleAngle).toBeCloseTo(72);
+      expect(staticState.carrierMeasuredStatus).toBe("实测 · 65");
+
+      // Restore stageA to full, then verify dual Stage instance isolation (Q65).
+      stageA.handle.setMotionViewer({ mode: "full", previewSource: "live" });
+      stageA.handle.motionEvents.skipEntrance();
       const plan = planSequence(doc);
       if (plan.error) throw new Error(`Unexpected sequence error: ${plan.error}`);
       stageB.handle.seekSimulation(sequenceFrames(doc, plan.starts), 2600);
@@ -695,11 +777,16 @@ describe("process orchestration demo (#78)", () => {
       const exitEvents: MotionNotice[] = [];
       stageA.handle.motionEvents.subscribe((ev) => exitEvents.push(ev));
       stageA.handle.motionEvents.leaveScene();
-      frame(0);
-      frame(400);
+      frame(300);
+      frame(700);
       expect(exitEvents.some((ev) => ev.type === "complete" && ev.ruleId === "pump-exit")).toBe(
         true,
       );
+      stageA.handle.setMotionViewer({ mode: "static", previewSource: "live" });
+      stageB.handle.setProcessTrace!(null);
+      stageB.handle.setMotionSimulation(null);
+      stageB.handle.setMotionViewer({ mode: "static", previewSource: "live" });
+      expect(pending.size).toBe(0);
     } finally {
       stageA.handle.destroy();
       stageB.handle.destroy();
@@ -735,7 +822,7 @@ describe("process orchestration demo (#78)", () => {
     const reopenedDoc: EditorDocument = parsed.value;
     store.resetDocument(reopenedDoc, "process-reopen", "replace");
 
-    const { handle, container } = createProcessDemoStage(
+    const { handle, container } = createDemoStage(
       createBuiltinMaterials(),
       store.exportDocument(),
       "zh-CN",
@@ -756,9 +843,10 @@ describe("process orchestration demo (#78)", () => {
       ).reverse();
       expect(forward).toEqual(reversed);
 
-      // Edited keyframe hits 80% (72°) at 1100 ms; edited I08 travel ends at 80% with offset 8.
+      // Edited keyframe hits 80% (72°) at 1100 ms; edited I08 travel ends at 80% with offset 8; route-a2 flows.
       expect(forward[2]?.valveAHandleAngle).toBeCloseTo(72);
       expect(forward[2]?.valveASource).toBe("simulation");
+      expect(forward[4]?.routeA2PipeState).toBe("正向");
       expect(forward[4]?.carrierMeasuredStatus).toBe("模拟");
       // route-a1 length = 60 + 90 + 60 = 210 px; 80% = 168 px => 18 px into final horizontal segment (x=480+18=498, y=130+8=138).
       expect(forward[4]?.carrierMeasuredPos?.x).toBeCloseTo(498);

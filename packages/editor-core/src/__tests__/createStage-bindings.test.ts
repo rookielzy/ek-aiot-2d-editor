@@ -5662,6 +5662,7 @@ it("seeks Lottie progress and loops an independent segment on the stage clock", 
 
 it("does not emit stray scene-enter or scene-exit events while seeking simulation or cancelling back to live", () => {
   const { handle } = setup();
+  const { frame } = manualFrames();
   const node = {
     ...device(),
     motion: {
@@ -5714,24 +5715,29 @@ it("does not emit stray scene-enter or scene-exit events while seeking simulatio
   const log: string[] = [];
   const off = handle.motionEvents.subscribe((ev) => log.push(`${ev.type}:${ev.ruleId ?? ""}`));
   try {
-    // Preview mode: initial entry fires scene-enter once; seeking forward, backward, jumping to end,
-    // and cancelling back to live emit ZERO stray events.
+    // Preview mode WITHOUT skipping entrance first: seekSimulation immediately settles unfinished
+    // entrance layers so nodes do not freeze invisible, and seeking/cancelling emits ZERO stray events.
     handle.setMode(EditorMode.PREVIEW);
-    handle.motionEvents.skipEntrance();
+    expect(handle.stage.find(".scene-transition").length).toBeGreaterThan(0);
     log.length = 0;
 
     handle.seekSimulation(frames, 500);
+    expect(handle.stage.find(".scene-transition")).toHaveLength(0);
     handle.seekSimulation(frames, 1000);
     handle.seekSimulation(frames, 200);
     handle.seekSimulation(frames, 1000);
     handle.setMotionSimulation(null);
+    frame(0);
+    frame(500);
     expect(log).toEqual([]);
 
-    // Edit mode: seeking and cancelling timeline simulation also emit ZERO scene events.
+    // Edit mode: both seekSimulation and direct setMotionSimulation -> null emit ZERO scene events.
     handle.setMode(EditorMode.EDIT);
     log.length = 0;
     handle.seekSimulation(frames, 500);
     handle.seekSimulation(frames, 1000);
+    handle.setMotionSimulation(null);
+    handle.setMotionSimulation(frames[0]!.frame);
     handle.setMotionSimulation(null);
     expect(log).toEqual([]);
   } finally {

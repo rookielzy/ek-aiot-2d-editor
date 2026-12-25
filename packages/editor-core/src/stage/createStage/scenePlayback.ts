@@ -215,8 +215,13 @@ export function createScenePlayback(
     count: () => [...runs].filter((r) => !r.done && rate(r.id) > 0).length,
     ids: (id: string) =>
       [...runs].filter((r) => !r.done && r.id === id).map((r) => "events:" + r.rule.id),
-    skip() {
-      for (const r of [...runs]) if (r.rule.event === "scene-enter") remove(r);
+    skip(silent = false) {
+      for (const r of [...runs]) {
+        if (r.rule.event === "scene-enter") {
+          if (silent) r.done = true;
+          remove(r);
+        }
+      }
     },
     stop(id: string, ruleId?: string) {
       for (const r of [...runs]) if (r.id === id && (!ruleId || r.rule.id === ruleId)) remove(r);

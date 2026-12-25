@@ -285,6 +285,12 @@ export function createEventPlayback(
   return {
     api,
     detachScene: scene.detach,
+    settleEntrance() {
+      if (!notifying) {
+        scene.skip(true);
+        syncClock();
+      }
+    },
     activeRules: (id: string) => [
       ...scene.ids(id),
       ...[...runs]

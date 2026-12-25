@@ -25,7 +25,7 @@
 
 ### 工单 78 实现与验收
 
-基线 `7c75896`，Linux、Node `v26.11.1`、Vitest `4.1.5`、Schema v6。使用共享工艺编排文档、控制条与真实 Konva Stage（jsdom + 2D Canvas 替身）。使用说明见[工艺编排演示案例](../../../apps/shared/process-demo-frames/README.md)。
+基线 `7c75896`，实现 `3257461`，Linux、Node `v26.11.1`、Vitest `4.1.5`、Schema v6。使用共享工艺编排文档、控制条与真实 Konva Stage（jsdom + 2D Canvas 替身）。使用说明见[工艺编排演示案例](../../../apps/shared/process-demo-frames/README.md)。
 
 | 追踪 | 输入与操作 | 预期与实际 |
 | --- | --- | --- |
@@ -35,8 +35,10 @@
 | Q7、Q65、Q70 | 逐一验证 4 种 `CanvasPurpose`（`monitoring`、`training`、`process`、`mixed`）在 `disconnected`（全 `null`）输入下的 I08 实测/示意与 B11/B12 行为；验证 `skipEntrance()`、`leaveScene()` 与双 Stage 实例隔离 | 仅 `process`/`mixed` 启用 `carrier-demo`（「示意」）与 B11/B12 进场；`monitoring`/`training` 下禁用示意且断数显示「未知 · 空值」、不回退示意或模拟；Stage B 定位模拟与支路追踪完全不影响 Stage A 的实时状态与测点 |
 | Q72 | Vue（`createEditorStore`）与 React（`createEditorController`）分别修改 `valve-a` 关键帧（`1000 → 500 ms`, `easeInOut`）与 `carrier-measured` 路径运动（`end: 100 → 80`, `offset: 0 → 8`），校验撤销/重做及与 `createCanonicalEditedProcessDemoJson()` 逐字节一致，导出后在另一壳重开并正/逆序回放 `0 / 600 / 1100 / 1600 / 2600 ms` 及内置场景 `工艺编排工况`；同时挂载中英文 `?demo=process` 控制条 | 双壳导出 JSON 与规范化修改稿逐字节一致；重开后正/逆序回放快照完全相等（`1100 ms` `valve-a = 72°`，`2600 ms` 载体精确到达 `(498, 138)`、`source: "simulation"`）；退出模拟后来源清晰恢复 `"live"`、支路 B 实测开度 `67.5°` 未被改写；控制条中英文来源徽标与断路提示正常，`/api/devices` 仅返回模拟设备、实时端点返回 `[]`；`checkMotionPublish` 零错误零 `flash` 警告 |
 
-核心修复：`packages/editor-core/src/stage/createStage/runtimeDisplay.ts` 修复 `seekSimulation` 与 `setMotionSimulation(null)` 调用 `clearPreview()` 时无条件触发 `events.exit()` 及 `tick()` 在 `replay` 期间推进 `events.advance()` 导致拖动关键帧、跳至终态与取消模拟时反复触发 `scene-exit` / `scene-enter` 事件的问题（回归用例见 `packages/editor-core/src/__tests__/createStage-bindings.test.ts`）。
+核心修复：`packages/editor-core/src/stage/createStage/runtimeDisplay.ts`、`eventPlayback.ts` 与 `scenePlayback.ts` 修复 `seekSimulation` 与 `setMotionSimulation(null)` 期间无条件触发 `events.exit()`、`tick()` 在 `replay` 中推进 `events.advance()`、未完成进场层在跳转模拟时冻结不可见，以及编辑态非重放 `setMotionSimulation` 触发进退场事件的问题（回归用例见 `packages/editor-core/src/__tests__/createStage-bindings.test.ts`）。
 
-全仓验证：全仓 10 个 workspace 项目 `pnpm typecheck` 通过、`pnpm lint`（0 errors、0 warnings）与全部改动文件 Prettier 格式检查通过。全仓串行 Vitest：`apps/playground` 12 文件 58 项、`apps/react-playground` 12 文件 28 项、`packages/editor-core` 102 文件 1,220 项、`packages/editor` 35 文件 262 项、`packages/editor-react` 30 文件 235 项（`--maxWorkers=2 --testTimeout=20000`）、`packages/agent-protocol` 3 文件 202 项、`packages/editor-agent` 5 文件 57 项、`packages/editor-pdf` 2 文件 10 项、`apps/agent-server` 11 通过 / 2 跳过文件（89 通过、65 跳过，`--maxWorkers=2 --testTimeout=20000`），合计 2,161 通过、65 跳过、0 失败。
+复审修复：在 `apps/shared/processDemoTestUtils.ts` 将 `getAbsoluteTransform(top?)` 精确类型化为 `DemoShape` 并移除多余的 `createProcessDemoStage` 透传包装；在 `apps/shared/processDemo.ts` 去除未使用的 `routeNodeIds`、为支路 A 下游 `route-a2` 补充编排步骤并抽取本地构建辅助函数消除重复；在 `apps/shared/processDemoControls.ts` 将 `seqOutcome` 类型化为 `ScenarioState["outcome"]`、切至 `EDIT` 模式时同步取消模拟、通过 `onSetPurpose` 保留作者已编辑内容；在双壳测试补齐静默结算未完成进场、静态/减少动效替代（I01/I05/I08/B11/B12）、时间轴静音/裁剪/撤销、`Esc` 与全套控制条交互及 React 完全对等回归。
+
+全仓验证：初版提交 `3257461` 运行全仓串行 Vitest 合计 2,161 通过、65 跳过、0 失败；复审修复后再次通过全仓 10 项目 `pnpm typecheck`、`pnpm lint`、改动文件 Prettier 格式检查，以及 `packages/editor-core`（102 文件 1,220 项）、`apps/playground`（12 文件 58 项）、`apps/react-playground`（12 文件 28 项）全量测试。
 
 未验证范围：未挂载完整 `EditorShell.vue` / `ReactEditorShell.tsx` 做端到端浏览器可视化、只读编辑态 UI、窄屏视口拖拽、读屏软件或逐像素视觉回归检查；未在真实浏览器采集关键帧 PNG 截图（需在 `#83` 汇总前补采）。

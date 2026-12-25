@@ -6,7 +6,7 @@ import "@ek-aiot/2d-editor/style.css";
 import App from "./App.vue";
 
 import { createEditorStore, EditorShell } from "@ek-aiot/2d-editor";
-import type { EditorDocument, StageHandle } from "@ek-aiot/2d-editor-core";
+import type { CanvasPurpose, EditorDocument, StageHandle } from "@ek-aiot/2d-editor-core";
 
 import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
 import { getDemoCase } from "../../shared/demoCatalog";
@@ -31,6 +31,7 @@ if (demoParam === "motion-host") {
   let selectNode: ((id: string) => void) | undefined;
   let getDocument: (() => EditorDocument) | undefined;
   let resetDocument: ((next: EditorDocument) => void) | undefined;
+  let setPurpose: ((purpose: CanvasPurpose) => void) | undefined;
   if (isBasicWall) {
     mountBasicMotionWallControls(
       document.getElementById("app")!,
@@ -59,6 +60,9 @@ if (demoParam === "motion-host") {
         onResetDocument: (next) => {
           resetDocument?.(next);
         },
+        onSetPurpose: (purpose) => {
+          setPurpose?.(purpose);
+        },
       },
     );
   } else {
@@ -81,6 +85,9 @@ if (demoParam === "motion-host") {
         getDocument = () => store.exportDocument();
         resetDocument = (next) => {
           store.resetDocument(next, storeId, "replace");
+        };
+        setPurpose = (purpose) => {
+          store.setCanvasPurpose(purpose);
         };
       }
       return () =>
