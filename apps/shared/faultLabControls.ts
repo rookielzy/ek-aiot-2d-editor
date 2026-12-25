@@ -2,7 +2,6 @@ import {
   checkMotionPublish,
   createScenarioPlayer,
   EditorMode,
-  observeMotion,
   type CanvasPurpose,
   type EditorDocument,
   type EditorModeType,
@@ -26,6 +25,7 @@ import {
   FAULT_LAB_SCENARIO_NAME,
   faultLabFrames,
   formatFaultLabSummary,
+  readSingleShotMotionView,
   type FaultLabFrameKey,
 } from "./faultLab";
 import "./station.css";
@@ -37,7 +37,6 @@ export interface FaultLabControlHooks {
   readonly getDocument?: () => EditorDocument;
   readonly getMaterials?: () => readonly MaterialItem[];
   readonly onSelectNode?: (nodeId: string) => void;
-  readonly onLocateField?: (nodeId: string, field: string) => void;
   readonly onResetDocument?: (doc: EditorDocument) => void;
   readonly onSetPurpose?: (purpose: CanvasPurpose) => void;
 }
@@ -116,8 +115,14 @@ export function mountFaultLabControls(
   const pauseBtn = document.createElement("button");
   pauseBtn.type = "button";
   pauseBtn.dataset.action = "pause-scenario";
-  pauseBtn.textContent = t("暂停", "Pause");
+  pauseBtn.textContent = t("暂停回放", "Pause replay");
   pauseBtn.disabled = true;
+
+  const livePauseBtn = document.createElement("button");
+  livePauseBtn.type = "button";
+  livePauseBtn.dataset.action = "toggle-live-pause";
+  livePauseBtn.ariaPressed = "false";
+  livePauseBtn.textContent = t("暂停观看", "Pause viewer");
 
   const exitSimBtn = document.createElement("button");
   exitSimBtn.type = "button";
@@ -196,6 +201,7 @@ export function mountFaultLabControls(
     frameSelect,
     playBtn,
     pauseBtn,
+    livePauseBtn,
     exitSimBtn,
     scrubberLabel,
     inspectSelect,
@@ -230,6 +236,9 @@ export function mountFaultLabControls(
   const statusOutput = document.createElement("output");
   statusOutput.dataset.role = "fault-lab-status";
 
+  const locateDetail = document.createElement("span");
+  locateDetail.dataset.role = "fault-lab-locate-detail";
+
   const diagOutput = document.createElement("pre");
   diagOutput.className = "fault-lab-diagnostics";
   diagOutput.dataset.role = "fault-lab-diagnostics";
@@ -238,7 +247,7 @@ export function mountFaultLabControls(
   locateBar.className = "fault-lab-locate-bar";
   locateBar.dataset.role = "fault-lab-locate-bar";
 
-  infoRow.append(sourceBadge, statusOutput);
+  infoRow.append(sourceBadge, statusOutput, locateDetail);
   header.append(bar, milestoneRow, infoRow, diagOutput, locateBar);
   page.append(header, root);
 
@@ -246,11 +255,11 @@ export function mountFaultLabControls(
   const lookup = createFaultLabDeviceLookup();
 
   let activeSource: "live" | "simulation" = "live";
+  let livePaused = false;
   let scenarioLoaded = false;
   let scenarioPlaying = false;
   let currentPositionMs = 0;
   let publishIssues: readonly MotionPublishIssue[] = [];
-  let stopObserver: (() => void) | undefined;
 
   const currentDoc = () => hooks.getDocument?.() ?? initialDocument;
   const currentScenario = () =>
@@ -278,6 +287,20 @@ export function mountFaultLabControls(
     scenarioLoaded = true;
   }
 
+  function ensurePreviewForSimulation() {
+    if (parseDemoMode(modeSelect.value, EditorMode.PREVIEW) === EditorMode.DISPLAY) {
+      modeSelect.value = EditorMode.PREVIEW;
+      // Update stage mode synchronously before seeking so async framework renders cannot drop seekSimulation().
+      hooks.getStage?.()?.setMode(EditorMode.PREVIEW);
+      renderShell();
+    }
+  }
+
+  function focusLocatedTarget(nodeId: string, summary: string) {
+    hooks.onSelectNode?.(nodeId);
+    locateDetail.textContent = summary;
+  }
+
   function renderLocateActions(view: InspectorView | undefined) {
     locateBar.replaceChildren();
     const targetNodeId = inspectSelect.value;
@@ -289,10 +312,45 @@ export function mountFaultLabControls(
         btn.dataset.field = link.field;
         btn.textContent = link.label;
         btn.addEventListener("click", () => {
-          hooks.onSelectNode?.(targetNodeId);
-          hooks.onLocateField?.(targetNodeId, link.field);
+          focusLocatedTarget(targetNodeId, `${targetNodeId} › ${link.field}`);
         });
         locateBar.append(btn);
+      }
+      for (const style of view.report.styles) {
+        if (style.status === "overridden") {
+          const override = style.decisions.find((d) => d.reason !== "won");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.locateOverride = style.id;
+          btn.dataset.winner = override?.winner ?? "";
+          btn.textContent = t(
+            `定位覆盖 · ${style.name} ← ${override?.winner ?? ""} (${override?.property ?? ""})`,
+            `Locate override · ${style.name} <- ${override?.winner ?? ""} (${override?.property ?? ""})`,
+          );
+          btn.addEventListener("click", () => {
+            focusLocatedTarget(
+              targetNodeId,
+              `${targetNodeId} › style:${style.id} (${override?.reason ?? "overridden"} by ${override?.winner ?? ""})`,
+            );
+          });
+          locateBar.append(btn);
+        } else if (style.status === "degraded") {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.locateStyleFailure = style.id;
+          btn.dataset.field = style.field.propertyId;
+          btn.textContent = t(
+            `定位失效字段 · ${style.name} (${style.field.propertyId} · ${style.field.quality})`,
+            `Locate failed field · ${style.name} (${style.field.propertyId} · ${style.field.quality})`,
+          );
+          btn.addEventListener("click", () => {
+            focusLocatedTarget(
+              targetNodeId,
+              `${targetNodeId} › style:${style.id} (${style.field.propertyId}: ${style.field.quality})`,
+            );
+          });
+          locateBar.append(btn);
+        }
       }
     }
     for (const issue of publishIssues) {
@@ -306,40 +364,24 @@ export function mountFaultLabControls(
         `Locate publish error · ${issue.nodeId} (${issue.code})`,
       );
       btn.addEventListener("click", () => {
-        hooks.onSelectNode?.(issue.nodeId!);
-        hooks.onLocateField?.(issue.nodeId!, issue.detail);
+        focusLocatedTarget(issue.nodeId!, `${issue.nodeId} › ${issue.code}: ${issue.detail}`);
       });
       locateBar.append(btn);
     }
   }
 
   function refreshDiagnostics() {
-    stopObserver?.();
-    stopObserver = undefined;
     const stage = hooks.getStage?.() ?? null;
     if (!stage?.inspectMotion) {
       diagOutput.textContent = t("等待画布初始化诊断…", "Waiting for stage diagnostics…");
       renderLocateActions(undefined);
       return;
     }
-    let snapshot: InspectorView | undefined;
-    stopObserver = observeMotion(stage, inspectSelect.value, en, (view) => {
-      snapshot = view;
-      diagOutput.textContent = view
-        ? view.text
-        : t("当前对象无活动动效诊断", "No active motion diagnostics for selected node");
-      renderLocateActions(view);
-    });
-    // Immediate single-shot read; clear interval until user triggers another step.
-    stopObserver();
-    stopObserver = undefined;
-    if (!snapshot) {
-      diagOutput.textContent = t(
-        "当前对象无活动动效诊断",
-        "No active motion diagnostics for selected node",
-      );
-      renderLocateActions(undefined);
-    }
+    const view = readSingleShotMotionView(stage, inspectSelect.value, en);
+    diagOutput.textContent = view
+      ? view.text
+      : t("当前对象无活动动效诊断", "No active motion diagnostics for selected node");
+    renderLocateActions(view);
   }
 
   function updateStatus() {
@@ -357,7 +399,9 @@ export function mountFaultLabControls(
     sourceBadge.textContent =
       activeSource === "simulation"
         ? t(`模拟回放 · ${currentPositionMs} ms`, `Simulation · ${currentPositionMs} ms`)
-        : t("实时故障样例", "Live fault sample");
+        : livePaused
+          ? t("实时故障样例 · 已暂停", "Live fault sample · Paused")
+          : t("实时故障样例", "Live fault sample");
     statusOutput.textContent = `${summary}${publishSuffix}`;
   }
 
@@ -379,16 +423,14 @@ export function mountFaultLabControls(
       locale,
       motionViewer: {
         mode: preference,
+        paused: livePaused,
         previewSource: "live",
       },
     });
   }
 
   function seekTo(ms: number) {
-    if (parseDemoMode(modeSelect.value, EditorMode.PREVIEW) === EditorMode.DISPLAY) {
-      modeSelect.value = EditorMode.PREVIEW;
-      renderShell();
-    }
+    ensurePreviewForSimulation();
     ensureScenarioLoaded();
     activeSource = "simulation";
     player.seek(ms);
@@ -408,10 +450,7 @@ export function mountFaultLabControls(
   }
 
   const onPlay = () => {
-    if (parseDemoMode(modeSelect.value, EditorMode.PREVIEW) === EditorMode.DISPLAY) {
-      modeSelect.value = EditorMode.PREVIEW;
-      renderShell();
-    }
+    ensurePreviewForSimulation();
     ensureScenarioLoaded();
     activeSource = "simulation";
     player.play();
@@ -425,6 +464,16 @@ export function mountFaultLabControls(
     pauseBtn.disabled = true;
     refreshDiagnostics();
     updateStatus();
+  };
+
+  const onToggleLivePause = () => {
+    livePaused = !livePaused;
+    livePauseBtn.ariaPressed = String(livePaused);
+    livePauseBtn.textContent = livePaused
+      ? t("恢复观看", "Resume viewer")
+      : t("暂停观看", "Pause viewer");
+    renderShell();
+    refreshDiagnostics();
   };
 
   const onScrubberInput = () => {
@@ -452,7 +501,10 @@ export function mountFaultLabControls(
     const firstError = result.issues.find((item) => item.severity === "error" && item.nodeId);
     if (firstError?.nodeId) {
       inspectSelect.value = firstError.nodeId;
-      hooks.onSelectNode?.(firstError.nodeId);
+      focusLocatedTarget(
+        firstError.nodeId,
+        `${firstError.nodeId} › ${firstError.code}: ${firstError.detail}`,
+      );
     }
     refreshDiagnostics();
     updateStatus();
@@ -479,8 +531,12 @@ export function mountFaultLabControls(
   const onResetDemo = () => {
     player.close();
     activeSource = "live";
+    livePaused = false;
+    livePauseBtn.ariaPressed = "false";
+    livePauseBtn.textContent = t("暂停观看", "Pause viewer");
     scenarioLoaded = false;
     publishIssues = [];
+    locateDetail.textContent = "";
     hooks.onResetDocument?.(createFaultLabDocument());
     frameSelect.value = "isolatedConflict";
     purposeSelect.value = "monitoring";
@@ -500,6 +556,7 @@ export function mountFaultLabControls(
 
   playBtn.addEventListener("click", onPlay);
   pauseBtn.addEventListener("click", onPause);
+  livePauseBtn.addEventListener("click", onToggleLivePause);
   exitSimBtn.addEventListener("click", exitSimulation);
   scrubber.addEventListener("input", onScrubberInput);
   milestoneRow.addEventListener("click", onMilestoneClick);
@@ -526,7 +583,6 @@ export function mountFaultLabControls(
   renderShell();
 
   return () => {
-    stopObserver?.();
     player.close();
     window.removeEventListener("keydown", onKeyDown);
     page.before(root);

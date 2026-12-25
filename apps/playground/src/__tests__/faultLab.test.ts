@@ -2,16 +2,8 @@
 
 import {
   captureScenarioFrame,
-  checkMotionPublish,
-  createRuntimeProjector,
-  createSetRotationRuleCommand,
-  createSetStyleRulesCommand,
-  detachMotionTemplate,
   EditorMode,
-  motionReferences,
   parseEditorDocumentJson,
-  planMotionCopy,
-  planMotionEntry,
   type SimulationRow,
 } from "@ek-aiot/2d-editor-core";
 import { createBuiltinMaterials, createEditorStore } from "@ek-aiot/2d-editor";
@@ -26,21 +18,22 @@ import {
 import {
   createCanonicalEditedFaultLabCommand,
   createCanonicalEditedFaultLabDocument,
-  createFaultLabDeviceLookup,
   createFaultLabDocument,
   createFaultLabScenario,
   FAULT_LAB_IDS,
   FAULT_LAB_MILESTONES_MS,
   FAULT_LAB_SCENARIO_NAME,
   faultLabFrames,
+  readSingleShotMotionView,
 } from "../../../shared/faultLab";
 import { mountFaultLabControls } from "../../../shared/faultLabControls";
 import {
   applyFaultLabLiveSnapshot,
+  assertFaultLabIsolationExpiredAndPaused,
+  assertFaultLabTemplatePresetAndPublishChecks,
   createFaultLabStage,
   createManualRafClock,
   readFaultLabStageSnapshot,
-  readMotionView,
   runFaultLabPlaybackVsSeekParity,
 } from "../../../shared/faultLabTestUtils";
 
@@ -65,141 +58,14 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
     document.body.innerHTML = "";
   });
 
-  it("isolates same-name P-01 devices across Station A/B, prevents null fallback to flat 50, and flags ambiguous flat-only readings (Q69 / Scenario C)", () => {
+  it("isolates same-name P-01 devices, prevents null fallback to flat 50, flags ambiguous flat-only readings, and distinguishes expired & paused states on Stage (Q20 / Q69 / Scenario C)", () => {
     const doc = createFaultLabDocument();
     const { handle, container } = createFaultLabStage(createBuiltinMaterials(), doc);
     cleanups.push(() => {
       handle.destroy();
       container.remove();
     });
-    handle.setMode(EditorMode.DISPLAY);
-
-    // 1. Station A = 35, Station B = 85, flat = 50, threshold = 80 -> only Station B overtemp.
-    const iso = applyFaultLabLiveSnapshot(handle, doc, {
-      hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
-      hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
-    });
-    expect(iso.ambiguousBindingKeys).toEqual([
-      { key: "P-01:temperature", connectionIds: ["station-a", "station-b"] },
-    ]);
-    const snap1 = readFaultLabStageSnapshot(handle);
-    expect(snap1.stationAText).toContain("35.0");
-    expect(snap1.stationAFill).toBe("#dcfce7");
-    expect(snap1.stationBText).toContain("85.0");
-    expect(snap1.stationBFill).toBe("#f97316");
-    const stationBReport1 = handle.inspectMotion?.(FAULT_LAB_IDS.nodes.stationBP01);
-    expect(stationBReport1?.styles.find((s) => s.id === "overtemp")?.status).toBe("active");
-    expect(
-      handle
-        .inspectMotion?.(FAULT_LAB_IDS.nodes.stationAP01)
-        ?.styles.find((s) => s.id === "overtemp")?.status,
-    ).toBe("unmatched");
-
-    // 2. Station B explicitly reports null while flat 50 is still present -> must NOT fall back to 50.
-    applyFaultLabLiveSnapshot(handle, doc, {
-      hostBindingValues: faultLabFrames.stationBEmptyFaultCleared.flatValues,
-      hostScopedBindingValues: faultLabFrames.stationBEmptyFaultCleared.scopedValues,
-    });
-    const snap2 = readFaultLabStageSnapshot(handle);
-    expect(snap2.stationAText).toContain("35.0");
-    expect(snap2.stationAFill).toBe("#dcfce7");
-    expect(snap2.stationBText).toContain("--");
-    expect(snap2.stationBText).not.toContain("50");
-    expect(snap2.stationBFill).toBe("#f8fafc");
-    const stationBReport2 = handle.inspectMotion?.(FAULT_LAB_IDS.nodes.stationBP01);
-    expect(stationBReport2?.styles.find((s) => s.id === "overtemp")?.field.quality).toBe("empty");
-    expect(stationBReport2?.styles.find((s) => s.id === "normal-temp")?.status).toBe("degraded");
-
-    // 3. Flat 50 only (no scoped readings for P-01) -> flagged ambiguous, neither station borrows 50.
-    const ambig = applyFaultLabLiveSnapshot(handle, doc, {
-      hostBindingValues: faultLabFrames.ambiguousFlatOnly.flatValues,
-      hostScopedBindingValues: faultLabFrames.ambiguousFlatOnly.scopedValues,
-    });
-    expect(ambig.ambiguousBindingKeys).toEqual([
-      { key: "P-01:temperature", connectionIds: ["station-a", "station-b"] },
-    ]);
-    const tempDiags = ambig.readingDiagnostics.filter((d) => d.propertyId === "temperature");
-    expect(tempDiags).toHaveLength(2);
-    expect(tempDiags.every((d) => d.status === "ambiguous")).toBe(true);
-    const snap3 = readFaultLabStageSnapshot(handle);
-    expect(snap3.stationAText).toContain("--");
-    expect(snap3.stationBText).toContain("--");
-
-    // 4. Authoritative source, late packet rejection by sequence, and expiry (maxAgeMs).
-    const projector = createRuntimeProjector();
-    const t0 = 1_700_000_000_000;
-    const p1 = projector({
-      now: t0 + 100,
-      snapshot: { nodes: doc.nodes, dataSources: doc.dataSources },
-      hostScopedBindingValues: [
-        {
-          connectionId: FAULT_LAB_IDS.connections.stationB,
-          deviceId: "P-01",
-          propertyId: "temperature",
-          value: 88,
-          authority: "host",
-          sourceId: "gw-b",
-          sequence: 10,
-          reporting: "periodic",
-          sampledAt: t0,
-          maxAgeMs: 500,
-        },
-      ],
-    });
-    expect(p1.nodeBindingValues[FAULT_LAB_IDS.nodes.stationBP01]?.temperature).toBe(88);
-
-    // Late packet (sequence 9 < 10) is rejected and keeps 88.
-    const p2 = projector({
-      now: t0 + 200,
-      snapshot: { nodes: doc.nodes, dataSources: doc.dataSources },
-      hostScopedBindingValues: [
-        {
-          connectionId: FAULT_LAB_IDS.connections.stationB,
-          deviceId: "P-01",
-          propertyId: "temperature",
-          value: 40,
-          authority: "host",
-          sourceId: "gw-b",
-          sequence: 9,
-          reporting: "periodic",
-          sampledAt: t0,
-          maxAgeMs: 500,
-        },
-      ],
-    });
-    expect(p2.nodeBindingValues[FAULT_LAB_IDS.nodes.stationBP01]?.temperature).toBe(88);
-    expect(
-      p2.readingDiagnostics.find(
-        (d) =>
-          d.connectionId === FAULT_LAB_IDS.connections.stationB && d.propertyId === "temperature",
-      )?.rejected,
-    ).toBe("late");
-
-    // After maxAgeMs (t0 + 600 >= t0 + 500), reading expires.
-    const p3 = projector({
-      now: t0 + 600,
-      snapshot: { nodes: doc.nodes, dataSources: doc.dataSources },
-      hostScopedBindingValues: [
-        {
-          connectionId: FAULT_LAB_IDS.connections.stationB,
-          deviceId: "P-01",
-          propertyId: "temperature",
-          value: 88,
-          authority: "host",
-          sourceId: "gw-b",
-          sequence: 10,
-          reporting: "periodic",
-          sampledAt: t0,
-          maxAgeMs: 500,
-        },
-      ],
-    });
-    expect(
-      p3.readingDiagnostics.find(
-        (d) =>
-          d.connectionId === FAULT_LAB_IDS.connections.stationB && d.propertyId === "temperature",
-      )?.status,
-    ).toBe("expired");
+    assertFaultLabIsolationExpiredAndPaused(handle, doc);
   });
 
   it("resolves rule conflict priorities, preserves independent hover stroke, restores overtemp on fault clear, and protects unauthorized diagnostics (Q26 / Q47 / Scenario D)", () => {
@@ -295,10 +161,17 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
         container.remove();
       });
 
-      const { playbackByTime, forwardSeekByTime, reverseSeekByTime } =
-        runFaultLabPlaybackVsSeekParity(handle, doc, scenario, FAULT_LAB_MILESTONES_MS);
+      const {
+        playbackByTime,
+        forwardSeekByTime,
+        reverseSeekByTime,
+        pendingAfterStop,
+        pendingAfterClose,
+      } = runFaultLabPlaybackVsSeekParity(handle, doc, scenario, FAULT_LAB_MILESTONES_MS);
+      expect(pendingAfterStop).toBe(0);
+      expect(pendingAfterClose).toBe(0);
 
-      // 1. Strict parity: full playback === forward seek === reverse seek at every milestone!
+      // 1. Strict parity: full playback === forward seek === reverse seek at every milestone.
       for (const ms of FAULT_LAB_MILESTONES_MS) {
         expect(forwardSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
         expect(reverseSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
@@ -323,11 +196,9 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
       expect(s3000.rotorAngle! % 360).toBeCloseTo(0, 4);
       expect(s3000.rotorFeedback).toContain("60");
 
-      // 3.25s: continuous phase at 60 rpm (360 deg/s * 0.25s = +90 deg without jumping back to 0).
       const s3250 = playbackByTime.get(3250)!;
       expect(s3250.rotorAngle! % 360).toBeCloseTo(90, 4);
 
-      // 4s: missing speed while still running -> stops rotating, keeps running feedback, single-step locate links.
       const s4000 = playbackByTime.get(4000)!;
       const s4500 = playbackByTime.get(4500)!;
       expect(s4000.rotorFeedback).toContain("运行");
@@ -341,7 +212,6 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
       expect(s4000.rotorLinkFields).toContain("parameter-missingField");
       expect(s4500.rotorAngle).toBe(s4000.rotorAngle);
 
-      // 5s: disconnected -> unknown, angle stays frozen, single-step feedback locate links.
       const s5000 = playbackByTime.get(5000)!;
       expect(s5000.rotorFeedback).toContain("未知");
       expect(s5000.rotorReport?.rotation).toMatchObject({
@@ -353,7 +223,6 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
       expect(s5000.rotorLinkFields).toContain("feedbackField");
       expect(s5000.rotorAngle).toBe(s4000.rotorAngle);
 
-      // 6s: reconnected first packet offline -> offline label, NO catch-up replay.
       const s6000 = playbackByTime.get(6000)!;
       expect(s6000.rotorFeedback).toContain("离线");
       expect(s6000.rotorReport?.rotation?.feedback).toBe("offline");
@@ -369,7 +238,6 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
       expect(s1200.valveAngle).toBe(40.5);
       const s1300 = playbackByTime.get(1300)!;
       expect(s1300.valveAngle).toBe(36);
-      // Never reaches 72 deg at any milestone!
       for (const ms of FAULT_LAB_MILESTONES_MS) {
         expect(playbackByTime.get(ms)!.valveAngle!).toBeLessThanOrEqual(45);
       }
@@ -414,7 +282,6 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
   );
 
   it("edits, exports, and reopens scenarios without leaking live telemetry or secrets, with Vue undo/redo and cross-shell replay parity (Q72)", () => {
-    // 1. captureScenarioFrame excludes sampled live rows so live snapshots never enter scenarios.
     const rows: SimulationRow[] = [
       {
         source: { connectionId: "station-a", deviceId: "P-02", propertyId: "run" },
@@ -438,7 +305,6 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
     expect(captured.inputs).toHaveLength(1);
     expect(captured.inputs[0]).toMatchObject({ deviceId: "P-02", propertyId: "run", value: 42 });
 
-    // 2. Edit scenario in Vue store, verify undo/redo and export hygiene.
     const store = createEditorStore("fault-lab-vue-edit")();
     const initialDoc = createFaultLabDocument();
     initialDoc.dataSources.connections[FAULT_LAB_IDS.connections.stationA]!.auth = {
@@ -465,7 +331,6 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
     expect(exportedJson).not.toContain("station-a-gateway");
     expect(exportedJson).not.toContain("P-01:temperature");
 
-    // 3. Reopen exported JSON in a fresh parser & stage and verify 7000 ms recovery frame replays.
     const parsed = parseEditorDocumentJson(exportedJson);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -492,16 +357,12 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
     expect(s7000.rotorFeedback).toContain("45");
     expect(s7000.conflictFill).toBe("#16a34a");
     expect(s7000.stationBFill).toBe("#f97316");
-    // At 7000 ms the new 50% opening updates the readout immediately while smooth follow (200 ms) starts from 36°.
     expect(s7000.valveText).toContain("50");
     expect(s7000.valveAngle).toBe(36);
   });
 
   it("verifies independent preset vs shared template differences after save/reopen, 4-target batch preflight, and publish-check broken binding localization (Q12 / Q47 / Q49 / Q50)", () => {
     const materials = createBuiltinMaterials();
-    const lookup = createFaultLabDeviceLookup();
-
-    // Save & reopen before running template/preset & publish-check flows.
     const roundtrip = parseEditorDocumentJson(JSON.stringify(createFaultLabDocument()));
     expect(roundtrip.ok).toBe(true);
     if (!roundtrip.ok) return;
@@ -509,164 +370,16 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
     const store = createEditorStore("fault-lab-vue-template")();
     store.resetDocument(roundtrip.value, "fault-lab", "replace");
 
-    // 1. Check initial references: template-pump-1 & template-pump-2 linked; preset-pump-3 independent.
-    const refs = motionReferences(store.exportDocument());
-    expect(refs.map((r) => [r.nodeId, r.status])).toEqual([
-      [FAULT_LAB_IDS.nodes.templatePump1, "linked"],
-      [FAULT_LAB_IDS.nodes.templatePump2, "linked"],
-    ]);
-
-    // 2. Edit template-pump-1 & publish template update -> syncs #1 & #2, leaves preset-pump-3 unchanged.
-    const p1 = store
-      .exportDocument()
-      .nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.templatePump1)!;
-    expect(
-      store.executeMotionCommand(
-        createSetRotationRuleCommand(FAULT_LAB_IDS.nodes.templatePump1, {
-          ...p1.motion!.rotation!,
-          rpm: 48,
-          direction: "counterclockwise",
-        }),
-      ).status,
-    ).toBe("changed");
-    const publishPlan = planMotionEntry(
-      store.exportDocument(),
-      FAULT_LAB_IDS.library.sharedTemplateId,
+    assertFaultLabTemplatePresetAndPublishChecks(
+      {
+        exportDocument: () => store.exportDocument(),
+        execute: (cmd) => store.executeMotionCommand(cmd),
+      },
       materials,
-      lookup,
-      FAULT_LAB_IDS.nodes.templatePump1,
     );
-    expect(publishPlan.rows.every((r) => r.issues.length === 0)).toBe(true);
-    expect(store.executeMotionCommand(publishPlan.command()).status).toBe("changed");
-
-    const afterPublish = store.exportDocument();
-    expect(
-      afterPublish.nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.templatePump1)?.motion?.rotation
-        ?.rpm,
-    ).toBe(48);
-    expect(
-      afterPublish.nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.templatePump2)?.motion?.rotation
-        ?.rpm,
-    ).toBe(48);
-    expect(
-      afterPublish.nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.templatePump2)?.motion?.rotation
-        ?.direction,
-    ).toBe("counterclockwise");
-    expect(
-      afterPublish.nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.presetPump3)?.motion?.rotation
-        ?.rpm,
-    ).toBe(30);
-    expect(
-      afterPublish.nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.presetPump3)?.motion?.rotation
-        ?.direction,
-    ).toBe("clockwise");
-
-    // Detach template-pump-2 -> subsequent publish updates only #1.
-    expect(
-      store.executeMotionCommand(detachMotionTemplate(FAULT_LAB_IDS.nodes.templatePump2)).status,
-    ).toBe("changed");
-    expect(
-      store.executeMotionCommand(
-        createSetRotationRuleCommand(FAULT_LAB_IDS.nodes.templatePump1, {
-          ...afterPublish.nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.templatePump1)!.motion!
-            .rotation!,
-          rpm: 55,
-        }),
-      ).status,
-    ).toBe("changed");
-    const publishPlan2 = planMotionEntry(
-      store.exportDocument(),
-      FAULT_LAB_IDS.library.sharedTemplateId,
-      materials,
-      lookup,
-      FAULT_LAB_IDS.nodes.templatePump1,
-    );
-    expect(store.executeMotionCommand(publishPlan2.command()).status).toBe("changed");
-    const afterDetachPublish = store.exportDocument();
-    expect(
-      afterDetachPublish.nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.templatePump1)?.motion
-        ?.rotation?.rpm,
-    ).toBe(55);
-    expect(
-      afterDetachPublish.nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.templatePump2)?.motion
-        ?.rotation?.rpm,
-    ).toBe(48);
-    expect(
-      afterDetachPublish.nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.presetPump3)?.motion
-        ?.rotation?.rpm,
-    ).toBe(30);
-
-    // 3. Batch preflight on 4 targets (Q49): 2 compatible, 1 missing field, 1 missing part.
-    const batchPlan = planMotionCopy(
-      store.exportDocument(),
-      FAULT_LAB_IDS.nodes.rotorPump,
-      materials,
-      lookup,
-      { mode: "adapt", merge: "replace" },
-    );
-    const fourTargets = [
-      FAULT_LAB_IDS.nodes.templatePump1,
-      FAULT_LAB_IDS.nodes.templatePump2,
-      FAULT_LAB_IDS.nodes.missingFieldPump,
-      FAULT_LAB_IDS.nodes.missingPartPanel,
-    ];
-    const targetRows = fourTargets.map((id) => batchPlan.rows.find((r) => r.id === id)!);
-    expect(targetRows[0]?.issues).toEqual([]);
-    expect(targetRows[1]?.issues).toEqual([]);
-    expect(targetRows[2]?.issues).toContainEqual({ code: "missing", detail: "speed" });
-    expect(targetRows[3]?.issues).toContainEqual({ code: "part", detail: "impeller" });
-    expect(
-      store.executeMotionCommand(
-        batchPlan.command([FAULT_LAB_IDS.nodes.templatePump1, FAULT_LAB_IDS.nodes.templatePump2]),
-      ).status,
-    ).toBe("changed");
-    expect(
-      store.exportDocument().nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.missingFieldPump)
-        ?.motion,
-    ).toBeUndefined();
-
-    // 4. Publish checks locate intentionally broken binding and clear after repair (Q47 / Q50).
-    const beforeFix = checkMotionPublish(store.exportDocument(), { materials, lookup });
-    expect(beforeFix.canPublish).toBe(false);
-    expect(beforeFix.issues).toContainEqual(
-      expect.objectContaining({
-        code: "binding",
-        severity: "error",
-        nodeId: FAULT_LAB_IDS.nodes.brokenBindingNode,
-        detail: `${FAULT_LAB_IDS.connections.stationA} / ${FAULT_LAB_IDS.devices.conflictUnit} / ${FAULT_LAB_IDS.brokenField}`,
-      }),
-    );
-
-    const brokenNode = store
-      .exportDocument()
-      .nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.brokenBindingNode)!;
-    const brokenRule = brokenNode.motion!.styles![0]!;
-    expect(
-      store.executeMotionCommand(
-        createSetStyleRulesCommand(FAULT_LAB_IDS.nodes.brokenBindingNode, [
-          {
-            id: brokenRule.id,
-            name: brokenRule.name,
-            enabled: brokenRule.enabled,
-            priority: brokenRule.priority,
-            fill: brokenRule.fill,
-            propertyId: "run",
-            equals: true,
-            device: {
-              connectionId: FAULT_LAB_IDS.connections.stationA,
-              deviceId: FAULT_LAB_IDS.devices.conflictUnit,
-            },
-          },
-        ]),
-      ).status,
-    ).toBe("changed");
-
-    const afterFix = checkMotionPublish(store.exportDocument(), { materials, lookup });
-    expect(afterFix.issues.filter((i) => i.severity === "error")).toEqual([]);
-    expect(afterFix.canPublish).toBe(true);
   });
 
-  it("mounts bilingual fault-lab controls with milestone jumps, diagnostics single-step locating, publish check jump, Esc exit, and simulated device isolation", async () => {
+  it("mounts bilingual fault-lab controls with Display->Preview seek transition, override & field single-step locating, live pause, publish check jump, Esc exit, and simulated device isolation", async () => {
     const demoCase = getDemoCase("fault-lab");
     expect(demoCase?.id).toBe("fault-lab");
 
@@ -689,14 +402,13 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
 
       const renders: DemoShellProps[] = [];
       const selected: string[] = [];
-      const located: Array<[string, string]> = [];
 
       const unmount = mountFaultLabControls(
         root,
         doc,
         (props) => {
           renders.push(props);
-          handle.setMode(props.mode);
+          // Simulate asynchronous shell prop flush: mode is NOT synchronously set here when jumping from DISPLAY!
           handle.setMotionViewer(props.motionViewer);
           applyFaultLabLiveSnapshot(handle, doc, {
             hostBindingValues: props.bindingValues,
@@ -708,7 +420,6 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
           getDocument: () => doc,
           getMaterials: () => materials,
           onSelectNode: (id) => selected.push(id),
-          onLocateField: (id, field) => located.push([id, field]),
         },
       );
       cleanups.push(() => {
@@ -721,22 +432,47 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
       expect(renders[0]?.bindingValues).toEqual({ "P-01:temperature": 50 });
       expect(renders[0]?.scopedBindingValues?.length).toBeGreaterThan(0);
 
-      // Jump to 4000 ms (missing speed while running) -> simulation badge + single-step locate buttons.
+      // Switch to DISPLAY mode first, then click milestone 4000 ms directly -> must synchronously switch stage to PREVIEW and seek!
+      const modeSelect = document.querySelector<HTMLSelectElement>('select[data-control="mode"]')!;
+      modeSelect.value = EditorMode.DISPLAY;
+      modeSelect.dispatchEvent(new Event("change"));
+      handle.setMode(EditorMode.DISPLAY);
+
       const btn4000 = document.querySelector<HTMLButtonElement>('button[data-milestone="4000"]')!;
       btn4000.click();
+      expect(modeSelect.value).toBe(EditorMode.PREVIEW);
       expect(
         document.querySelector('[data-role="source-badge"]')?.getAttribute("data-source"),
       ).toBe("simulation");
-      const diagText =
-        document.querySelector('[data-role="fault-lab-diagnostics"]')?.textContent ?? "";
-      expect(diagText).toContain("speed");
+      expect(
+        readSingleShotMotionView(handle, FAULT_LAB_IDS.nodes.rotorPump, lang === "en")?.report
+          .source,
+      ).toBe("simulation");
 
       const locateParamBtn = document.querySelector<HTMLButtonElement>(
         'button[data-locate="locateInput-parameter"]',
       )!;
       locateParamBtn.click();
       expect(selected).toContain(FAULT_LAB_IDS.nodes.rotorPump);
-      expect(located).toContainEqual([FAULT_LAB_IDS.nodes.rotorPump, "parameterField"]);
+      expect(
+        document.querySelector('[data-role="fault-lab-locate-detail"]')?.textContent,
+      ).toContain("parameterField");
+
+      // Inspect conflict-unit at 0 ms -> renders single-step override locate button for overtemp <- fault!
+      document.querySelector<HTMLButtonElement>('button[data-milestone="0"]')?.click();
+      const inspectSelect = document.querySelector<HTMLSelectElement>(
+        'select[data-control="inspect-node"]',
+      )!;
+      inspectSelect.value = FAULT_LAB_IDS.nodes.conflictUnit;
+      inspectSelect.dispatchEvent(new Event("change"));
+      const overrideBtn = document.querySelector<HTMLButtonElement>(
+        'button[data-locate-override="overtemp"]',
+      )!;
+      expect(overrideBtn).not.toBeNull();
+      overrideBtn.click();
+      expect(
+        document.querySelector('[data-role="fault-lab-locate-detail"]')?.textContent,
+      ).toContain("overtemp");
 
       // Publish check locates intentionally broken binding node.
       const publishBtn = document.querySelector<HTMLButtonElement>(
@@ -749,16 +485,25 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
       )!;
       expect(locateErrBtn).not.toBeNull();
       locateErrBtn.click();
-      expect(located.some(([id]) => id === FAULT_LAB_IDS.nodes.brokenBindingNode)).toBe(true);
+      expect(
+        document.querySelector('[data-role="fault-lab-locate-detail"]')?.textContent,
+      ).toContain(FAULT_LAB_IDS.brokenField);
 
-      // Escape exits simulation back to live.
+      // Escape exits simulation back to live; live pause button toggles motionViewer.paused.
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
       expect(
         document.querySelector('[data-role="source-badge"]')?.getAttribute("data-source"),
       ).toBe("live");
       expect(
-        readMotionView(handle, FAULT_LAB_IDS.nodes.rotorPump, lang === "en")?.report.source,
+        readSingleShotMotionView(handle, FAULT_LAB_IDS.nodes.rotorPump, lang === "en")?.report
+          .source,
       ).toBe("live");
+
+      const livePauseBtn = document.querySelector<HTMLButtonElement>(
+        'button[data-action="toggle-live-pause"]',
+      )!;
+      livePauseBtn.click();
+      expect(renders[renders.length - 1]?.motionViewer.paused).toBe(true);
 
       // Executor lists only simulated devices and returns empty array for realtime endpoint.
       const executor = renders[0]!.dataRequestExecutor;

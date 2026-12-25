@@ -1,16 +1,6 @@
 // @vitest-environment jsdom
 
-import {
-  checkMotionPublish,
-  createSetRotationRuleCommand,
-  createSetStyleRulesCommand,
-  detachMotionTemplate,
-  EditorMode,
-  motionReferences,
-  parseEditorDocumentJson,
-  planMotionCopy,
-  planMotionEntry,
-} from "@ek-aiot/2d-editor-core";
+import { EditorMode, parseEditorDocumentJson } from "@ek-aiot/2d-editor-core";
 import { createBuiltinMaterials, createEditorController } from "@ek-aiot/2d-editor-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDemoCase } from "../../../shared/demoCatalog";
@@ -19,18 +9,21 @@ import { createCanvasContextStub } from "../../../shared/demoStageTestUtils";
 import {
   createCanonicalEditedFaultLabCommand,
   createCanonicalEditedFaultLabDocument,
-  createFaultLabDeviceLookup,
   createFaultLabDocument,
   createFaultLabScenario,
   FAULT_LAB_IDS,
   FAULT_LAB_MILESTONES_MS,
   FAULT_LAB_SCENARIO_NAME,
   faultLabFrames,
+  readSingleShotMotionView,
 } from "../../../shared/faultLab";
 import { mountFaultLabControls } from "../../../shared/faultLabControls";
 import {
   applyFaultLabLiveSnapshot,
+  assertFaultLabIsolationExpiredAndPaused,
+  assertFaultLabTemplatePresetAndPublishChecks,
   createFaultLabStage,
+  createManualRafClock,
   readFaultLabStageSnapshot,
   runFaultLabPlaybackVsSeekParity,
 } from "../../../shared/faultLabTestUtils";
@@ -56,28 +49,26 @@ describe("Fault Simulation Center & Fixed-Clock Regression (React shell)", () =>
   });
 
   it(
-    "matches Vue behavior on same-name P-01 isolation, explicit null non-fallback, rule conflict override, valve retarget, and 0-6s fixed-clock replay parity (Q20 / Q24 / Q26 / Q47 / Q65 / Q69)",
+    "matches Vue parity on P-01 isolation, explicit null, ambiguous flat-only, expired & paused Stage states, conflict override + unauthorized hide, valve retarget, static/dual-stage isolation, and 0-6s fixed-clock replay (Q20 / Q24 / Q26 / Q47 / Q65 / Q69)",
     { timeout: 15_000 },
     () => {
       const doc = createFaultLabDocument();
-      const { handle, container } = createFaultLabStage(createBuiltinMaterials(), doc);
+      const materials = createBuiltinMaterials();
+      const { handle, container } = createFaultLabStage(materials, doc);
       cleanups.push(() => {
         handle.destroy();
         container.remove();
       });
 
-      // 1. Live scoped vs flat isolation & conflict arbitration
-      handle.setMode(EditorMode.DISPLAY);
-      const iso = applyFaultLabLiveSnapshot(handle, doc, {
+      // 1. Scoped isolation, explicit null, ambiguous flat-only, expired, paused, late-packet rejection
+      assertFaultLabIsolationExpiredAndPaused(handle, doc);
+
+      // 2. Rule conflict override, fault clear, and unauthorized diagnostics protection
+      applyFaultLabLiveSnapshot(handle, doc, {
         hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
         hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
       });
-      expect(iso.ambiguousBindingKeys).toEqual([
-        { key: "P-01:temperature", connectionIds: ["station-a", "station-b"] },
-      ]);
       const liveConflict = readFaultLabStageSnapshot(handle);
-      expect(liveConflict.stationAFill).toBe("#dcfce7");
-      expect(liveConflict.stationBFill).toBe("#f97316");
       expect(liveConflict.conflictFill).toBe("#dc2626");
       expect(liveConflict.conflictStroke).toBe("#0284c7");
       expect(liveConflict.conflictReport?.styles.find((s) => s.id === "overtemp")).toMatchObject({
@@ -85,22 +76,26 @@ describe("Fault Simulation Center & Fixed-Clock Regression (React shell)", () =>
         decisions: [{ property: "fill", reason: "priority", winner: "fault", final: "#dc2626" }],
       });
 
-      // Station B explicit null does NOT fall back to flat 50; clearing fault restores overtemp orange.
       applyFaultLabLiveSnapshot(handle, doc, {
-        hostBindingValues: faultLabFrames.stationBEmptyFaultCleared.flatValues,
-        hostScopedBindingValues: faultLabFrames.stationBEmptyFaultCleared.scopedValues,
+        hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
+        hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
+        canRead: () => false,
       });
-      const cleared = readFaultLabStageSnapshot(handle);
-      expect(cleared.stationBText).toContain("--");
-      expect(cleared.stationBText).not.toContain("50");
-      expect(cleared.stationBFill).toBe("#f8fafc");
-      expect(cleared.conflictFill).toBe("#f97316");
-      expect(cleared.conflictStroke).toBe("#0284c7");
+      expect(
+        handle.inspectMotion?.(FAULT_LAB_IDS.nodes.conflictUnit)?.styles[0]?.field.visible,
+      ).toBe(false);
 
-      // 2. Deterministic 0-6s full playback vs direct forward/reverse seek parity
+      // 3. Deterministic 0-6s full playback vs direct forward/reverse seek parity
       const scenario = createFaultLabScenario();
-      const { playbackByTime, forwardSeekByTime, reverseSeekByTime } =
-        runFaultLabPlaybackVsSeekParity(handle, doc, scenario, FAULT_LAB_MILESTONES_MS);
+      const {
+        playbackByTime,
+        forwardSeekByTime,
+        reverseSeekByTime,
+        pendingAfterStop,
+        pendingAfterClose,
+      } = runFaultLabPlaybackVsSeekParity(handle, doc, scenario, FAULT_LAB_MILESTONES_MS);
+      expect(pendingAfterStop).toBe(0);
+      expect(pendingAfterClose).toBe(0);
 
       for (const ms of FAULT_LAB_MILESTONES_MS) {
         expect(forwardSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
@@ -127,15 +122,38 @@ describe("Fault Simulation Center & Fixed-Clock Regression (React shell)", () =>
       expect(playbackByTime.get(1100)?.valveAngle).toBe(45);
       expect(playbackByTime.get(1200)?.valveAngle).toBe(40.5);
       expect(playbackByTime.get(1300)?.valveAngle).toBe(36);
+
+      // 4. Static mode & dual-stage isolation parity
+      const stageB = createFaultLabStage(materials, createFaultLabDocument());
+      cleanups.push(() => {
+        stageB.handle.destroy();
+        stageB.container.remove();
+      });
+      handle.setMode(EditorMode.DISPLAY);
+      stageB.handle.setMode(EditorMode.DISPLAY);
+      applyFaultLabLiveSnapshot(handle, doc, {
+        hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
+        hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
+      });
+      applyFaultLabLiveSnapshot(stageB.handle, doc, {
+        hostBindingValues: faultLabFrames.stationBEmptyFaultCleared.flatValues,
+        hostScopedBindingValues: faultLabFrames.stationBEmptyFaultCleared.scopedValues,
+      });
+      handle.setMotionViewer({ mode: "static" });
+      const clock = createManualRafClock();
+      cleanups.push(() => clock.restore());
+      const staticBefore = readFaultLabStageSnapshot(handle);
+      clock.advanceTo(0);
+      clock.advanceTo(500);
+      expect(readFaultLabStageSnapshot(handle).rotorAngle).toBe(staticBefore.rotorAngle);
+      expect(readFaultLabStageSnapshot(stageB.handle).conflictFill).toBe("#f97316");
     },
   );
 
-  it("edits, exports, and reopens fault-lab scenarios, verifies template vs preset differences and publish checks in React controller (Q12 / Q47 / Q49 / Q50 / Q72)", () => {
+  it("edits, exports, and reopens fault-lab scenarios, and verifies full template/preset detach parity & publish checks in React controller (Q12 / Q47 / Q49 / Q50 / Q72)", () => {
     const materials = createBuiltinMaterials();
-    const lookup = createFaultLabDeviceLookup();
     const controller = createEditorController({ initialDocument: createFaultLabDocument() });
 
-    // 1. Modify scenario, verify undo/redo and clean JSON export without real data.
     expect(controller.actions.execute(createCanonicalEditedFaultLabCommand()).status).toBe(
       "changed",
     );
@@ -153,7 +171,6 @@ describe("Fault Simulation Center & Fixed-Clock Regression (React shell)", () =>
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
 
-    // 2. Reopen in clean React controller and verify 7000 ms recovery frame.
     const reopened = createEditorController({ initialDocument: parsed.value });
     const reopenedDoc = reopened.exportDocument();
     const { handle, container } = createFaultLabStage(materials, reopenedDoc);
@@ -177,104 +194,24 @@ describe("Fault Simulation Center & Fixed-Clock Regression (React shell)", () =>
     expect(playbackByTime.get(7000)?.valveAngle).toBe(36);
     expect(playbackByTime.get(7000)?.conflictFill).toBe("#16a34a");
 
-    // 3. Independent preset vs shared template sync + detach + 4-target preflight
-    expect(motionReferences(reopened.exportDocument()).map((r) => r.nodeId)).toEqual([
-      FAULT_LAB_IDS.nodes.templatePump1,
-      FAULT_LAB_IDS.nodes.templatePump2,
-    ]);
-    const p1 = reopened
-      .exportDocument()
-      .nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.templatePump1)!;
-    expect(
-      reopened.actions.execute(
-        createSetRotationRuleCommand(FAULT_LAB_IDS.nodes.templatePump1, {
-          ...p1.motion!.rotation!,
-          rpm: 48,
-          direction: "counterclockwise",
-        }),
-      ).status,
-    ).toBe("changed");
-    const publishPlan = planMotionEntry(
-      reopened.exportDocument(),
-      FAULT_LAB_IDS.library.sharedTemplateId,
+    // Full shared template sync + detach + second publish + 4-target preflight + publish-check repair
+    assertFaultLabTemplatePresetAndPublishChecks(
+      {
+        exportDocument: () => reopened.exportDocument(),
+        execute: (cmd) => reopened.actions.execute(cmd),
+      },
       materials,
-      lookup,
-      FAULT_LAB_IDS.nodes.templatePump1,
-    );
-    expect(reopened.actions.execute(publishPlan.command()).status).toBe("changed");
-    expect(
-      reopened.exportDocument().nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.templatePump2)
-        ?.motion?.rotation?.rpm,
-    ).toBe(48);
-    expect(
-      reopened.exportDocument().nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.presetPump3)?.motion
-        ?.rotation?.rpm,
-    ).toBe(30);
-
-    expect(
-      reopened.actions.execute(detachMotionTemplate(FAULT_LAB_IDS.nodes.templatePump2)).status,
-    ).toBe("changed");
-    const batchPlan = planMotionCopy(
-      reopened.exportDocument(),
-      FAULT_LAB_IDS.nodes.rotorPump,
-      materials,
-      lookup,
-      { mode: "adapt", merge: "replace" },
-    );
-    expect(
-      batchPlan.rows.find((r) => r.id === FAULT_LAB_IDS.nodes.missingFieldPump)?.issues,
-    ).toContainEqual({ code: "missing", detail: "speed" });
-    expect(
-      batchPlan.rows.find((r) => r.id === FAULT_LAB_IDS.nodes.missingPartPanel)?.issues,
-    ).toContainEqual({ code: "part", detail: "impeller" });
-
-    // 4. Publish checks locate broken binding and clear after repair.
-    const beforeFix = checkMotionPublish(reopened.exportDocument(), { materials, lookup });
-    expect(beforeFix.canPublish).toBe(false);
-    expect(beforeFix.issues).toContainEqual(
-      expect.objectContaining({
-        code: "binding",
-        severity: "error",
-        nodeId: FAULT_LAB_IDS.nodes.brokenBindingNode,
-      }),
-    );
-
-    const brokenNode = reopened
-      .exportDocument()
-      .nodes.find((n) => n.id === FAULT_LAB_IDS.nodes.brokenBindingNode)!;
-    const brokenRule = brokenNode.motion!.styles![0]!;
-    expect(
-      reopened.actions.execute(
-        createSetStyleRulesCommand(FAULT_LAB_IDS.nodes.brokenBindingNode, [
-          {
-            id: brokenRule.id,
-            name: brokenRule.name,
-            enabled: brokenRule.enabled,
-            priority: brokenRule.priority,
-            fill: brokenRule.fill,
-            propertyId: "run",
-            equals: true,
-            device: {
-              connectionId: FAULT_LAB_IDS.connections.stationA,
-              deviceId: FAULT_LAB_IDS.devices.conflictUnit,
-            },
-          },
-        ]),
-      ).status,
-    ).toBe("changed");
-    expect(checkMotionPublish(reopened.exportDocument(), { materials, lookup }).canPublish).toBe(
-      true,
     );
   });
 
-  it("mounts fault-lab controls in React shell with milestone scrubbing, publish check jump, and Esc exit", () => {
+  it("mounts fault-lab controls in React shell with Display->Preview seek transition, override locate, publish check jump, and Esc exit", () => {
     expect(getDemoCase("fault-lab")?.id).toBe("fault-lab");
     window.history.replaceState({}, "", "/?demo=fault-lab&lang=en");
     const doc = createFaultLabDocument();
     const materials = createBuiltinMaterials();
     const controller = createEditorController({ initialDocument: doc });
     const { handle, container } = createFaultLabStage(materials, doc, "en-US");
-    handle.setMode(EditorMode.PREVIEW);
+    handle.setMode(EditorMode.DISPLAY);
     const root = document.createElement("div");
     document.body.append(root);
 
@@ -284,7 +221,6 @@ describe("Fault Simulation Center & Fixed-Clock Regression (React shell)", () =>
       doc,
       (props) => {
         renders.push(props);
-        handle.setMode(props.mode);
         handle.setMotionViewer(props.motionViewer);
         applyFaultLabLiveSnapshot(handle, doc, {
           hostBindingValues: props.bindingValues,
@@ -309,10 +245,35 @@ describe("Fault Simulation Center & Fixed-Clock Regression (React shell)", () =>
     });
 
     expect(renders[0]?.locale).toBe("en-US");
+
+    // Switch mode to DISPLAY then jump directly to 5000 ms -> must switch Stage to PREVIEW synchronously and enter simulation.
+    const modeSelect = document.querySelector<HTMLSelectElement>('select[data-control="mode"]')!;
+    modeSelect.value = EditorMode.DISPLAY;
+    modeSelect.dispatchEvent(new Event("change"));
+    handle.setMode(EditorMode.DISPLAY);
+
     document.querySelector<HTMLButtonElement>('button[data-milestone="5000"]')?.click();
     expect(document.querySelector('[data-role="source-badge"]')?.getAttribute("data-source")).toBe(
       "simulation",
     );
+    expect(
+      readSingleShotMotionView(handle, FAULT_LAB_IDS.nodes.rotorPump, true)?.report.source,
+    ).toBe("simulation");
+
+    // Override locate on conflict-unit at 0 ms
+    document.querySelector<HTMLButtonElement>('button[data-milestone="0"]')?.click();
+    const inspectSelect = document.querySelector<HTMLSelectElement>(
+      'select[data-control="inspect-node"]',
+    )!;
+    inspectSelect.value = FAULT_LAB_IDS.nodes.conflictUnit;
+    inspectSelect.dispatchEvent(new Event("change"));
+    const overrideBtn = document.querySelector<HTMLButtonElement>(
+      'button[data-locate-override="overtemp"]',
+    )!;
+    expect(overrideBtn).not.toBeNull();
+    overrideBtn.click();
+    expect(controller.getSnapshot().selectedNodeIds).toEqual([FAULT_LAB_IDS.nodes.conflictUnit]);
+
     document.querySelector<HTMLButtonElement>('button[data-action="publish-check"]')?.click();
     expect(controller.getSnapshot().selectedNodeIds).toEqual([
       FAULT_LAB_IDS.nodes.brokenBindingNode,

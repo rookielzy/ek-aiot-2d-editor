@@ -18,7 +18,6 @@ interface DemoNodeLike {
   name?: () => string;
   fill?: () => string;
   stroke?: () => string;
-  strokeWidth?: () => number;
   width?: () => number;
   points?: () => number[];
   rotation?: () => number;

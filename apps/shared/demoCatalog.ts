@@ -103,8 +103,7 @@ export const demoCases = {
     createDocument: createFaultLabDocument,
     frames: faultLabFrames,
     defaultFrame: "isolatedConflict",
-    formatOutput: (values, locale) =>
-      formatFaultLabSummary(values, locale, faultLabFrames.isolatedConflict.scopedValues),
+    formatOutput: (values, locale) => formatFaultLabSummary(values, locale),
   },
 } satisfies Record<string, DemoCaseDefinition>;
 

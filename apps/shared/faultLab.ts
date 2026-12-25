@@ -3,16 +3,19 @@ import {
   EditorSchemaVersion,
   createHeadlessEditor,
   createSaveScenarioCommand,
+  observeMotion,
   type BindingValues,
   type DataConnection,
   type DataDeviceRealtimeItem,
   type EditorDocument,
+  type InspectorView,
   type NodeInstance,
   type RotationRule,
   type ScenarioFrame,
   type ScenarioInput,
   type ScopedBindingValue,
   type SimulationScenario,
+  type StageHandle,
   type StyleRule,
 } from "@ek-aiot/2d-editor-core";
 import type { DemoFrame, DemoLocale } from "./demoControls";
@@ -350,6 +353,7 @@ function makeScopedLiveSet(params: {
   rotorRun?: number | null;
   rotorSpeed?: number | null;
   rotorQuality?: ScopedBindingValue["quality"];
+  rotorExpired?: boolean;
 }): { scopedValues: ScopedBindingValue[]; flatValues: BindingValues } {
   const { stationA, stationB } = FAULT_LAB_IDS.connections;
   const {
@@ -422,6 +426,13 @@ function makeScopedLiveSet(params: {
       propertyId: "run",
       value: params.rotorRun,
       quality: params.rotorQuality,
+      ...(params.rotorExpired
+        ? {
+            reporting: "periodic" as const,
+            sampledAt: 1_700_000_000_000,
+            maxAgeMs: 500,
+          }
+        : {}),
     });
   }
   if (params.rotorSpeed !== undefined) {
@@ -431,6 +442,13 @@ function makeScopedLiveSet(params: {
       propertyId: "speed",
       value: params.rotorSpeed,
       quality: params.rotorQuality,
+      ...(params.rotorExpired
+        ? {
+            reporting: "periodic" as const,
+            sampledAt: 1_700_000_000_000,
+            maxAgeMs: 500,
+          }
+        : {}),
     });
   }
 
@@ -504,6 +522,24 @@ export const faultLabFrames = {
     return {
       zh: "水泵缺速但仍运行",
       en: "Pump missing speed while running",
+      values: flatValues,
+      flatValues,
+      scopedValues,
+    };
+  })(),
+  pumpExpired: (() => {
+    const { scopedValues, flatValues } = makeScopedLiveSet({
+      stationATemp: 35,
+      stationBTemp: 85,
+      fault: false,
+      valveOpening: 40,
+      rotorRun: 42,
+      rotorSpeed: 30,
+      rotorExpired: true,
+    });
+    return {
+      zh: "水泵数据过期 (区别于停机)",
+      en: "Pump reading expired (distinct from stopped)",
       values: flatValues,
       flatValues,
       scopedValues,
@@ -1104,4 +1140,21 @@ export function createCanonicalEditedFaultLabDocument(
     throw new Error(`Failed to build canonical edited fault-lab document: ${result.status}`);
   }
   return editor.exportDocument();
+}
+
+/**
+ * Performs a single-shot synchronous diagnostics read via the public `observeMotion` seam
+ * without leaving any polling interval running.
+ */
+export function readSingleShotMotionView(
+  stage: Pick<StageHandle, "inspectMotion">,
+  nodeId: string,
+  en = false,
+): InspectorView | undefined {
+  let captured: InspectorView | undefined;
+  const stop = observeMotion(stage, nodeId, en, (view) => {
+    captured = view;
+  });
+  stop();
+  return captured;
 }
