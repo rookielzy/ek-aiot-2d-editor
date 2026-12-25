@@ -83,7 +83,6 @@ if (demoParam === "motion-host") {
         props.value = value;
       },
       {
-        getStage: () => stage,
         getDocument: () => getDocument?.() ?? initialDocument,
         getMaterials: () => getMaterials?.() ?? initialMaterials,
         onResetDocument: (next) => {

@@ -99,23 +99,12 @@ if (demoParam === "motion-host") {
     const initialDocument = demoCase.createDocument();
     const initialMaterials = demoCase.createMaterials?.() ?? [];
     const controller = createEditorController({ initialDocument });
-    let stage: StageHandle | null = null;
     mountMaterialDemoControls(
       root,
       initialDocument,
       initialMaterials,
-      (props) =>
-        app.render(
-          <ReactEditorShell
-            controller={controller}
-            onStageHandleChange={(next) => {
-              stage = next;
-            }}
-            {...props}
-          />,
-        ),
+      (props) => app.render(<ReactEditorShell controller={controller} {...props} />),
       {
-        getStage: () => stage,
         getDocument: () => controller.exportDocument(),
         getMaterials: () => controller.getSnapshot().materials,
         onResetDocument: (next) => {

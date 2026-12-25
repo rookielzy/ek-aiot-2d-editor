@@ -385,19 +385,29 @@ const MATERIAL_DEMO_FRAME_TABLE = {
 
 export type MaterialDemoFrameKey = keyof typeof MATERIAL_DEMO_FRAME_TABLE;
 
+const MATERIAL_DEMO_SIGNAL_SPECS = [
+  { deviceId: "builtin-pump", propertyId: "run", field: "run" },
+  { deviceId: "builtin-pump", propertyId: "rpm", field: "rpm" },
+  { deviceId: "host-pump", propertyId: "run", field: "run" },
+  { deviceId: "host-pump", propertyId: "rpm", field: "rpm" },
+  { deviceId: "svg-pump", propertyId: "run", field: "run" },
+  { deviceId: "svg-pump", propertyId: "rpm", field: "rpm" },
+  { deviceId: "bitmap-fan", propertyId: "run", field: "run" },
+  { deviceId: "bitmap-fan", propertyId: "rpm", field: "rpm" },
+  { deviceId: "masked-vessel", propertyId: "level", field: "level" },
+  { deviceId: "bitmap-single", propertyId: "run", field: "run" },
+] as const satisfies readonly {
+  readonly deviceId: string;
+  readonly propertyId: string;
+  readonly field: "run" | "rpm" | "level";
+}[];
+
 function toMaterialBindingValues(spec: MaterialDemoFrameSpec): BindingValues {
-  return {
-    "builtin-pump:run": spec.run,
-    "builtin-pump:rpm": spec.rpm,
-    "host-pump:run": spec.run,
-    "host-pump:rpm": spec.rpm,
-    "svg-pump:run": spec.run,
-    "svg-pump:rpm": spec.rpm,
-    "bitmap-fan:run": spec.run,
-    "bitmap-fan:rpm": spec.rpm,
-    "masked-vessel:level": spec.level,
-    "bitmap-single:run": spec.run,
-  };
+  const values: BindingValues = {};
+  for (const { deviceId, propertyId, field } of MATERIAL_DEMO_SIGNAL_SPECS) {
+    values[`${deviceId}:${propertyId}`] = spec[field];
+  }
+  return values;
 }
 
 export const materialDemoFrames: Record<MaterialDemoFrameKey, DemoFrame> = {
@@ -453,25 +463,16 @@ function toScenarioInputs(
   connectionId: string,
   spec: MaterialDemoFrameSpec,
 ): readonly ScenarioInput[] {
-  const num = (deviceId: string, propertyId: string, value: number | null): ScenarioInput => ({
-    connectionId,
-    deviceId,
-    propertyId,
-    kind: value === null ? "empty" : "number",
-    value,
+  return MATERIAL_DEMO_SIGNAL_SPECS.map(({ deviceId, propertyId, field }) => {
+    const value = spec[field];
+    return {
+      connectionId,
+      deviceId,
+      propertyId,
+      kind: value === null ? "empty" : "number",
+      value,
+    };
   });
-  return [
-    num("builtin-pump", "run", spec.run),
-    num("builtin-pump", "rpm", spec.rpm),
-    num("host-pump", "run", spec.run),
-    num("host-pump", "rpm", spec.rpm),
-    num("svg-pump", "run", spec.run),
-    num("svg-pump", "rpm", spec.rpm),
-    num("bitmap-fan", "run", spec.run),
-    num("bitmap-fan", "rpm", spec.rpm),
-    num("masked-vessel", "level", spec.level),
-    num("bitmap-single", "run", spec.run),
-  ];
 }
 
 export function createMaterialDemoScenario(): SimulationScenario {

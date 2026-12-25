@@ -1,11 +1,14 @@
 import {
   applyStageBindingValues,
   createHeadlessEditor,
+  createScenarioPlayer,
   createSetFrameAssetCommand,
   createSetRangeFillCommand,
   createSetRotationRuleCommand,
   createSetSvgPartCommand,
+  EditorMode,
   exportProjectPackage,
+  openProjectPackage,
   parseEditorDocumentJson,
   projectDataSourceRuntimeValues,
   type BindingValues,
@@ -17,23 +20,30 @@ import {
   type StageHandle,
   type SvgPart,
 } from "@ek-aiot/2d-editor-core";
+import type { DemoLocale } from "./demoControls";
 import {
+  createDemoStage,
   findKonvaChildren,
   readKonvaRotation,
   readKonvaText,
   readKonvaVisible,
   roundToMicro,
 } from "./demoStageTestUtils";
-import { createMaterialDemoDocument, createMaterialDemoMaterials } from "./materialDemo";
+import {
+  createMaterialDemoDocument,
+  createMaterialDemoMaterials,
+  MATERIAL_TYPES,
+  materialDemoFrames,
+} from "./materialDemo";
 
 type DemoShape = ReturnType<StageHandle["stage"]["find"]>[number];
 interface KonvaInspectable {
-  image?: () => unknown;
+  image?: () => CanvasImageSource | undefined;
   crop?: () => { x: number; y: number; width: number; height: number };
   offsetX?: () => number;
   offsetY?: () => number;
   zIndex?: () => number;
-  clipFunc?: () => unknown;
+  clipFunc?: () => ((ctx: CanvasRenderingContext2D) => void) | undefined;
   getParent?: () => (DemoShape & KonvaInspectable) | null;
   opacity?: () => number;
 }
@@ -61,7 +71,8 @@ function parseSvgIntrinsicSize(src: string): { width: number; height: number } {
 
 /**
  * Deterministic jsdom `Image` stub that reads intrinsic SVG dimensions from canonical
- * `data:image/svg+xml` sources and captures canvas frame snapshots created by `framePlayback`.
+ * `data:image/svg+xml` sources and captures canvas frame snapshots created by `framePlayback`
+ * and animated-image static cover creation in `imageCache`.
  */
 export function stubMaterialDemoImages(
   stubGlobal: (name: string, value: unknown) => void,
@@ -142,11 +153,12 @@ export interface MaterialStageSnapshot {
   maskedVesselWarning: string | undefined;
   maskedVesselNodeZIndex: number | undefined;
   frameSequenceWarning: string | undefined;
-  frameSequenceImage: unknown;
+  frameSequenceImage: CanvasImageSource | undefined;
   frameSequenceCrop: { x: number; y: number; width: number; height: number } | undefined;
   frameSpriteWarning: string | undefined;
   frameSpriteCrop: { x: number; y: number; width: number; height: number } | undefined;
   bitmapSingleImageRotation: number | undefined;
+  bitmapSingleBodyOpacity: number | undefined;
   bitmapSingleFeedback: string | undefined;
 }
 
@@ -199,7 +211,10 @@ export function readMaterialStageState(handle: StageHandle): MaterialStageSnapsh
     | (DemoShape & KonvaInspectable)
     | undefined;
 
-  const singleImage = findKonvaChildren(singleGroup, "Image")[0];
+  const singleImage = findKonvaChildren(singleGroup, "Image")[0] as
+    | (DemoShape & KonvaInspectable)
+    | undefined;
+  const singleMotionOpacity = singleImage?.getParent?.()?.opacity?.();
 
   return {
     builtinPumpRotation: builtinRot === undefined ? undefined : roundToMicro(builtinRot),
@@ -235,6 +250,8 @@ export function readMaterialStageState(handle: StageHandle): MaterialStageSnapsh
     frameSpriteCrop: spriteImage?.crop?.(),
     bitmapSingleImageRotation:
       singleImage === undefined ? undefined : roundToMicro(readKonvaRotation(singleImage) ?? 0),
+    bitmapSingleBodyOpacity:
+      singleMotionOpacity === undefined ? undefined : roundToMicro(singleMotionOpacity),
     bitmapSingleFeedback: readKonvaText(findKonvaChildren(singleGroup, ".rotation-feedback")[0]),
   };
 }
@@ -324,4 +341,93 @@ export async function createCanonicalEditedMaterialDemoPackage(
   const doc = createCanonicalEditedMaterialDemoDocument();
   const catalog = [...builtinMaterials, ...createMaterialDemoMaterials()];
   return exportProjectPackage(doc, catalog);
+}
+
+export interface OfflineEditedReplaySnapshots {
+  readonly k0: MaterialStageSnapshot;
+  readonly k250: MaterialStageSnapshot;
+  readonly k500: MaterialStageSnapshot;
+  readonly k1500: MaterialStageSnapshot;
+  readonly beforeStatic: MaterialStageSnapshot;
+  readonly still: MaterialStageSnapshot;
+  readonly scenario500: MaterialStageSnapshot;
+  readonly frame1Snapshot: HTMLCanvasElement | undefined;
+  readonly frame2Snapshot: HTMLCanvasElement | undefined;
+  readonly frame3Snapshot: HTMLCanvasElement | undefined;
+}
+
+/**
+ * Reopens an edited `.ekproject` package in a clean offline Stage with zero original catalog,
+ * sweeps all 5 conditions, samples deterministic keyframes (`0 / 250 / 500 / 1500 ms`),
+ * verifies static freeze, and replays the embedded scenario at `500 ms`.
+ */
+export async function replayEditedMaterialPackageOffline(
+  packageJson: string,
+  images: MaterialImageHarness,
+  frame: (ms: number) => void,
+  locale: DemoLocale,
+): Promise<OfflineEditedReplaySnapshots> {
+  const reopened = openProjectPackage(packageJson);
+  const { handle, container } = createDemoStage(reopened.materials, reopened.document, locale);
+  try {
+    handle.setMode(EditorMode.DISPLAY);
+    handle.setMotionViewer({ mode: "full", previewSource: "live" });
+    for (const key of ["standby", "overload", "offline", "disconnected", "running"] as const) {
+      applyMaterialLiveValues(handle, reopened.document, materialDemoFrames[key].values);
+    }
+    await images.flushLoads();
+
+    const frame1Src = reopened.materials.find((m) => m.type === MATERIAL_TYPES.frame1)!
+      .defaultVisual.src!;
+    const frame2Src = reopened.materials.find((m) => m.type === MATERIAL_TYPES.frame2)!
+      .defaultVisual.src!;
+    const frame3Src = reopened.materials.find((m) => m.type === MATERIAL_TYPES.frame3)!
+      .defaultVisual.src!;
+
+    frame(0);
+    const k0 = readMaterialStageState(handle);
+    frame(250);
+    const k250 = readMaterialStageState(handle);
+    frame(500);
+    const k500 = readMaterialStageState(handle);
+    frame(1500);
+    const k1500 = readMaterialStageState(handle);
+
+    const beforeStatic = k1500;
+    handle.setMotionViewer({ mode: "static", previewSource: "live" });
+    await images.flushLoads();
+    frame(2000);
+    frame(2500);
+    const still = readMaterialStageState(handle);
+
+    handle.setMode(EditorMode.PREVIEW);
+    handle.setMotionViewer({ mode: "full", previewSource: "live" });
+    const player = createScenarioPlayer(
+      () => handle,
+      () => undefined,
+    );
+    player.load(
+      { nodes: reopened.document.nodes, dataSources: reopened.document.dataSources },
+      reopened.document.canvas.motion?.scenarios?.[0],
+    );
+    player.seek(500);
+    const scenario500 = readMaterialStageState(handle);
+    player.close();
+
+    return {
+      k0,
+      k250,
+      k500,
+      k1500,
+      beforeStatic,
+      still,
+      scenario500,
+      frame1Snapshot: images.snapshots.get(frame1Src),
+      frame2Snapshot: images.snapshots.get(frame2Src),
+      frame3Snapshot: images.snapshots.get(frame3Src),
+    };
+  } finally {
+    handle.destroy();
+    container.remove();
+  }
 }

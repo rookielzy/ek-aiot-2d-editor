@@ -1,6 +1,5 @@
 import {
   checkMotionPublish,
-  createScenarioPlayer,
   createSetFrameAssetCommand,
   createSetRangeFillCommand,
   createSetRotationRuleCommand,
@@ -21,7 +20,6 @@ import { getDemoCase } from "../../../shared/demoCatalog";
 import type { DemoShellProps } from "../../../shared/demoControls";
 import { createCanvasContextStub, createDemoStage } from "../../../shared/demoStageTestUtils";
 import {
-  MATERIAL_TYPES,
   MISSING_RESOURCE_SIMULATION_TYPES,
   createMaterialDemoDocument,
   createMaterialDemoMaterials,
@@ -32,9 +30,11 @@ import {
   EDITED_VESSEL_MASK_PATH,
   applyMaterialLiveValues,
   createCanonicalEditedMaterialDemoDocument,
+  createCanonicalEditedMaterialDemoPackage,
   getMaterialDemoCanonicalEdits,
   readMaterialStageState,
   readVesselWaveMask,
+  replayEditedMaterialPackageOffline,
   stubMaterialDemoImages,
 } from "../../../shared/materialDemoTestUtils";
 
@@ -112,87 +112,38 @@ describe("react playground custom material authoring demo parity (#79)", () => {
     controller.actions.redo();
     expect(controller.exportDocument()).toEqual(editedDoc);
 
-    // Re-export edited package from React and reopen in a clean offline Stage.
+    // Re-export edited package from React and assert byte-for-byte parity with canonical cross-shell package.
     const editedPackage = await exportProjectPackage(editedDoc, packagedCatalog);
+    expect(editedPackage).toBe(
+      await createCanonicalEditedMaterialDemoPackage(createBuiltinMaterials()),
+    );
     const reopened = openProjectPackage(editedPackage);
     expect(reopened.issues).toEqual([]);
     expect(readVesselWaveMask(reopened.document)?.data).toBe(EDITED_VESSEL_MASK_PATH);
 
-    const { handle, container } = createDemoStage(reopened.materials, reopened.document, "en-US");
-    try {
-      handle.setMode(EditorMode.DISPLAY);
-      handle.setMotionViewer({ mode: "full", previewSource: "live" });
-      for (const key of ["standby", "overload", "offline", "disconnected", "running"] as const) {
-        applyMaterialLiveValues(handle, reopened.document, materialDemoFrames[key].values);
-      }
-      await images.flushLoads();
-
-      const frame1Src = reopened.materials.find((m) => m.type === MATERIAL_TYPES.frame1)!
-        .defaultVisual.src!;
-      const frame2Src = reopened.materials.find((m) => m.type === MATERIAL_TYPES.frame2)!
-        .defaultVisual.src!;
-      const frame3Src = reopened.materials.find((m) => m.type === MATERIAL_TYPES.frame3)!
-        .defaultVisual.src!;
-
-      frame(0);
-      const k0 = readMaterialStageState(handle);
-      expect(k0.frameSequenceImage).toBe(images.snapshots.get(frame3Src));
-      expect(k0.frameSpriteCrop).toMatchObject({ x: 0, y: 0, width: 100, height: 80 });
-      expect(k0.svgPumpRotorOffset).toEqual({ x: 54.4, y: 50.4 });
-      expect(k0.bitmapFanCoverZIndex).toBeGreaterThan(k0.bitmapFanBladeZIndex!);
-      expect(k0.maskedVesselHasClip).toBe(true);
-      expect(k0.maskedVesselCoverZIndex).toBeGreaterThan(k0.maskedVesselWaveParentZIndex!);
-
-      frame(250);
-      const k250 = readMaterialStageState(handle);
-      expect(k250.frameSequenceImage).toBe(images.snapshots.get(frame2Src));
-      expect(k250.svgPumpLayerRotations).toEqual([0, 90, 0, 90, 0]);
-      // Official built-in & host-declared pumps remain at 40 rpm (60 deg in 250 ms).
-      expect(k250.builtinPumpRotation).toBeCloseTo(60);
-      expect(k250.hostPumpRotation).toBeCloseTo(60);
-
-      frame(500);
-      const k500 = readMaterialStageState(handle);
-      expect(k500.frameSequenceImage).toBe(images.snapshots.get(frame1Src));
-      expect(k500.frameSpriteCrop).toMatchObject({ x: 100, y: 0, width: 100, height: 80 });
-      expect(k500.svgPumpLayerRotations).toEqual([0, 180, 0, 180, 0]);
-
-      frame(1500);
-      expect(readMaterialStageState(handle).frameSequenceImage).toBe(
-        images.snapshots.get(frame2Src),
-      );
-
-      // Static mode freezes custom SVG/bitmap rotors (zero advance) and restores static covers for frame/sprite assets (Q40).
-      const beforeStatic = readMaterialStageState(handle);
-      handle.setMotionViewer({ mode: "static", previewSource: "live" });
-      await images.flushLoads();
-      frame(2000);
-      frame(2500);
-      const still = readMaterialStageState(handle);
-      expect(still.svgPumpLayerRotations).toEqual(beforeStatic.svgPumpLayerRotations);
-      expect(still.bitmapFanBladeRotation).toBe(beforeStatic.bitmapFanBladeRotation);
-      expect(still.frameSequenceImage).not.toBeInstanceOf(HTMLCanvasElement);
-      expect(still.frameSpriteCrop).toEqual({ x: 0, y: 0, width: 0, height: 0 });
-
-      // Built-in scenario replay in PREVIEW mode reproduces calibrated state.
-      handle.setMode(EditorMode.PREVIEW);
-      handle.setMotionViewer({ mode: "full", previewSource: "live" });
-      const player = createScenarioPlayer(
-        () => handle,
-        () => undefined,
-      );
-      player.load(
-        { nodes: reopened.document.nodes, dataSources: reopened.document.dataSources },
-        reopened.document.canvas.motion?.scenarios?.[0],
-      );
-      player.seek(500);
-      expect(readMaterialStageState(handle).svgPumpRotorOffset).toEqual({ x: 54.4, y: 50.4 });
-      expect(readMaterialStageState(handle).maskedVesselHasClip).toBe(true);
-      player.close();
-    } finally {
-      handle.destroy();
-      container.remove();
-    }
+    const replay = await replayEditedMaterialPackageOffline(editedPackage, images, frame, "en-US");
+    expect(replay.k0.frameSequenceImage).toBe(replay.frame3Snapshot);
+    expect(replay.k0.frameSpriteCrop).toMatchObject({ x: 0, y: 0, width: 100, height: 80 });
+    expect(replay.k0.svgPumpRotorOffset).toEqual({ x: 54.4, y: 50.4 });
+    expect(replay.k0.bitmapFanCoverZIndex).toBeGreaterThan(replay.k0.bitmapFanBladeZIndex!);
+    expect(replay.k0.maskedVesselHasClip).toBe(true);
+    expect(replay.k0.maskedVesselCoverZIndex).toBeGreaterThan(
+      replay.k0.maskedVesselWaveParentZIndex!,
+    );
+    expect(replay.k250.frameSequenceImage).toBe(replay.frame2Snapshot);
+    expect(replay.k250.svgPumpLayerRotations).toEqual([0, 90, 0, 90, 0]);
+    expect(replay.k250.builtinPumpRotation).toBeCloseTo(60);
+    expect(replay.k250.hostPumpRotation).toBeCloseTo(60);
+    expect(replay.k500.frameSequenceImage).toBe(replay.frame1Snapshot);
+    expect(replay.k500.frameSpriteCrop).toMatchObject({ x: 100, y: 0, width: 100, height: 80 });
+    expect(replay.k500.svgPumpLayerRotations).toEqual([0, 180, 0, 180, 0]);
+    expect(replay.k1500.frameSequenceImage).toBe(replay.frame2Snapshot);
+    expect(replay.still.svgPumpLayerRotations).toEqual(replay.beforeStatic.svgPumpLayerRotations);
+    expect(replay.still.bitmapFanBladeRotation).toBe(replay.beforeStatic.bitmapFanBladeRotation);
+    expect(replay.still.frameSequenceImage).not.toBeInstanceOf(HTMLCanvasElement);
+    expect(replay.still.frameSpriteCrop).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+    expect(replay.scenario500.svgPumpRotorOffset).toEqual({ x: 54.4, y: 50.4 });
+    expect(replay.scenario500.maskedVesselHasClip).toBe(true);
   });
 
   it("verifies missing resource static fallback, exact-identity relink, and shared ?demo=material controls wired to React controller (Q34, Q39, Q72)", async () => {

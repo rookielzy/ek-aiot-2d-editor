@@ -6,7 +6,6 @@ import {
   type CanvasPurpose,
   type EditorDocument,
   type MaterialItem,
-  type StageHandle,
 } from "@ek-aiot/2d-editor-core";
 import {
   createDemoDeviceExecutor,
@@ -27,7 +26,6 @@ import "./station.css";
 export type MaterialMotionPreference = "full" | "reduced" | "static";
 
 export interface MaterialDemoControlHooks {
-  readonly getStage?: () => StageHandle | null;
   readonly getDocument?: () => EditorDocument;
   readonly getMaterials?: () => readonly MaterialItem[];
   readonly onResetDocument?: (doc: EditorDocument) => void;
