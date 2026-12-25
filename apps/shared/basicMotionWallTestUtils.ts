@@ -4,7 +4,10 @@ import {
   createSetMotionEventsCommand,
   createSetRotationRuleCommand,
   type EditorDocument,
+  type Emphasis,
   type MaterialItem,
+  type MotionEventRule,
+  type RotationRule,
   type StageHandle,
 } from "@ek-aiot/2d-editor-core";
 import { createBasicMotionWallDocument, type BasicMotionItemId } from "./basicMotionWall";
@@ -20,6 +23,34 @@ import {
   readKonvaVisible,
   roundToMicro,
 } from "./demoStageTestUtils";
+
+export interface ManualFramesController {
+  readonly pending: Map<number, FrameRequestCallback>;
+  frame: (ms: number) => void;
+}
+
+export function createManualFrames(
+  stubGlobal: (name: string, value: unknown) => void,
+): ManualFramesController {
+  let nextId = 1;
+  const pending = new Map<number, FrameRequestCallback>();
+  stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const id = nextId++;
+    pending.set(id, callback);
+    return id;
+  });
+  stubGlobal("cancelAnimationFrame", (id: number) => {
+    pending.delete(id);
+  });
+  return {
+    pending,
+    frame(ms: number) {
+      const batch = [...pending.values()];
+      pending.clear();
+      for (const callback of batch) callback(ms);
+    },
+  };
+}
 
 type DemoShape = ReturnType<StageHandle["stage"]["find"]>[number];
 interface MotionNodeLike {
@@ -168,6 +199,29 @@ export function readBasicWallStageState(handle: StageHandle): BasicWallStageSnap
   };
 }
 
+export interface BasicWallCanonicalEdits {
+  readonly b01Rotation: RotationRule;
+  readonly b09Emphasis: Emphasis;
+  readonly b11Events: MotionEventRule[];
+}
+
+export function getBasicWallCanonicalEdits(doc: EditorDocument): BasicWallCanonicalEdits {
+  const b01Rule = doc.nodes.find((n) => n.id === "b01")?.motion?.rotation;
+  const b09Rule = doc.nodes.find((n) => n.id === "b09")?.motion?.emphasis;
+  const b11Events = doc.nodes.find((n) => n.id === "b11")?.motion?.events;
+  if (!b01Rule) throw new Error("Expected rotation rule on #b01");
+  if (!b09Rule || b09Rule.kind !== "shake") throw new Error("Expected shake emphasis on #b09");
+  if (!b11Events) throw new Error("Expected motion events on #b11");
+
+  return {
+    b01Rotation: { ...b01Rule, rpm: 30 },
+    b09Emphasis: { ...b09Rule, amplitude: 5 },
+    b11Events: b11Events.map((ev) =>
+      ev.id === "b11-sweep" ? { ...ev, angle: 60, width: 32 } : { ...ev },
+    ),
+  };
+}
+
 /**
  * Canonical edited wall JSON for cross-shell parity:
  * - B01 rotation rpm 15 -> 30
@@ -177,18 +231,10 @@ export function readBasicWallStageState(handle: StageHandle): BasicWallStageSnap
 export function createCanonicalEditedBasicWallJson(): string {
   const initial = createBasicMotionWallDocument();
   const editor = createHeadlessEditor({ initialDocument: initial });
-  const b01Rule = initial.nodes.find((n) => n.id === "b01")!.motion!.rotation!;
-  const b09Rule = initial.nodes.find((n) => n.id === "b09")!.motion!.emphasis!;
-  const b11Events = initial.nodes.find((n) => n.id === "b11")!.motion!.events!;
-  if (b09Rule.kind !== "shake") throw new Error("Expected shake emphasis on #b09");
+  const edits = getBasicWallCanonicalEdits(initial);
 
-  editor.execute(createSetRotationRuleCommand("b01", { ...b01Rule, rpm: 30 }));
-  editor.execute(createSetEmphasisCommand("b09", { ...b09Rule, amplitude: 5 }));
-  editor.execute(
-    createSetMotionEventsCommand(
-      "b11",
-      b11Events.map((ev) => (ev.id === "b11-sweep" ? { ...ev, angle: 60, width: 32 } : ev)),
-    ),
-  );
+  editor.execute(createSetRotationRuleCommand("b01", edits.b01Rotation));
+  editor.execute(createSetEmphasisCommand("b09", edits.b09Emphasis));
+  editor.execute(createSetMotionEventsCommand("b11", edits.b11Events));
   return JSON.stringify(editor.exportDocument());
 }

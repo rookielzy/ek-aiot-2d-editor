@@ -23,9 +23,11 @@ if (demoParam === "motion-host") {
 } else if (demoCase) {
   const props = shallowRef<DemoShellProps>();
   const initialDocument = demoCase.createDocument();
+  const isBasicWall = demoCase.id === "basics";
   let stage: StageHandle | null = null;
+  let pendingSelectedNodeId: string | null = null;
   let selectNode: ((id: string) => void) | undefined;
-  if (demoParam === "basics") {
+  if (isBasicWall) {
     mountBasicMotionWallControls(
       document.getElementById("app")!,
       initialDocument,
@@ -34,7 +36,10 @@ if (demoParam === "motion-host") {
       },
       {
         getStage: () => stage,
-        onSelectNode: (id) => selectNode?.(id),
+        onSelectNode: (id) => {
+          pendingSelectedNodeId = id;
+          selectNode?.(id);
+        },
       },
     );
   } else {
@@ -47,11 +52,11 @@ if (demoParam === "motion-host") {
       const storeId = demoCase.id;
       const store = createEditorStore(storeId)();
       store.resetDocument(initialDocument, storeId, "replace");
-      if (demoParam === "basics") {
+      if (isBasicWall) {
         selectNode = (id) => {
           store.setSelectedNodeIds([id]);
         };
-        selectNode("b01");
+        if (pendingSelectedNodeId) selectNode(pendingSelectedNodeId);
       }
       return () =>
         h(EditorShell, {

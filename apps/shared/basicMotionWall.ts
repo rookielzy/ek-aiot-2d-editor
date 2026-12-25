@@ -378,11 +378,13 @@ export function createBasicMotionWallScenario(
   return { name: BASIC_MOTION_SCENARIO_NAME, frames };
 }
 
+export type WallMotionPreference = NonNullable<MotionViewer["mode"]>;
+
 export interface WallMotionViewerOptions {
   readonly scope: "solo" | "all";
   readonly selectedId: BasicMotionItemId;
   readonly playing: boolean;
-  readonly preference: "full" | "reduced" | "static";
+  readonly preference: WallMotionPreference;
 }
 
 /**
@@ -402,7 +404,7 @@ export function createWallMotionViewer(options: WallMotionViewerOptions): Motion
       previewSource: "live",
     };
   }
-  const objects: Record<string, { paused: boolean; mode: "full" | "reduced" | "static" }> = {};
+  const objects: Record<string, { paused: boolean; mode: WallMotionPreference }> = {};
   for (const id of BASIC_MOTION_ITEM_IDS) {
     if (id === selectedId) {
       objects[id] = { paused: !playing, mode: preference };
@@ -501,6 +503,21 @@ export function createBasicMotionWallDocument(): EditorDocument {
     b12: { fill: "#e2e8f0", stroke: "#475569", strokeWidth: 2 },
   };
 
+  const staticCueById: Record<BasicMotionItemId, string> = {
+    b01: "↻ 0° 示意",
+    b02: "1.0× 基准",
+    b03: "(0, 0) 原点",
+    b04: "α = 1.0",
+    b05: "● 运行色",
+    b06: "□ 固定边框",
+    b07: "◆ 常亮警示",
+    b08: "0° 基准姿态",
+    b09: "◆ 原位静止",
+    b10: "▭ 完整轮廓",
+    b11: "无扫光主体",
+    b12: "最终布局",
+  };
+
   const itemNodes = new Map<BasicMotionItemId, NodeInstance>();
 
   BASIC_MOTION_ITEMS.forEach((item, index) => {
@@ -518,13 +535,24 @@ export function createBasicMotionWallDocument(): EditorDocument {
     );
     itemNodes.set(item.id, targetNode);
 
-    // Side-by-side static comparison block (no motion attached).
+    // Side-by-side static comparison block + explicit static visual cue (no motion attached).
     add(
       `${item.id}-static`,
       "rect",
       `${item.code} 静态对照 / Static ref`,
       { x: cardX + 150, y: cardY + 52, width: 92, height: 68 },
       staticStyleById[item.id],
+    );
+    add(
+      `${item.id}-static-cue`,
+      "text_multi",
+      staticCueById[item.id],
+      { x: cardX + 156, y: cardY + 74, width: 80, height: 26 },
+      {
+        fill: item.id === "b05" ? "#ffffff" : "#0f172a",
+        stroke: item.id === "b05" ? "#ffffff" : "#0f172a",
+        strokeWidth: 0,
+      },
     );
 
     add(

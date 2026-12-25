@@ -38,8 +38,25 @@ export interface DemoCaseDefinition {
 
 const VALID_MODES = new Set<string>(Object.values(EditorMode));
 
-function parseMode(value: string): EditorModeType {
-  return VALID_MODES.has(value) ? (value as EditorModeType) : EditorMode.DISPLAY;
+export function parseDemoMode(
+  value: string,
+  fallback: EditorModeType = EditorMode.DISPLAY,
+): EditorModeType {
+  return VALID_MODES.has(value) ? (value as EditorModeType) : fallback;
+}
+
+export function createDemoDeviceExecutor(initialDocument: EditorDocument): DataRequestExecutor {
+  const devices = initialDocument.nodes.flatMap(({ id, name }) => {
+    const binding = initialDocument.dataSources.bindings[id];
+    return binding ? [{ deviceId: binding.deviceId, deviceName: name }] : [];
+  });
+  // List the simulated devices in edit mode. Only the selected frame supplies readings.
+  return ({ url }) => ({
+    status: 200,
+    body: new URL(url).pathname.endsWith("/api/devices") ? JSON.stringify(devices) : "[]",
+    contentType: "application/json",
+    headers: {},
+  });
 }
 
 // The controls live outside the editor root so changing telemetry never remounts the document.
@@ -85,17 +102,7 @@ export function mountDemoControls(
 
   bar.append(title, sample, mode, label, output, back);
 
-  const devices = initialDocument.nodes.flatMap(({ id, name }) => {
-    const binding = initialDocument.dataSources.bindings[id];
-    return binding ? [{ deviceId: binding.deviceId, deviceName: name }] : [];
-  });
-  // List the simulated devices in edit mode. Only the selected frame supplies readings.
-  const dataRequestExecutor: DataRequestExecutor = ({ url }) => ({
-    status: 200,
-    body: new URL(url).pathname.endsWith("/api/devices") ? JSON.stringify(devices) : "[]",
-    contentType: "application/json",
-    headers: {},
-  });
+  const dataRequestExecutor = createDemoDeviceExecutor(initialDocument);
 
   function update() {
     const frame = demoCase.frames[sample.value] ?? demoCase.frames[demoCase.defaultFrame];
@@ -103,7 +110,7 @@ export function mountDemoControls(
     const hostAlarms = frame?.hostAlarms ?? {};
     output.textContent = demoCase.formatOutput(values, locale, hostAlarms);
     render({
-      mode: parseMode(mode.value),
+      mode: parseDemoMode(mode.value, EditorMode.DISPLAY),
       bindingValues: values,
       hostAlarms,
       dataRequestExecutor,

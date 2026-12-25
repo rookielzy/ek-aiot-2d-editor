@@ -1,10 +1,4 @@
-import {
-  EditorMode,
-  type DataRequestExecutor,
-  type EditorDocument,
-  type EditorModeType,
-  type StageHandle,
-} from "@ek-aiot/2d-editor-core";
+import { EditorMode, type EditorDocument, type StageHandle } from "@ek-aiot/2d-editor-core";
 import {
   BASIC_MOTION_ITEMS,
   basicMotionWallFrames,
@@ -13,8 +7,14 @@ import {
   getBasicMotionItem,
   type BasicMotionItemId,
   type BasicWallFrameKey,
+  type WallMotionPreference,
 } from "./basicMotionWall";
-import type { DemoLocale, DemoShellProps } from "./demoControls";
+import {
+  createDemoDeviceExecutor,
+  parseDemoMode,
+  type DemoLocale,
+  type DemoShellProps,
+} from "./demoControls";
 import "./station.css";
 
 export interface BasicMotionWallHooks {
@@ -22,15 +22,10 @@ export interface BasicMotionWallHooks {
   readonly onSelectNode?: (nodeId: BasicMotionItemId) => void;
 }
 
-const VALID_MODES = new Set<string>(Object.values(EditorMode));
 const VALID_PREFERENCES = new Set<string>(["full", "reduced", "static"]);
 
-function parseMode(value: string): EditorModeType {
-  return VALID_MODES.has(value) ? (value as EditorModeType) : EditorMode.PREVIEW;
-}
-
-function parsePreference(value: string): "full" | "reduced" | "static" {
-  return VALID_PREFERENCES.has(value) ? (value as "full" | "reduced" | "static") : "full";
+function parsePreference(value: string): WallMotionPreference {
+  return VALID_PREFERENCES.has(value) ? (value as WallMotionPreference) : "full";
 }
 
 function parseFrameKey(value: string): BasicWallFrameKey {
@@ -188,16 +183,7 @@ export function mountBasicMotionWallControls(
   header.append(bar, itemList, details);
   page.append(header, root);
 
-  const devices = initialDocument.nodes.flatMap(({ id, name }) => {
-    const binding = initialDocument.dataSources.bindings[id];
-    return binding ? [{ deviceId: binding.deviceId, deviceName: name }] : [];
-  });
-  const dataRequestExecutor: DataRequestExecutor = ({ url }) => ({
-    status: 200,
-    body: new URL(url).pathname.endsWith("/api/devices") ? JSON.stringify(devices) : "[]",
-    contentType: "application/json",
-    headers: {},
-  });
+  const dataRequestExecutor = createDemoDeviceExecutor(initialDocument);
 
   let selectedId: BasicMotionItemId = "b01";
   let scope: "solo" | "all" = "solo";
@@ -244,7 +230,7 @@ export function mountBasicMotionWallControls(
   }
 
   function syncShell(restartPlayback = false) {
-    const mode = parseMode(modeSelect.value);
+    const mode = parseDemoMode(modeSelect.value, EditorMode.PREVIEW);
     const preference = parsePreference(preferenceSelect.value);
     const frameKey = parseFrameKey(frameSelect.value);
     const frame = basicMotionWallFrames[frameKey];
@@ -297,7 +283,7 @@ export function mountBasicMotionWallControls(
   function startPlayback(nextScope: "solo" | "all") {
     scope = nextScope;
     playing = true;
-    if (parseMode(modeSelect.value) === EditorMode.EDIT) {
+    if (parseDemoMode(modeSelect.value, EditorMode.PREVIEW) === EditorMode.EDIT) {
       modeSelect.value = EditorMode.PREVIEW;
     }
     if (parsePreference(preferenceSelect.value) === "static") {
@@ -331,12 +317,32 @@ export function mountBasicMotionWallControls(
     syncShell(false);
   }
   function onLeaveSceneClick() {
-    const stage = hooks.getStage?.();
-    if (parseMode(modeSelect.value) === EditorMode.EDIT) {
+    selectedId = "b12";
+    scope = "solo";
+    playing = true;
+    hooks.onSelectNode?.("b12");
+    if (parseDemoMode(modeSelect.value, EditorMode.PREVIEW) === EditorMode.EDIT) {
       modeSelect.value = EditorMode.PREVIEW;
-      syncShell(false);
     }
-    stage?.motionEvents.leaveScene();
+    if (parsePreference(preferenceSelect.value) === "static") {
+      preferenceSelect.value = "full";
+    }
+    const mode = parseDemoMode(modeSelect.value, EditorMode.PREVIEW);
+    const preference = parsePreference(preferenceSelect.value);
+    const motionViewer = createWallMotionViewer({
+      scope,
+      selectedId,
+      playing,
+      preference,
+    });
+    syncShell(false);
+    const stage = hooks.getStage?.();
+    if (stage && mode !== EditorMode.EDIT) {
+      // Ensure Stage has exited EDIT and unpaused B12 before firing scene-exit synchronously.
+      stage.setMode(mode);
+      stage.setMotionViewer(motionViewer);
+      stage.motionEvents.leaveScene();
+    }
   }
   function onControlChange() {
     if (parsePreference(preferenceSelect.value) !== "full") {

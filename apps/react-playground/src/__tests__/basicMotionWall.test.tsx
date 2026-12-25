@@ -18,32 +18,13 @@ import { mountBasicMotionWallControls } from "../../../shared/basicMotionWallCon
 import {
   createBasicWallStage,
   createCanonicalEditedBasicWallJson,
+  createManualFrames,
+  getBasicWallCanonicalEdits,
   readBasicWallStageState,
 } from "../../../shared/basicMotionWallTestUtils";
 import { getDemoCase } from "../../../shared/demoCatalog";
 import type { DemoShellProps } from "../../../shared/demoControls";
 import { createCanvasContextStub, toNodeBindingValues } from "../../../shared/demoStageTestUtils";
-
-function manualFrames() {
-  let nextId = 1;
-  const pending = new Map<number, FrameRequestCallback>();
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-    const id = nextId++;
-    pending.set(id, callback);
-    return id;
-  });
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
-    pending.delete(id);
-  });
-  return {
-    pending,
-    frame(ms: number) {
-      const batch = [...pending.values()];
-      pending.clear();
-      for (const callback of batch) callback(ms);
-    },
-  };
-}
 
 describe("react playground basic motion wall parity (#77)", () => {
   beforeEach(() => {
@@ -60,30 +41,18 @@ describe("react playground basic motion wall parity (#77)", () => {
   });
 
   it("edits B01/B09/B11 to match canonical cross-shell JSON, reopens, and continues editing B08/B10 in React controller (Q72)", () => {
-    const { frame } = manualFrames();
+    const { frame } = createManualFrames(vi.stubGlobal.bind(vi));
     const initialDocument = createBasicMotionWallDocument();
     const materials = createBuiltinMaterials();
     expect(checkMotionPublish(initialDocument, { materials }).canPublish).toBe(true);
 
     const controller = createEditorController({ initialDocument });
-    const b01Rule = initialDocument.nodes.find((n) => n.id === "b01")!.motion!.rotation!;
-    const b09Rule = initialDocument.nodes.find((n) => n.id === "b09")!.motion!.emphasis!;
-    const b11Events = initialDocument.nodes.find((n) => n.id === "b11")!.motion!.events!;
-    if (b09Rule.kind !== "shake") throw new Error("Expected shake rule on #b09");
+    const edits = getBasicWallCanonicalEdits(initialDocument);
 
-    expect(controller.actions.setRotationRule("b01", { ...b01Rule, rpm: 30 }).status).toBe(
-      "changed",
-    );
-    expect(controller.actions.setEmphasis("b09", { ...b09Rule, amplitude: 5 }).status).toBe(
-      "changed",
-    );
+    expect(controller.actions.setRotationRule("b01", edits.b01Rotation).status).toBe("changed");
+    expect(controller.actions.setEmphasis("b09", edits.b09Emphasis).status).toBe("changed");
     expect(
-      controller.actions.execute(
-        createSetMotionEventsCommand(
-          "b11",
-          b11Events.map((ev) => (ev.id === "b11-sweep" ? { ...ev, angle: 60, width: 32 } : ev)),
-        ),
-      ).status,
+      controller.actions.execute(createSetMotionEventsCommand("b11", edits.b11Events)).status,
     ).toBe("changed");
 
     const editedJson = JSON.stringify(controller.exportDocument());

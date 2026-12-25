@@ -24,6 +24,8 @@ import { mountBasicMotionWallControls } from "../../../shared/basicMotionWallCon
 import {
   createBasicWallStage,
   createCanonicalEditedBasicWallJson,
+  createManualFrames,
+  getBasicWallCanonicalEdits,
   readBasicWallStageState,
 } from "../../../shared/basicMotionWallTestUtils";
 import { getDemoCase } from "../../../shared/demoCatalog";
@@ -33,27 +35,6 @@ import {
   createGetRequestDescriptor,
   toNodeBindingValues,
 } from "../../../shared/demoStageTestUtils";
-
-function manualFrames() {
-  let nextId = 1;
-  const pending = new Map<number, FrameRequestCallback>();
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-    const id = nextId++;
-    pending.set(id, callback);
-    return id;
-  });
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
-    pending.delete(id);
-  });
-  return {
-    pending,
-    frame(ms: number) {
-      const batch = [...pending.values()];
-      pending.clear();
-      for (const callback of batch) callback(ms);
-    },
-  };
-}
 
 describe("basic motion wall demo B01-B12 (#77)", () => {
   beforeEach(() => {
@@ -94,16 +75,22 @@ describe("basic motion wall demo B01-B12 (#77)", () => {
     expect(doc.canvas.motion?.scenarios).toEqual([createBasicMotionWallScenario()]);
     expect(doc.canvas.motion?.scenarios?.[0]?.name).toBe(BASIC_MOTION_SCENARIO_NAME);
 
-    // Every item B01-B12 has an animated node, a motion-free static comparison counterpart, and a card label.
+    // Every item B01-B12 has an animated node, a motion-free static comparison counterpart + cue, and a card label.
     for (const id of BASIC_MOTION_ITEM_IDS) {
       const target = doc.nodes.find((n) => n.id === id);
       const staticRef = doc.nodes.find((n) => n.id === `${id}-static`);
+      const staticCue = doc.nodes.find((n) => n.id === `${id}-static-cue`);
       const label = doc.nodes.find((n) => n.id === `${id}-label`);
       expect(target?.motion).toBeDefined();
       expect(staticRef).toBeDefined();
       expect(staticRef?.motion).toBeUndefined();
+      expect(staticCue?.type).toBe("text_multi");
+      expect(staticCue?.motion).toBeUndefined();
       expect(label?.type).toBe("text_multi");
     }
+    expect(doc.nodes.find((n) => n.id === "b01-static-cue")?.name).toContain("↻ 0°");
+    expect(doc.nodes.find((n) => n.id === "b07-static-cue")?.name).toContain("◆");
+    expect(doc.nodes.find((n) => n.id === "b09-static-cue")?.name).toContain("◆");
 
     const sources = collectRequiredBindingSources(doc);
     expect(sources.map((s) => `${s.deviceId}:${s.propertyId}`).sort()).toEqual([
@@ -123,7 +110,7 @@ describe("basic motion wall demo B01-B12 (#77)", () => {
   });
 
   it("blocks strong intrusive effect auto-stacking in Play All and in monitoring purpose, while permitting solo B01-B12 trial play", () => {
-    const { frame } = manualFrames();
+    const { frame } = createManualFrames(vi.stubGlobal.bind(vi));
     const doc = createBasicMotionWallDocument();
     const { handle, container } = createBasicWallStage(createBuiltinMaterials(), doc, "zh-CN");
     try {
@@ -235,7 +222,7 @@ describe("basic motion wall demo B01-B12 (#77)", () => {
   });
 
   it("checks sweep clearing, shake reset, entrance skipping, B05/B08 stop reset, and reduced-motion transitions (Q6, Q25, Q29)", () => {
-    const { frame, pending } = manualFrames();
+    const { frame, pending } = createManualFrames(vi.stubGlobal.bind(vi));
     const doc = createBasicMotionWallDocument();
     const { handle, container } = createBasicWallStage(createBuiltinMaterials(), doc, "zh-CN");
     try {
@@ -462,6 +449,20 @@ describe("basic motion wall demo B01-B12 (#77)", () => {
       expect(lastOf(updates)?.motionViewer.objects).toBeUndefined();
       expect(document.querySelector('[data-field="safety"]')?.textContent).toContain("B06/B07/B09");
 
+      // Trigger exit button works from EDIT mode and stopped non-B12 state (auto-switches to PREVIEW and unpauses B12).
+      const modeSelect = document.querySelector<HTMLSelectElement>('select[data-control="mode"]')!;
+      modeSelect.value = EditorMode.EDIT;
+      modeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      const { frame } = createManualFrames(vi.stubGlobal.bind(vi));
+      document.querySelector<HTMLButtonElement>('button[data-action="leave-scene"]')!.click();
+      expect(lastOf(updates)?.mode).toBe(EditorMode.PREVIEW);
+      expect(lastOf(updates)?.motionViewer.paused).toBe(false);
+      expect(lastOf(updates)?.motionViewer.objects?.b12).toEqual({ paused: false, mode: "full" });
+      frame(0);
+      frame(300);
+      expect(readBasicWallStageState(handle).b12TransitionCount).toBe(1);
+      expect(readBasicWallStageState(handle).b12TransitionOpacity).toBeCloseTo(0.5);
+
       // Executor lists only the 2 bound simulated devices and never hits real network.
       const deviceRes = await lastOf(updates)!.dataRequestExecutor(
         createGetRequestDescriptor("http://127.0.0.1:4310/api/devices"),
@@ -487,25 +488,101 @@ describe("basic motion wall demo B01-B12 (#77)", () => {
     }
   });
 
+  it("updates paused readings for latest-state resume, isolates dual instances, and reacts to OS prefers-reduced-motion (Q29, Scenario J)", () => {
+    const media = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", () => media);
+    const { frame, pending } = createManualFrames(vi.stubGlobal.bind(vi));
+    const doc = createBasicMotionWallDocument();
+    const initialJson = JSON.stringify(doc);
+    const materials = createBuiltinMaterials();
+    const stageA = createBasicWallStage(materials, doc, "zh-CN");
+    const stageB = createBasicWallStage(materials, structuredClone(doc), "zh-CN");
+    try {
+      stageA.handle.setMode(EditorMode.DISPLAY);
+      stageB.handle.setMode(EditorMode.DISPLAY);
+      const active = basicMotionWallFrames.active.values;
+      stageA.handle.setBindingValues(active, toNodeBindingValues(active));
+      stageB.handle.setBindingValues(active, toNodeBindingValues(active));
+
+      // Pause instance A, then push updated readings while paused -> status reflects updates without moving.
+      stageA.handle.setMotionViewer({ paused: true, mode: "full" });
+      const highColorStoppedSwing = { "b05:level": 100, "b08:run": false };
+      stageA.handle.setBindingValues(
+        highColorStoppedSwing,
+        toNodeBindingValues(highColorStoppedSwing),
+      );
+      expect(readBasicWallStageState(stageA.handle).b05Fill).toBe("#f59e0b");
+      expect(readBasicWallStageState(stageA.handle).b08Feedback).toBe("停机");
+      expect(readBasicWallStageState(stageA.handle).b08SwingAngle).toBe(0);
+
+      // Push running again while still paused, then resume -> adopts latest state immediately; instance B & doc untouched.
+      const highColorRunningSwing = { "b05:level": 100, "b08:run": true };
+      stageA.handle.setBindingValues(
+        highColorRunningSwing,
+        toNodeBindingValues(highColorRunningSwing),
+      );
+      expect(readBasicWallStageState(stageA.handle).b08Feedback).toBe("运行");
+      expect(readBasicWallStageState(stageA.handle).b08SwingAngle).toBe(0);
+
+      stageA.handle.setMotionViewer({ paused: false, mode: "full" });
+      frame(0);
+      frame(250);
+      expect(readBasicWallStageState(stageA.handle).b08SwingAngle).toBeCloseTo(30);
+      expect(readBasicWallStageState(stageA.handle).b05Fill).toBe("#f59e0b");
+      expect(readBasicWallStageState(stageB.handle).b05Fill).not.toBe("#f59e0b");
+      expect(JSON.stringify(doc)).toBe(initialJson);
+
+      // OS prefers-reduced-motion: reduce clears sweep, clears entrance, resets solo shake, and halts frames.
+      stageA.handle.setMode(EditorMode.EDIT);
+      stageA.handle.setMode(EditorMode.PREVIEW);
+      stageA.handle.setBindingValues(
+        highColorRunningSwing,
+        toNodeBindingValues(highColorRunningSwing),
+      );
+      stageA.handle.setMotionViewer(
+        createWallMotionViewer({
+          scope: "solo",
+          selectedId: "b09",
+          playing: true,
+          preference: "full",
+        }),
+      );
+      frame(300);
+      frame(550);
+      expect(readBasicWallStageState(stageA.handle).b09ShakeX).toBeCloseTo(4);
+
+      stageB.handle.setMode(EditorMode.EDIT);
+      stageB.handle.setMode(EditorMode.PREVIEW);
+      stageB.handle.setMotionViewer({ mode: "full", previewSource: "live" });
+      expect(readBasicWallStageState(stageB.handle).b11SweepCount).toBe(1);
+      expect(readBasicWallStageState(stageB.handle).b12TransitionCount).toBe(1);
+
+      media.matches = true;
+      media.dispatchEvent(new Event("change"));
+      expect(readBasicWallStageState(stageA.handle).b09ShakeX).toBe(0);
+      expect(readBasicWallStageState(stageA.handle).b09ShakeY).toBe(-24);
+      expect(readBasicWallStageState(stageA.handle).b05Fill).toBe("#f59e0b");
+      expect(readBasicWallStageState(stageB.handle).b11SweepCount).toBe(0);
+      expect(readBasicWallStageState(stageB.handle).b12TransitionCount).toBe(0);
+      expect(pending.size).toBe(0);
+    } finally {
+      stageA.handle.destroy();
+      stageB.handle.destroy();
+      stageA.container.remove();
+      stageB.container.remove();
+    }
+  });
+
   it("edits parameters in Vue store, supports undo/redo, exports canonical JSON, and replays deterministic scenario (Q72)", () => {
     setActivePinia(createPinia());
     const initialDocument = createBasicMotionWallDocument();
     const store = createEditorStore("basics-test")();
     store.resetDocument(initialDocument, "basics-test", "replace");
 
-    const b01Rule = initialDocument.nodes.find((n) => n.id === "b01")!.motion!.rotation!;
-    const b09Rule = initialDocument.nodes.find((n) => n.id === "b09")!.motion!.emphasis!;
-    const b11Events = initialDocument.nodes.find((n) => n.id === "b11")!.motion!.events!;
-    if (b09Rule.kind !== "shake") throw new Error("Expected shake rule on b09");
-
-    expect(store.setRotationRule("b01", { ...b01Rule, rpm: 30 }).status).toBe("changed");
-    expect(store.setEmphasis("b09", { ...b09Rule, amplitude: 5 }).status).toBe("changed");
-    expect(
-      store.setMotionEvents(
-        "b11",
-        b11Events.map((ev) => (ev.id === "b11-sweep" ? { ...ev, angle: 60, width: 32 } : ev)),
-      ).status,
-    ).toBe("changed");
+    const edits = getBasicWallCanonicalEdits(initialDocument);
+    expect(store.setRotationRule("b01", edits.b01Rotation).status).toBe("changed");
+    expect(store.setEmphasis("b09", edits.b09Emphasis).status).toBe("changed");
+    expect(store.setMotionEvents("b11", edits.b11Events).status).toBe("changed");
 
     const editedJson = JSON.stringify(store.exportDocument());
     expect(editedJson).toBe(createCanonicalEditedBasicWallJson());
