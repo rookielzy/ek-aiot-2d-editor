@@ -6,11 +6,12 @@ import "@ek-aiot/2d-editor/style.css";
 import App from "./App.vue";
 
 import { createEditorStore, EditorShell } from "@ek-aiot/2d-editor";
-import type { StageHandle } from "@ek-aiot/2d-editor-core";
+import type { EditorDocument, StageHandle } from "@ek-aiot/2d-editor-core";
 
 import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
 import { getDemoCase } from "../../shared/demoCatalog";
 import { mountDemoControls, type DemoShellProps } from "../../shared/demoControls";
+import { mountProcessDemoControls } from "../../shared/processDemoControls";
 import { mountMotionShell } from "./mountMotionShell";
 import { mountMotionHost } from "../../shared/motionHostControls";
 
@@ -24,9 +25,12 @@ if (demoParam === "motion-host") {
   const props = shallowRef<DemoShellProps>();
   const initialDocument = demoCase.createDocument();
   const isBasicWall = demoCase.id === "basics";
+  const isProcessDemo = demoCase.id === "process";
   let stage: StageHandle | null = null;
   let pendingSelectedNodeId: string | null = null;
   let selectNode: ((id: string) => void) | undefined;
+  let getDocument: (() => EditorDocument) | undefined;
+  let resetDocument: ((next: EditorDocument) => void) | undefined;
   if (isBasicWall) {
     mountBasicMotionWallControls(
       document.getElementById("app")!,
@@ -39,6 +43,21 @@ if (demoParam === "motion-host") {
         onSelectNode: (id) => {
           pendingSelectedNodeId = id;
           selectNode?.(id);
+        },
+      },
+    );
+  } else if (isProcessDemo) {
+    mountProcessDemoControls(
+      document.getElementById("app")!,
+      initialDocument,
+      (value) => {
+        props.value = value;
+      },
+      {
+        getStage: () => stage,
+        getDocument: () => getDocument?.() ?? initialDocument,
+        onResetDocument: (next) => {
+          resetDocument?.(next);
         },
       },
     );
@@ -57,6 +76,12 @@ if (demoParam === "motion-host") {
           store.setSelectedNodeIds([id]);
         };
         if (pendingSelectedNodeId) selectNode(pendingSelectedNodeId);
+      }
+      if (isProcessDemo) {
+        getDocument = () => store.exportDocument();
+        resetDocument = (next) => {
+          store.resetDocument(next, storeId, "replace");
+        };
       }
       return () =>
         h(EditorShell, {

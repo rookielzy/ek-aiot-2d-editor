@@ -218,7 +218,7 @@ export function createRuntimeDisplay(params: {
     if (destroyed || params.getMode() === EditorMode.DISPLAY || !Number.isFinite(at) || at < 0)
       return;
     if (replay !== frames || at < position) {
-      clearPreview();
+      clearPreview(mode !== EditorMode.EDIT && !preview);
       replay = frames;
       cursor = 0;
       rotation.setReplayTime(0);
@@ -262,7 +262,8 @@ export function createRuntimeDisplay(params: {
   };
   function setMotionSimulation(next: typeof simulation) {
     if (destroyed || params.getMode() === EditorMode.DISPLAY || (!next && !simulation)) return;
-    if (replay || !!next !== !!simulation || preview) clearPreview();
+    if (replay || !!next !== !!simulation || preview)
+      clearPreview(mode !== EditorMode.EDIT && !preview);
     simulation = next;
     syncMotionState();
     refreshBindingTexts();
@@ -354,7 +355,7 @@ export function createRuntimeDisplay(params: {
   function tick(delta: number) {
     if (!replay) quality.frame(delta * 1000);
     const seconds = delta * (preview?.rate ?? 1);
-    events.advance(seconds);
+    if (!replay) events.advance(seconds);
     if (emphasis.advance(delta)) syncClock();
     styles.advance(seconds);
     transforms.advance(seconds);
@@ -431,11 +432,11 @@ export function createRuntimeDisplay(params: {
     clock.setRunning(running);
   }
 
-  function clearPreview() {
+  function clearPreview(keepScene = false) {
     travel.clear();
     replay = undefined;
     rotation.setReplayTime();
-    events.exit();
+    if (!keepScene) events.exit();
     previousFlow = new WeakMap();
     clock.setRunning(false);
     for (const render of params.nodeIdToRender.values()) {
@@ -588,7 +589,7 @@ export function createRuntimeDisplay(params: {
         live() && !simulation ? hostAlarms : undefined,
       );
     else emphasis.clear();
-    if (wholeCanvas) events.sync();
+    if (wholeCanvas && (!replay || mode !== EditorMode.EDIT)) events.sync();
     else events.exit();
     markSources();
     traces.advance(0);

@@ -270,6 +270,7 @@ export function App() {
               <a href="?demo=water">水处理系统 · 模拟</a>
               <a href="?demo=power">配电监控 · 模拟</a>
               <a href="?demo=basics">基础动效展示墙</a>
+              <a href="?demo=process">工艺编排演示</a>
             </div>
             <button
               className="react-playground__drawer-close"

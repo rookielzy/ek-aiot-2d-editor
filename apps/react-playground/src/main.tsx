@@ -7,6 +7,7 @@ import {
 } from "@ek-aiot/2d-editor-react";
 import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
 import { mountMotionHost, type HostProps } from "../../shared/motionHostControls";
+import { mountProcessDemoControls } from "../../shared/processDemoControls";
 import { getDemoCase } from "../../shared/demoCatalog";
 import { mountDemoControls } from "../../shared/demoControls";
 import { createRoot } from "react-dom/client";
@@ -62,6 +63,31 @@ if (demoParam === "motion-host") {
         getStage: () => stage,
         onSelectNode: (id) => {
           controller.actions.setSelectedNodeIds([id]);
+        },
+      },
+    );
+  } else if (demoParam === "process" && demoCase) {
+    const initialDocument = demoCase.createDocument();
+    const controller = createEditorController({ initialDocument });
+    let stage: StageHandle | null = null;
+    mountProcessDemoControls(
+      root,
+      initialDocument,
+      (props) =>
+        app.render(
+          <ReactEditorShell
+            controller={controller}
+            onStageHandleChange={(next) => {
+              stage = next;
+            }}
+            {...props}
+          />,
+        ),
+      {
+        getStage: () => stage,
+        getDocument: () => controller.exportDocument(),
+        onResetDocument: (next) => {
+          controller.resetDocument(next, { lifecycleType: "replace", reason: "process" });
         },
       },
     );

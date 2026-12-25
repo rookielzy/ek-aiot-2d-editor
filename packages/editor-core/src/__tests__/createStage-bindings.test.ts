@@ -5659,3 +5659,83 @@ it("seeks Lottie progress and loops an independent segment on the stage clock", 
     stop();
   }
 });
+
+it("does not emit stray scene-enter or scene-exit events while seeking simulation or cancelling back to live", () => {
+  const { handle } = setup();
+  const node = {
+    ...device(),
+    motion: {
+      events: [
+        {
+          id: "in",
+          event: "scene-enter" as const,
+          effect: "transition" as const,
+          color: "#38bdf8",
+          durationMs: 400,
+          slideX: 20,
+        },
+        {
+          id: "out",
+          event: "scene-exit" as const,
+          effect: "transition" as const,
+          color: "#38bdf8",
+          durationMs: 400,
+          slideY: 16,
+        },
+      ],
+    },
+  };
+  handle.setCanvasConfig({
+    sizeMode: "fixed",
+    fixedSize: { width: 400, height: 300 },
+    backgroundColor: "#ffffff",
+    grid: { enabled: false, size: 20, color: "#cccccc", opacity: 1, strokeWidth: 1 },
+    motion: { purpose: "process" },
+  });
+  handle.setNodes([node]);
+  const frames = [
+    {
+      at: 0,
+      frame: {
+        nodeBindingValues: { device: { t: 10 } },
+        pipeBindingValues: {},
+        feedbackIssues: {},
+      },
+    },
+    {
+      at: 1000,
+      frame: {
+        nodeBindingValues: { device: { t: 50 } },
+        pipeBindingValues: {},
+        feedbackIssues: {},
+      },
+    },
+  ];
+  const log: string[] = [];
+  const off = handle.motionEvents.subscribe((ev) => log.push(`${ev.type}:${ev.ruleId ?? ""}`));
+  try {
+    // Preview mode: initial entry fires scene-enter once; seeking forward, backward, jumping to end,
+    // and cancelling back to live emit ZERO stray events.
+    handle.setMode(EditorMode.PREVIEW);
+    handle.motionEvents.skipEntrance();
+    log.length = 0;
+
+    handle.seekSimulation(frames, 500);
+    handle.seekSimulation(frames, 1000);
+    handle.seekSimulation(frames, 200);
+    handle.seekSimulation(frames, 1000);
+    handle.setMotionSimulation(null);
+    expect(log).toEqual([]);
+
+    // Edit mode: seeking and cancelling timeline simulation also emit ZERO scene events.
+    handle.setMode(EditorMode.EDIT);
+    log.length = 0;
+    handle.seekSimulation(frames, 500);
+    handle.seekSimulation(frames, 1000);
+    handle.setMotionSimulation(null);
+    expect(log).toEqual([]);
+  } finally {
+    off();
+    handle.destroy();
+  }
+});

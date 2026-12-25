@@ -10,6 +10,11 @@ import {
   formatPowerMonitorSummary,
   powerMonitorFrames,
 } from "./powerMonitor";
+import {
+  createProcessDemoDocument,
+  formatProcessDemoSummary,
+  processDemoFrames,
+} from "./processDemo";
 import { createStationDocument, stationFrames } from "./station";
 import {
   createWaterSystemDocument,
@@ -58,6 +63,17 @@ export const demoCases = {
     frames: basicMotionWallFrames,
     defaultFrame: "active",
     formatOutput: formatBasicMotionSummary,
+  },
+  process: {
+    id: "process",
+    title: {
+      zh: "工艺编排演示 · 时间轴与支路追踪",
+      en: "Process orchestration · Timeline & trace",
+    },
+    createDocument: createProcessDemoDocument,
+    frames: processDemoFrames,
+    defaultFrame: "runningA",
+    formatOutput: formatProcessDemoSummary,
   },
 } satisfies Record<string, DemoCaseDefinition>;
 

@@ -80,6 +80,7 @@ export function createDemoStage(
   });
   handle.setCanvasConfig(doc.canvas);
   handle.setNodes(doc.nodes);
+  handle.setTopologicalConnections(doc.topologicalConnections);
   return { handle, container };
 }
 
