@@ -5,6 +5,7 @@ import {
   formatBasicMotionSummary,
 } from "./basicMotionWall";
 import type { DemoCaseDefinition } from "./demoControls";
+import { createFaultLabDocument, faultLabFrames, formatFaultLabSummary } from "./faultLab";
 import {
   createMaterialDemoDocument,
   createMaterialDemoMaterials,
@@ -92,6 +93,18 @@ export const demoCases = {
     frames: materialDemoFrames,
     defaultFrame: "running",
     formatOutput: formatMaterialDemoSummary,
+  },
+  "fault-lab": {
+    id: "fault-lab",
+    title: {
+      zh: "故障模拟中心 · 断线、冲突与固定时钟回归",
+      en: "Fault simulation lab · Isolation, conflicts & fixed clock",
+    },
+    createDocument: createFaultLabDocument,
+    frames: faultLabFrames,
+    defaultFrame: "isolatedConflict",
+    formatOutput: (values, locale) =>
+      formatFaultLabSummary(values, locale, faultLabFrames.isolatedConflict.scopedValues),
   },
 } satisfies Record<string, DemoCaseDefinition>;
 

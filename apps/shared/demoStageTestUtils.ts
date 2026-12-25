@@ -17,6 +17,8 @@ interface DemoNodeLike {
   text?: () => string;
   name?: () => string;
   fill?: () => string;
+  stroke?: () => string;
+  strokeWidth?: () => number;
   width?: () => number;
   points?: () => number[];
   rotation?: () => number;
@@ -119,6 +121,11 @@ export function readKonvaName(node: DemoShape | undefined): string | undefined {
 export function readKonvaFill(node: DemoShape | undefined): string | undefined {
   const candidate: DemoNodeLike | undefined = node;
   return typeof candidate?.fill === "function" ? candidate.fill() : undefined;
+}
+
+export function readKonvaStroke(node: DemoShape | undefined): string | undefined {
+  const candidate: DemoNodeLike | undefined = node;
+  return typeof candidate?.stroke === "function" ? candidate.stroke() : undefined;
 }
 
 export function readKonvaWidth(node: DemoShape | undefined): number | undefined {

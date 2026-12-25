@@ -7,6 +7,7 @@ import {
   type HostAlarms,
   type MaterialItem,
   type MotionViewer,
+  type ScopedBindingValue,
 } from "@ek-aiot/2d-editor-core";
 import "./station.css";
 
@@ -16,6 +17,7 @@ export interface DemoShellProps {
   dataRequestExecutor: DataRequestExecutor;
   mode: EditorModeType;
   bindingValues: BindingValues;
+  scopedBindingValues?: readonly ScopedBindingValue[];
   hostAlarms?: HostAlarms;
   locale: DemoLocale;
   motionViewer: MotionViewer;

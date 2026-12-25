@@ -405,6 +405,7 @@ const behaviorHints = computed<string[]>(() => {
             <a href="?demo=basics">基础动效展示墙</a>
             <a href="?demo=process">工艺编排演示</a>
             <a href="?demo=material">自定义物料制作</a>
+            <a href="?demo=fault-lab">故障模拟中心</a>
           </div>
           <button
             type="button"

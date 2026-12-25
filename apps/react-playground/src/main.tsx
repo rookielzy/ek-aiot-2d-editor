@@ -6,6 +6,7 @@ import {
   type ReactEditorShellHandle,
 } from "@ek-aiot/2d-editor-react";
 import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
+import { mountFaultLabControls } from "../../shared/faultLabControls";
 import { mountMaterialDemoControls } from "../../shared/materialDemoControls";
 import { mountMotionHost, type HostProps } from "../../shared/motionHostControls";
 import { mountProcessDemoControls } from "../../shared/processDemoControls";
@@ -109,6 +110,38 @@ if (demoParam === "motion-host") {
         getMaterials: () => controller.getSnapshot().materials,
         onResetDocument: (next) => {
           controller.resetDocument(next, { lifecycleType: "replace", reason: "material" });
+        },
+        onSetPurpose: (purpose) => {
+          controller.actions.setCanvasPurpose(purpose);
+        },
+      },
+    );
+  } else if (demoParam === "fault-lab" && demoCase) {
+    const initialDocument = demoCase.createDocument();
+    const controller = createEditorController({ initialDocument });
+    let stage: StageHandle | null = null;
+    mountFaultLabControls(
+      root,
+      initialDocument,
+      (props) =>
+        app.render(
+          <ReactEditorShell
+            controller={controller}
+            onStageHandleChange={(next) => {
+              stage = next;
+            }}
+            {...props}
+          />,
+        ),
+      {
+        getStage: () => stage,
+        getDocument: () => controller.exportDocument(),
+        getMaterials: () => controller.getSnapshot().materials,
+        onSelectNode: (id) => {
+          controller.actions.setSelectedNodeIds([id]);
+        },
+        onResetDocument: (next) => {
+          controller.resetDocument(next, { lifecycleType: "replace", reason: "fault-lab" });
         },
         onSetPurpose: (purpose) => {
           controller.actions.setCanvasPurpose(purpose);

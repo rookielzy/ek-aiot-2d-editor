@@ -16,6 +16,7 @@ import type {
 import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
 import { getDemoCase } from "../../shared/demoCatalog";
 import { mountDemoControls, type DemoShellProps } from "../../shared/demoControls";
+import { mountFaultLabControls } from "../../shared/faultLabControls";
 import { mountMaterialDemoControls } from "../../shared/materialDemoControls";
 import { mountProcessDemoControls } from "../../shared/processDemoControls";
 import { mountMotionShell } from "./mountMotionShell";
@@ -33,6 +34,7 @@ if (demoParam === "motion-host") {
   const isBasicWall = demoCase.id === "basics";
   const isProcessDemo = demoCase.id === "process";
   const isMaterialDemo = demoCase.id === "material";
+  const isFaultLab = demoCase.id === "fault-lab";
   let stage: StageHandle | null = null;
   let pendingSelectedNodeId: string | null = null;
   let selectNode: ((id: string) => void) | undefined;
@@ -93,6 +95,29 @@ if (demoParam === "motion-host") {
         },
       },
     );
+  } else if (isFaultLab) {
+    mountFaultLabControls(
+      document.getElementById("app")!,
+      initialDocument,
+      (value) => {
+        props.value = value;
+      },
+      {
+        getStage: () => stage,
+        getDocument: () => getDocument?.() ?? initialDocument,
+        getMaterials: () => getMaterials?.() ?? [],
+        onSelectNode: (id) => {
+          pendingSelectedNodeId = id;
+          selectNode?.(id);
+        },
+        onResetDocument: (next) => {
+          resetDocument?.(next);
+        },
+        onSetPurpose: (purpose) => {
+          setPurpose?.(purpose);
+        },
+      },
+    );
   } else {
     mountDemoControls(document.getElementById("app")!, demoCase, initialDocument, (value) => {
       props.value = value;
@@ -103,13 +128,13 @@ if (demoParam === "motion-host") {
       const storeId = demoCase.id;
       const store = createEditorStore(storeId)();
       store.resetDocument(initialDocument, storeId, "replace");
-      if (isBasicWall) {
+      if (isBasicWall || isFaultLab) {
         selectNode = (id) => {
           store.setSelectedNodeIds([id]);
         };
         if (pendingSelectedNodeId) selectNode(pendingSelectedNodeId);
       }
-      if (isProcessDemo || isMaterialDemo) {
+      if (isProcessDemo || isMaterialDemo || isFaultLab) {
         getDocument = () => store.exportDocument();
         getMaterials = () => store.materials;
         resetDocument = (next) => {
