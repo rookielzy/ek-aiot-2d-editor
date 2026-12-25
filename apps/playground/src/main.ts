@@ -6,11 +6,17 @@ import "@ek-aiot/2d-editor/style.css";
 import App from "./App.vue";
 
 import { createEditorStore, EditorShell } from "@ek-aiot/2d-editor";
-import type { CanvasPurpose, EditorDocument, StageHandle } from "@ek-aiot/2d-editor-core";
+import type {
+  CanvasPurpose,
+  EditorDocument,
+  MaterialItem,
+  StageHandle,
+} from "@ek-aiot/2d-editor-core";
 
 import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
 import { getDemoCase } from "../../shared/demoCatalog";
 import { mountDemoControls, type DemoShellProps } from "../../shared/demoControls";
+import { mountMaterialDemoControls } from "../../shared/materialDemoControls";
 import { mountProcessDemoControls } from "../../shared/processDemoControls";
 import { mountMotionShell } from "./mountMotionShell";
 import { mountMotionHost } from "../../shared/motionHostControls";
@@ -26,10 +32,12 @@ if (demoParam === "motion-host") {
   const initialDocument = demoCase.createDocument();
   const isBasicWall = demoCase.id === "basics";
   const isProcessDemo = demoCase.id === "process";
+  const isMaterialDemo = demoCase.id === "material";
   let stage: StageHandle | null = null;
   let pendingSelectedNodeId: string | null = null;
   let selectNode: ((id: string) => void) | undefined;
   let getDocument: (() => EditorDocument) | undefined;
+  let getMaterials: (() => readonly MaterialItem[]) | undefined;
   let resetDocument: ((next: EditorDocument) => void) | undefined;
   let setPurpose: ((purpose: CanvasPurpose) => void) | undefined;
   if (isBasicWall) {
@@ -65,6 +73,27 @@ if (demoParam === "motion-host") {
         },
       },
     );
+  } else if (isMaterialDemo) {
+    const initialMaterials = demoCase.createMaterials?.() ?? [];
+    mountMaterialDemoControls(
+      document.getElementById("app")!,
+      initialDocument,
+      initialMaterials,
+      (value) => {
+        props.value = value;
+      },
+      {
+        getStage: () => stage,
+        getDocument: () => getDocument?.() ?? initialDocument,
+        getMaterials: () => getMaterials?.() ?? initialMaterials,
+        onResetDocument: (next) => {
+          resetDocument?.(next);
+        },
+        onSetPurpose: (purpose) => {
+          setPurpose?.(purpose);
+        },
+      },
+    );
   } else {
     mountDemoControls(document.getElementById("app")!, demoCase, initialDocument, (value) => {
       props.value = value;
@@ -81,8 +110,9 @@ if (demoParam === "motion-host") {
         };
         if (pendingSelectedNodeId) selectNode(pendingSelectedNodeId);
       }
-      if (isProcessDemo) {
+      if (isProcessDemo || isMaterialDemo) {
         getDocument = () => store.exportDocument();
+        getMaterials = () => store.materials;
         resetDocument = (next) => {
           store.resetDocument(next, storeId, "replace");
         };

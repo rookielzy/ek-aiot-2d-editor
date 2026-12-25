@@ -6,6 +6,12 @@ import {
 } from "./basicMotionWall";
 import type { DemoCaseDefinition } from "./demoControls";
 import {
+  createMaterialDemoDocument,
+  createMaterialDemoMaterials,
+  formatMaterialDemoSummary,
+  materialDemoFrames,
+} from "./materialDemo";
+import {
   createPowerMonitorDocument,
   formatPowerMonitorSummary,
   powerMonitorFrames,
@@ -74,6 +80,18 @@ export const demoCases = {
     frames: processDemoFrames,
     defaultFrame: "runningA",
     formatOutput: formatProcessDemoSummary,
+  },
+  material: {
+    id: "material",
+    title: {
+      zh: "自定义物料制作 · SVG 分层、遮罩与帧序列",
+      en: "Custom material authoring · SVG parts, masks & frames",
+    },
+    createDocument: createMaterialDemoDocument,
+    createMaterials: createMaterialDemoMaterials,
+    frames: materialDemoFrames,
+    defaultFrame: "running",
+    formatOutput: formatMaterialDemoSummary,
   },
 } satisfies Record<string, DemoCaseDefinition>;
 

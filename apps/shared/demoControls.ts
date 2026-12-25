@@ -5,6 +5,7 @@ import {
   type EditorDocument,
   type EditorModeType,
   type HostAlarms,
+  type MaterialItem,
   type MotionViewer,
 } from "@ek-aiot/2d-editor-core";
 import "./station.css";
@@ -18,6 +19,7 @@ export interface DemoShellProps {
   hostAlarms?: HostAlarms;
   locale: DemoLocale;
   motionViewer: MotionViewer;
+  materials?: MaterialItem[];
 }
 
 export interface DemoFrame {
@@ -31,6 +33,7 @@ export interface DemoCaseDefinition {
   id: string;
   title: { zh: string; en: string };
   createDocument: () => EditorDocument;
+  createMaterials?: () => MaterialItem[];
   frames: Record<string, DemoFrame>;
   defaultFrame: string;
   formatOutput: (values: BindingValues, locale: DemoLocale, hostAlarms?: HostAlarms) => string;

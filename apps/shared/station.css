@@ -175,3 +175,13 @@
   background: #7c2d12;
   color: #ffedd5;
 }
+
+.process-source-badge[data-status="missing"] {
+  background: #7c2d12;
+  color: #ffedd5;
+}
+
+.process-source-badge[data-status="offline"] {
+  background: #1e3a8a;
+  color: #dbeafe;
+}

@@ -6,6 +6,7 @@ import {
   type ReactEditorShellHandle,
 } from "@ek-aiot/2d-editor-react";
 import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
+import { mountMaterialDemoControls } from "../../shared/materialDemoControls";
 import { mountMotionHost, type HostProps } from "../../shared/motionHostControls";
 import { mountProcessDemoControls } from "../../shared/processDemoControls";
 import { getDemoCase } from "../../shared/demoCatalog";
@@ -88,6 +89,37 @@ if (demoParam === "motion-host") {
         getDocument: () => controller.exportDocument(),
         onResetDocument: (next) => {
           controller.resetDocument(next, { lifecycleType: "replace", reason: "process" });
+        },
+        onSetPurpose: (purpose) => {
+          controller.actions.setCanvasPurpose(purpose);
+        },
+      },
+    );
+  } else if (demoParam === "material" && demoCase) {
+    const initialDocument = demoCase.createDocument();
+    const initialMaterials = demoCase.createMaterials?.() ?? [];
+    const controller = createEditorController({ initialDocument });
+    let stage: StageHandle | null = null;
+    mountMaterialDemoControls(
+      root,
+      initialDocument,
+      initialMaterials,
+      (props) =>
+        app.render(
+          <ReactEditorShell
+            controller={controller}
+            onStageHandleChange={(next) => {
+              stage = next;
+            }}
+            {...props}
+          />,
+        ),
+      {
+        getStage: () => stage,
+        getDocument: () => controller.exportDocument(),
+        getMaterials: () => controller.getSnapshot().materials,
+        onResetDocument: (next) => {
+          controller.resetDocument(next, { lifecycleType: "replace", reason: "material" });
         },
         onSetPurpose: (purpose) => {
           controller.actions.setCanvasPurpose(purpose);
