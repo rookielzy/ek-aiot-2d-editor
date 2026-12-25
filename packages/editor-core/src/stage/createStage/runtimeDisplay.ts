@@ -438,7 +438,9 @@ export function createRuntimeDisplay(params: {
     events.exit();
     previousFlow = new WeakMap();
     clock.setRunning(false);
-    for (const overlay of movingFlowOverlays.keys()) overlay.dashOffset(0);
+    for (const render of params.nodeIdToRender.values()) {
+      if (render.flowOverlay instanceof Konva.Line) render.flowOverlay.dashOffset(0);
+    }
     styles.reset();
     rolls.clear();
     sequences.clear();

@@ -267,6 +267,7 @@ export function App() {
               <a href="?demo=motion-host">宿主动效控制</a>
               <a href="?demo=station">智慧冷站 · 模拟</a>
               <a href="?demo=air">空压机站 · 模拟</a>
+              <a href="?demo=water">水处理系统 · 模拟</a>
             </div>
             <button
               className="react-playground__drawer-close"

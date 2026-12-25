@@ -576,6 +576,42 @@ describe("Stage pipe playback", () => {
     bind("b");
     expect(status()).toContain("停止");
   });
+  it("resets stopped pipe dashOffset when rewinding simulation replay", () => {
+    const { handle } = setup();
+    handle.setNodes([
+      pipe("signed", {
+        flowSpeedMode: "signed",
+        flowSpeedBinding: { connectionId: "station", deviceId: "meter", propertyId: "flow" },
+        signedFlow: { fullScale: 100, start: 2, stop: 1 },
+      }),
+    ]);
+    handle.setMode(EditorMode.PREVIEW);
+    const line = overlay(handle.stage, "signed");
+    const frames = [
+      {
+        at: 0,
+        frame: {
+          nodeBindingValues: {},
+          feedbackIssues: {},
+          pipeBindingValues: { signed: { speed: 25 } },
+        },
+      },
+      {
+        at: 1000,
+        frame: {
+          nodeBindingValues: {},
+          feedbackIssues: {},
+          pipeBindingValues: { signed: { speed: 0 } },
+        },
+      },
+    ];
+    handle.seekSimulation(frames, 500);
+    const offsetAt500 = line.dashOffset();
+    expect(offsetAt500).not.toBe(0);
+    handle.seekSimulation(frames, 1200);
+    handle.seekSimulation(frames, 500);
+    expect(line.dashOffset()).toBeCloseTo(offsetAt500);
+  });
   it("exports the current preview phase once and stops on an unmatched direction", async () => {
     const { handle } = setup();
     const { frame, pending } = manualFrames();

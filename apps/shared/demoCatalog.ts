@@ -1,6 +1,11 @@
 import { airStationFrames, createAirStationDocument, formatAirStationSummary } from "./airStation";
 import type { DemoCaseDefinition } from "./demoControls";
 import { createStationDocument, stationFrames } from "./station";
+import {
+  createWaterSystemDocument,
+  formatWaterSystemSummary,
+  waterSystemFrames,
+} from "./waterSystem";
 
 export const demoCases = {
   station: {
@@ -19,6 +24,14 @@ export const demoCases = {
     frames: airStationFrames,
     defaultFrame: "loaded",
     formatOutput: formatAirStationSummary,
+  },
+  water: {
+    id: "water",
+    title: { zh: "水处理系统 · 模拟", en: "Water treatment system · Simulation" },
+    createDocument: createWaterSystemDocument,
+    frames: waterSystemFrames,
+    defaultFrame: "normal",
+    formatOutput: formatWaterSystemSummary,
   },
 } satisfies Record<string, DemoCaseDefinition>;
 
