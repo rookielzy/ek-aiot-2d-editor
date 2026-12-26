@@ -33,9 +33,13 @@ import { useEditorUiRuntime } from "../../../../editorUiRuntimeContext";
 import DataFieldPicker from "../../node/DataFieldPicker.vue";
 import PolicyFields from "../../node/PolicyFields.vue";
 import MotionRuleDetailLayout from "../MotionRuleDetailLayout.vue";
-import type { MotionPreviewRate, MotionRuleDetailMeta } from "../motionUiHelpers";
-
-const NONE_POINT = "__none__";
+import {
+  decodeSelectValue,
+  EMPTY_SELECT_VALUE,
+  encodeSelectValue,
+  type MotionPreviewRate,
+  type MotionRuleDetailMeta,
+} from "../motionUiHelpers";
 
 const props = defineProps<{
   node: NodeInstance;
@@ -113,6 +117,11 @@ function commitDraft(): void {
   if (key === lastCommittedKey) return;
   lastCommittedKey = key;
   store.setRangeFill(props.node.id, nextRule);
+}
+
+function setFieldDraftOnly<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]): void {
+  if (!props.editable) return;
+  draft[key] = value;
 }
 
 function setField<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]): void {
@@ -297,7 +306,10 @@ const waveSpeedNum = computed(() => {
               :disabled="!props.editable"
               :aria-label="labels.waveHeight"
               data-testid="fill-amplitude-slider"
-              @update:model-value="if ($event?.length) setField('amplitude', String($event[0]!));"
+              @update:model-value="
+                if ($event?.length) setFieldDraftOnly('amplitude', String($event[0]!));
+              "
+              @value-commit="if ($event?.length) setField('amplitude', String($event[0]!));"
             />
             <Input
               size="sm"
@@ -329,7 +341,10 @@ const waveSpeedNum = computed(() => {
               :disabled="!props.editable"
               :aria-label="labels.waveSpeed"
               data-testid="fill-speed-slider"
-              @update:model-value="if ($event?.length) setField('speed', String($event[0]!));"
+              @update:model-value="
+                if ($event?.length) setFieldDraftOnly('speed', String($event[0]!));
+              "
+              @value-commit="if ($event?.length) setField('speed', String($event[0]!));"
             />
             <Input
               size="sm"
@@ -530,11 +545,9 @@ const waveSpeedNum = computed(() => {
         <div class="ek-motion-field">
           <label class="ek-motion-field-label" for="ek-meter-point">{{ labels.meterPoint }}</label>
           <Select
-            :model-value="draft.pointId || NONE_POINT"
+            :model-value="encodeSelectValue(draft.pointId)"
             :disabled="!props.editable"
-            @update:model-value="
-              setField('pointId', String($event) === NONE_POINT ? '' : String($event))
-            "
+            @update:model-value="setField('pointId', decodeSelectValue($event))"
           >
             <SelectTrigger
               id="ek-meter-point"
@@ -546,7 +559,7 @@ const waveSpeedNum = computed(() => {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem :value="NONE_POINT">{{ labels.meterNone }}</SelectItem>
+              <SelectItem :value="EMPTY_SELECT_VALUE">{{ labels.meterNone }}</SelectItem>
               <SelectItem v-if="missingPoint" :value="draft.pointId">
                 {{ draft.pointId }}
               </SelectItem>

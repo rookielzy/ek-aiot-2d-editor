@@ -57,7 +57,10 @@ const msg = computed(() => runtime.messages.pipeStyle);
 const labels = computed(() => runtime.messages.sidebar.rotationFeedback);
 
 const geometry = computed(() => props.node.geometryData);
-const flowConfigEnabled = computed(() => props.editable && Boolean(geometry.value?.flowEnabled));
+const isFlowPending = computed(() => Boolean(geometry.value?.flowPending));
+const flowConfigEnabled = computed(
+  () => props.editable && (Boolean(geometry.value?.flowEnabled) || isFlowPending.value),
+);
 const signed = computed(() => geometry.value?.flowSpeedMode === "signed");
 const follow = computed(() => signed.value || geometry.value?.flowSpeedMode === "value");
 const targetKey = computed(() => `node:${props.node.id}`);
@@ -81,6 +84,26 @@ const currentFlowKindLabel = computed(() => {
 function patchGeometry(patch: PipeStylePatch) {
   if (!props.editable || !geometry.value) return { status: "no-op" as const };
   return store.patchPipeGeometryStyle({ id: props.node.id, patch });
+}
+
+function handleDirectionBindingChange(
+  binding: Parameters<typeof patchGeometry>[0]["flowBinding"],
+): void {
+  patchGeometry({
+    flowBinding: binding,
+    flowActiveValues: [],
+    flowReverseValues: [],
+    ...(binding && isFlowPending.value ? { flowEnabled: true, flowPending: undefined } : {}),
+  });
+}
+
+function handleSpeedBindingChange(
+  binding: Parameters<typeof patchGeometry>[0]["flowSpeedBinding"],
+): void {
+  patchGeometry({
+    flowSpeedBinding: binding,
+    ...(binding && isFlowPending.value ? { flowEnabled: true, flowPending: undefined } : {}),
+  });
 }
 
 function patchStyle(patch: Partial<FlowStyle>) {
@@ -173,7 +196,11 @@ const styleDrafts = pathFields(defaultFlowStyle(4)).map(({ key }, index) => {
     @focus-field-handled="emit('focusFieldHandled')"
   >
     <template v-if="geometry">
-      <p v-if="!geometry.flowEnabled" :class="ui.helperText" data-testid="flow-disabled-hint">
+      <p
+        v-if="!geometry.flowEnabled && !isFlowPending"
+        :class="ui.helperText"
+        data-testid="flow-disabled-hint"
+      >
         {{ msg.enableFlowHint }}
       </p>
 
@@ -190,9 +217,7 @@ const styleDrafts = pathFields(defaultFlowStyle(4)).map(({ key }, index) => {
           :key="JSON.stringify(geometry.flowBinding)"
           :binding="geometry.flowBinding"
           :editable="flowConfigEnabled"
-          @change="
-            patchGeometry({ flowBinding: $event, flowActiveValues: [], flowReverseValues: [] })
-          "
+          @change="handleDirectionBindingChange"
         >
           <p :class="ui.helperText">{{ msg.priority }}</p>
           <FlowValues
@@ -275,7 +300,7 @@ const styleDrafts = pathFields(defaultFlowStyle(4)).map(({ key }, index) => {
           speed
           :binding="geometry.flowSpeedBinding"
           :editable="flowConfigEnabled"
-          @change="patchGeometry({ flowSpeedBinding: $event })"
+          @change="handleSpeedBindingChange"
         />
 
         <div class="ek-motion-field">

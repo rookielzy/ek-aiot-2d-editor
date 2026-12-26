@@ -1,3 +1,5 @@
+import type { MotionEventRule } from "@ek-aiot/2d-editor-core";
+
 export const EditorThemeMode = {
   LIGHT: "light",
   DARK: "dark",
@@ -536,6 +538,7 @@ export interface EditorMessages {
     eventTargetWhole: string;
     eventTargetText: string;
     eventTargetIcon: string;
+    eventNames: Record<MotionEventRule["event"], string>;
     openMotionManagerHint: string;
     driverSectionLabel: string;
     driverFeedback: string;
@@ -546,7 +549,6 @@ export interface EditorMessages {
     conditionDialogTitle: string;
     conditionDialogDesc: string;
     editConditionsAction: string;
-    conditionsSummaryClauses: string;
     mappingDialogTitle: string;
     mappingDialogDesc: string;
     editMappingAction: string;
@@ -564,7 +566,6 @@ export interface EditorMessages {
     pivotSectionTitle: string;
     timingSectionTitle: string;
     directionSectionTitle: string;
-    customExtensionLabel: string;
     customNoneOption: string;
     customBindField: string;
     customStaticValue: string;
@@ -590,7 +591,6 @@ export interface EditorMessages {
     previewNumericSample: string;
     previewDirectionSample: string;
     selectPlaceholder: string;
-    colorEnabledLabel: string;
   };
   agentWorkspace: {
     title: string;

@@ -561,4 +561,172 @@ describe("Vue Ticket 05 — All 10 Motion Rule Editors, Wide Expert Dialogs & Ze
       ui.dispose();
     }
   });
+
+  it("unlocks pending pipe flow configuration on monitoring canvases, commits style edits alongside pending siblings, keeps rotation direction/target reachable, preserves empty travel inputs, and shows transform preview controls", async () => {
+    const monitoringDoc = createDoc([
+      createRectNode("r1", {
+        motion: {
+          rotation: {
+            enabled: true,
+            direction: "clockwise",
+            rpm: 30,
+            pivotX: 50,
+            pivotY: 50,
+            parameter: {
+              source: "linear",
+              target: "rpm",
+              propertyId: "speed",
+              inputStart: 0,
+              inputEnd: 100,
+              outputStart: 0,
+              outputEnd: 120,
+              followMs: 0,
+            },
+          },
+          styles: [
+            {
+              id: "s-valid",
+              name: "Running",
+              priority: 50,
+              enabled: true,
+              propertyId: "run",
+              equals: true,
+              fill: "#16a34a",
+            },
+            {
+              id: "s-pending",
+              name: "Pending",
+              priority: 40,
+              enabled: false,
+              propertyId: "",
+              equals: true,
+              fill: "#f59e0b",
+            },
+          ],
+          travel: {
+            mode: "demo",
+            enabled: true,
+            pathId: "p1",
+            offset: 0,
+            end: 100,
+            follow: true,
+            durationMs: 3000,
+            loop: true,
+          },
+          transform: {
+            kind: "breathe",
+            enabled: true,
+            target: "body",
+            periodMs: 1200,
+            alternate: true,
+          },
+        },
+      }),
+      {
+        ...createPipeNode("p1"),
+        geometryData: {
+          ...createPipeNode("p1").geometryData!,
+          flowEnabled: false,
+          flowPending: true,
+        },
+      },
+    ]);
+    monitoringDoc.canvas.motion = { purpose: "monitoring" };
+
+    const ui = await mountShell({ doc: monitoringDoc });
+    try {
+      // 1. Pipe flow pending on monitoring canvas: controls must NOT be deadlocked/disabled!
+      ui.store.setSelectedNodeIds(["p1"]);
+      await settleUi();
+      findTab(ui.shell, "动效")!.click();
+      await settleUi();
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
+      await settleUi();
+      const speedModeTrigger = ui.shell.querySelector<HTMLButtonElement>(
+        '[data-testid="flow-speed-mode-select"]',
+      )!;
+      expect(speedModeTrigger.disabled).toBe(false);
+      expect(ui.shell.querySelector('[data-testid="flow-disabled-hint"]')).toBeNull();
+
+      // 2. Style rule editing succeeds even with pending sibling, and sampleText updates decision readout
+      ui.store.setSelectedNodeIds(["r1"]);
+      await settleUi();
+      findTab(ui.shell, "动效")!.click();
+      await settleUi();
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="style-rule-open-s-valid"]')!.click();
+      await settleUi();
+      const swatchInput = ui.shell
+        .querySelector<HTMLElement>('[data-testid="style-fill-color"]')!
+        .querySelector<HTMLInputElement>("input")!;
+      await setTextInput(swatchInput, "#2563eb");
+      expect(
+        ui.store.exportDocument().nodes[0]?.motion?.styles?.find((s) => s.id === "s-valid")?.fill,
+      ).toBe("#2563eb");
+      const sampleInput = ui.shell.querySelector<HTMLInputElement>(
+        '[data-testid="motion-preview-sample-input"]',
+      )!;
+      await setTextInput(sampleInput, "false");
+      const decisionBefore = ui.shell
+        .querySelector<HTMLElement>("[data-style-decisions]")
+        ?.textContent?.trim();
+      await setTextInput(sampleInput, "true");
+      const decisionAfter = ui.shell
+        .querySelector<HTMLElement>("[data-style-decisions]")
+        ?.textContent?.trim();
+      expect(decisionBefore).not.toBe(decisionAfter);
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-detail-back"]')!.click();
+      await settleUi();
+
+      // 3. Rotation numeric mode keeps direction toggle visible; auto mode keeps rotationTarget reachable in Advanced
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-rotation"]')!
+        .click();
+      await settleUi();
+      expect(ui.shell.querySelector('[data-testid="rotation-direction-segmented"]')).not.toBeNull();
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="rotation-driver-auto"]')!.click();
+      await settleUi();
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-detail-advanced-trigger"]')!
+        .click();
+      await settleUi();
+      expect(
+        ui.shell.querySelector('[data-testid="rotation-select-rotationTarget"]'),
+      ).not.toBeNull();
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-detail-back"]')!.click();
+      await settleUi();
+
+      // 4. PathTravel clearing numeric input preserves empty text instead of snapping back to "0"
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-travel"]')!.click();
+      await settleUi();
+      const durInput = ui.shell.querySelector<HTMLInputElement>(
+        '[data-testid="travel-duration-input"]',
+      )!;
+      await setTextInput(durInput, "");
+      expect(durInput.value).toBe("");
+      expect(durInput.getAttribute("aria-invalid")).toBe("true");
+      await setTextInput(durInput, "1800");
+      expect(ui.store.exportDocument().nodes[0]?.motion?.travel).toMatchObject({
+        durationMs: 1800,
+      });
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-detail-back"]')!.click();
+      await settleUi();
+
+      // 5. BodyTransform shows pause/reset/scope preview controls when previewing on a process canvas
+      ui.store.setCanvasPurpose("process");
+      await settleUi();
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-transform:0"]')!
+        .click();
+      await settleUi();
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-detail-preview-toggle"]')!
+        .click();
+      await settleUi();
+      expect(ui.shell.querySelector('[data-testid="transform-preview-controls"]')).not.toBeNull();
+      expect(ui.shell.querySelector('[data-testid="transform-preview-pause"]')).not.toBeNull();
+      expect(ui.shell.querySelector('[data-testid="transform-preview-reset"]')).not.toBeNull();
+    } finally {
+      ui.dispose();
+    }
+  });
 });

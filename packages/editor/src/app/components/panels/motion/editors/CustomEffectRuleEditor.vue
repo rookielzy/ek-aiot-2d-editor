@@ -25,9 +25,13 @@ import { useEditorScopedStore } from "../../../../../stores/editorStoreContext";
 import { editorUiClassNames as ui } from "../../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../../editorUiRuntimeContext";
 import MotionRuleDetailLayout from "../MotionRuleDetailLayout.vue";
-import type { MotionPreviewRate, MotionRuleDetailMeta } from "../motionUiHelpers";
-
-const NONE_OPTION = "__none__";
+import {
+  decodeSelectValue,
+  EMPTY_SELECT_VALUE,
+  encodeSelectValue,
+  type MotionPreviewRate,
+  type MotionRuleDetailMeta,
+} from "../motionUiHelpers";
 
 interface FieldDraftEntry {
   bound: boolean;
@@ -169,8 +173,8 @@ function commitIfValid(def: MotionEffect, drafts: Record<string, FieldDraftEntry
 
 function handleSelectExtension(raw: unknown): void {
   if (!props.editable) return;
-  const nextKey = String(raw ?? "");
-  if (!nextKey || nextKey === NONE_OPTION) {
+  const nextKey = decodeSelectValue(raw);
+  if (!nextKey) {
     selectedKey.value = "";
     fieldDrafts.value = {};
     return;
@@ -200,6 +204,15 @@ function toggleFieldBind(field: MotionEffect["fields"][number], bound: boolean):
   };
   fieldDrafts.value = nextDrafts;
   commitIfValid(selectedDef.value, nextDrafts);
+}
+
+function updateFieldValueDraftOnly(field: MotionEffect["fields"][number], value: string): void {
+  if (!props.editable || !selectedDef.value) return;
+  const current = fieldDrafts.value[field.key] ?? { bound: false, value: "" };
+  fieldDrafts.value = {
+    ...fieldDrafts.value,
+    [field.key]: { ...current, value },
+  };
 }
 
 function updateFieldValue(field: MotionEffect["fields"][number], value: string): void {
@@ -249,7 +262,7 @@ function sliderStep(field: MotionEffect["fields"][number]): number {
           {{ labels.customEffect }}
         </label>
         <Select
-          :model-value="selectedKey || NONE_OPTION"
+          :model-value="encodeSelectValue(selectedKey)"
           :disabled="!props.editable"
           @update:model-value="handleSelectExtension"
         >
@@ -267,7 +280,7 @@ function sliderStep(field: MotionEffect["fields"][number]): number {
             }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem :value="NONE_OPTION">{{ mp.customNoneOption }}</SelectItem>
+            <SelectItem :value="EMPTY_SELECT_VALUE">{{ mp.customNoneOption }}</SelectItem>
             <SelectItem
               v-for="choice in availableEffects"
               :key="effectKey(choice)"
@@ -348,7 +361,10 @@ function sliderStep(field: MotionEffect["fields"][number]): number {
               :disabled="!props.editable"
               :aria-label="field.label"
               :data-testid="'custom-slider-' + field.key"
-              @update:model-value="if ($event?.length) updateFieldValue(field, String($event[0]!));"
+              @update:model-value="
+                if ($event?.length) updateFieldValueDraftOnly(field, String($event[0]!));
+              "
+              @value-commit="if ($event?.length) updateFieldValue(field, String($event[0]!));"
             />
             <Input
               :id="'ek-custom-param-' + field.key"

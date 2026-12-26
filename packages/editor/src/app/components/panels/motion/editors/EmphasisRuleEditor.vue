@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   changeEmphasis,
   emphasisFields,
@@ -58,6 +58,28 @@ const subOptionLabel = computed(() => {
   return matched ? labels.value[matched[1]] : "";
 });
 const sliderFields = computed(() => (rule.value ? emphasisFields(rule.value) : []));
+const draggingValues = ref<Record<string, number>>({});
+
+watch(rule, () => {
+  draggingValues.value = {};
+});
+
+function displaySliderValue(field: { key: string; value: number }): number {
+  return draggingValues.value[field.key] ?? field.value;
+}
+
+function handleSliderDrag(key: string, values: number[] | undefined): void {
+  if (!props.editable || !values?.length) return;
+  draggingValues.value = { ...draggingValues.value, [key]: values[0]! };
+}
+
+function handleSliderCommit(key: string, values: number[] | undefined): void {
+  if (!props.editable || !values?.length) return;
+  const next = { ...draggingValues.value };
+  delete next[key];
+  draggingValues.value = next;
+  updateEmphasis(key, String(values[0]!));
+}
 
 function updateEmphasis(key: string, value: string): void {
   if (!props.editable || !rule.value) return;
@@ -161,17 +183,18 @@ function updateEmphasis(key: string, value: string): void {
         <div v-for="field in sliderFields" :key="field.key" class="ek-motion-field">
           <div class="ek-motion-field-label">
             <span>{{ labels[field.label] }}</span>
-            <span class="tabular-nums">{{ field.value }}</span>
+            <span class="tabular-nums">{{ displaySliderValue(field) }}</span>
           </div>
           <Slider
-            :model-value="[field.value]"
+            :model-value="[displaySliderValue(field)]"
             :min="field.min"
             :max="field.max"
             :step="field.step"
             :disabled="!props.editable"
             :aria-label="labels[field.label]"
             :data-testid="'emphasis-slider-' + field.key"
-            @update:model-value="if ($event?.length) updateEmphasis(field.key, String($event[0]!));"
+            @update:model-value="handleSliderDrag(field.key, $event)"
+            @value-commit="handleSliderCommit(field.key, $event)"
           />
         </div>
       </section>

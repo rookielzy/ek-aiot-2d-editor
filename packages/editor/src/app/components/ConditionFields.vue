@@ -12,8 +12,7 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import DataFieldPicker from "./panels/node/DataFieldPicker.vue";
-
-const EMPTY_OPTION = "__empty__";
+import { decodeSelectValue, encodeSelectValue } from "./panels/motion/motionUiHelpers";
 
 const props = withDefaults(
   defineProps<{
@@ -29,12 +28,11 @@ const props = withDefaults(
 );
 
 function encodeOption(value: string): string {
-  return value === "" ? EMPTY_OPTION : value;
+  return encodeSelectValue(value);
 }
 
 function decodeOption(value: unknown): string {
-  const str = String(value ?? "");
-  return str === EMPTY_OPTION ? "" : str;
+  return decodeSelectValue(value);
 }
 </script>
 

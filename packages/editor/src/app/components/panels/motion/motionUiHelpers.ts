@@ -56,6 +56,17 @@ import type { EditorMessages } from "../../../../types/ui";
 
 export type MotionPreviewRate = MotionPreview["rate"];
 
+export const EMPTY_SELECT_VALUE = "__empty__";
+
+export function encodeSelectValue(value: string): string {
+  return value === "" ? EMPTY_SELECT_VALUE : value;
+}
+
+export function decodeSelectValue(value: unknown): string {
+  const str = String(value ?? "");
+  return str === EMPTY_SELECT_VALUE ? "" : str;
+}
+
 export interface MotionStatusBadgeMeta {
   readonly variant: NonNullable<BadgeVariants["variant"]>;
   readonly label: string;

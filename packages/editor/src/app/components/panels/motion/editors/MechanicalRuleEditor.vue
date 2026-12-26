@@ -121,6 +121,11 @@ function commitDraft(): void {
   store.setMechanical(props.node.id, nextRule);
 }
 
+function setFieldDraftOnly<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]): void {
+  if (!props.editable) return;
+  draft[key] = value;
+}
+
 function setField<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]): void {
   if (!props.editable) return;
   draft[key] = value;
@@ -299,7 +304,10 @@ const beltSpeedNum = computed(() => {
               :step="1"
               :disabled="!props.editable"
               :aria-label="labels.amplitude"
-              @update:model-value="if ($event?.length) setField('amplitude', String($event[0]!));"
+              @update:model-value="
+                if ($event?.length) setFieldDraftOnly('amplitude', String($event[0]!));
+              "
+              @value-commit="if ($event?.length) setField('amplitude', String($event[0]!));"
             />
             <Input
               size="sm"
@@ -330,7 +338,10 @@ const beltSpeedNum = computed(() => {
               :step="0.1"
               :disabled="!props.editable"
               :aria-label="labels.frequency"
-              @update:model-value="if ($event?.length) setField('frequency', String($event[0]!));"
+              @update:model-value="
+                if ($event?.length) setFieldDraftOnly('frequency', String($event[0]!));
+              "
+              @value-commit="if ($event?.length) setField('frequency', String($event[0]!));"
             />
             <Input
               size="sm"
@@ -383,7 +394,10 @@ const beltSpeedNum = computed(() => {
               :step="5"
               :disabled="!props.editable"
               :aria-label="labels.beltSpeed"
-              @update:model-value="if ($event?.length) setField('beltSpeed', String($event[0]!));"
+              @update:model-value="
+                if ($event?.length) setFieldDraftOnly('beltSpeed', String($event[0]!));
+              "
+              @value-commit="if ($event?.length) setField('beltSpeed', String($event[0]!));"
             />
             <Input
               size="sm"

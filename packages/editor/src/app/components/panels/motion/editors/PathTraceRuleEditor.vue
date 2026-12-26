@@ -125,14 +125,19 @@ function fieldUnit(key: string): string {
           </div>
           <div class="ek-motion-slider-row">
             <Slider
-              :model-value="[field.value.value]"
+              :model-value="[
+                Number.isFinite(Number(draft.value.value))
+                  ? Number(draft.value.value)
+                  : field.value.value,
+              ]"
               :min="field.value.min"
               :max="field.value.max"
               :step="1"
               :disabled="!canEdit"
               :aria-label="labels[key]"
               :data-testid="'trace-slider-' + key"
-              @update:model-value="if ($event?.length) updateTrace({ [key]: $event[0]! });"
+              @update:model-value="if ($event?.length) draft.onInput(String($event[0]!));"
+              @value-commit="if ($event?.length) updateTrace({ [key]: $event[0]! });"
             />
             <Input
               :id="'ek-trace-' + key"

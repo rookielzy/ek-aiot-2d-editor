@@ -86,9 +86,21 @@ watch(
 const rowIndex = computed(() => rows.value.findIndex((item) => item.id === props.styleRuleId));
 const currentRow = computed(() => (rowIndex.value >= 0 ? rows.value[rowIndex.value] : null));
 
+const evaluatedRows = computed(() => {
+  const sample = props.sampleText.trim();
+  if (!sample || rowIndex.value < 0) return rows.value;
+  return editStyle(rows.value, rowIndex.value, "simulated", sample);
+});
+
 const form = computed(() =>
-  styleForm(rows.value, labels.value, bound.value, undefined, props.node.type),
+  styleForm(evaluatedRows.value, labels.value, bound.value, undefined, props.node.type),
 );
+
+const currentRowValid = computed(() => {
+  const row = currentRow.value;
+  if (!row) return true;
+  return styleForm([row], labels.value, bound.value, undefined, props.node.type).valid;
+});
 
 const policyRows = computed(() =>
   currentRow.value ? stylePolicy(currentRow.value, labels.value).rows : [],
@@ -105,20 +117,34 @@ const opacityNumeric = computed(() => {
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
 });
 
-function commitRows(nextRows: StyleFields[]): void {
+function commitCurrentRow(nextRows: StyleFields[]): void {
   if (!props.editable) return;
   rows.value = nextRows;
-  const evaluated = styleForm(nextRows, labels.value, bound.value, undefined, props.node.type);
-  if (!evaluated.valid) return;
-  const key = JSON.stringify(evaluated.saved);
+  const idx = nextRows.findIndex((item) => item.id === props.styleRuleId);
+  const edited = idx >= 0 ? nextRows[idx] : undefined;
+  if (!edited) return;
+  const single = styleForm([edited], labels.value, bound.value, undefined, props.node.type);
+  const savedRule = single.saved[0];
+  if (!single.valid || !savedRule) return;
+
+  const existing = props.node.motion?.styles ?? [];
+  const merged = existing.some((item) => item.id === savedRule.id)
+    ? existing.map((item) => (item.id === savedRule.id ? savedRule : item))
+    : [...existing, savedRule];
+  const key = JSON.stringify(merged);
   if (key === lastCommittedKey) return;
   lastCommittedKey = key;
-  store.setStyleRules(props.node.id, evaluated.saved);
+  store.setStyleRules(props.node.id, merged);
+}
+
+function updateFieldDraftOnly(key: keyof StyleFields, value: string): void {
+  if (!props.editable || rowIndex.value < 0) return;
+  rows.value = editStyle(rows.value, rowIndex.value, key, value);
 }
 
 function updateField(key: keyof StyleFields, value: string): void {
   if (rowIndex.value < 0) return;
-  commitRows(editStyle(rows.value, rowIndex.value, key, value));
+  commitCurrentRow(editStyle(rows.value, rowIndex.value, key, value));
 }
 
 function handlePolicyChange(entry: PolicyRow, choice: string, text?: string): void {
@@ -127,18 +153,25 @@ function handlePolicyChange(entry: PolicyRow, choice: string, text?: string): vo
   const next = rows.value.map((item, i) =>
     i === idx ? { ...item, policies: updatePolicy(item.policies, entry, choice, text) } : item,
   );
-  commitRows(next);
+  commitCurrentRow(next);
 }
 
 function handleIndependentSourceChange(binding: PipeDataFieldBinding | null): void {
   if (rowIndex.value < 0) return;
   const next = form.value.source(rowIndex.value, binding);
-  commitRows(next);
+  commitCurrentRow(next);
 }
 
 function handleRestorePresets(): void {
   if (!props.editable) return;
-  commitRows(form.value.restoreStates());
+  const restored = form.value.restoreStates();
+  rows.value = restored;
+  const evaluated = styleForm(restored, labels.value, bound.value, undefined, props.node.type);
+  if (!evaluated.valid) return;
+  const key = JSON.stringify(evaluated.saved);
+  if (key === lastCommittedKey) return;
+  lastCommittedKey = key;
+  store.setStyleRules(props.node.id, evaluated.saved);
 }
 </script>
 
@@ -618,8 +651,9 @@ function handleRestorePresets(): void {
                 :aria-label="labels.opacity"
                 data-testid="style-opacity-slider"
                 @update:model-value="
-                  if ($event?.length) updateField('opacity', String($event[0]!));
+                  if ($event?.length) updateFieldDraftOnly('opacity', String($event[0]!));
                 "
+                @value-commit="if ($event?.length) updateField('opacity', String($event[0]!));"
               />
               <Input
                 size="sm"
@@ -644,7 +678,7 @@ function handleRestorePresets(): void {
         </p>
       </section>
 
-      <div v-if="!form.valid" class="ek-motion-inline-alert" role="alert">
+      <div v-if="!currentRowValid" class="ek-motion-inline-alert" role="alert">
         <AlertCircle :size="13" class="mt-0.5 shrink-0" aria-hidden="true" />
         <span>{{ labels.invalidStyles }}</span>
       </div>

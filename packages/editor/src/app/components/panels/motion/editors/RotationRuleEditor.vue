@@ -35,6 +35,7 @@ import {
   rotorLabels,
   startConditions,
   triggerChoices,
+  triggerForm,
   updatePolicy,
   type ConditionDraft,
   type DataParameterValue,
@@ -71,9 +72,15 @@ import PolicyFields from "../../node/PolicyFields.vue";
 import ConditionBuilderDialog from "../ConditionBuilderDialog.vue";
 import MappingCurveDialog from "../MappingCurveDialog.vue";
 import MotionRuleDetailLayout from "../MotionRuleDetailLayout.vue";
-import type { MotionPreviewRate, MotionRuleDetailMeta } from "../motionUiHelpers";
+import {
+  decodeSelectValue,
+  EMPTY_SELECT_VALUE,
+  encodeSelectValue,
+  type MotionPreviewRate,
+  type MotionRuleDetailMeta,
+} from "../motionUiHelpers";
 
-const EMPTY_VALUE = "__none__";
+const EMPTY_VALUE = EMPTY_SELECT_VALUE;
 
 const props = defineProps<{
   node: NodeInstance;
@@ -307,8 +314,22 @@ const directionAdvancedControls = computed(() =>
   fields.value.controls.filter((item) => DIRECTION_CONTROL_KEYS.has(item.key)),
 );
 
+const showSpeedInputs = computed(
+  () =>
+    !isMarker.value &&
+    !isValve.value &&
+    draft.value.rotationTarget === "rpm" &&
+    draft.value.parameterSource === "constant",
+);
+const showConstantDirection = computed(
+  () =>
+    !isMarker.value &&
+    !isValve.value &&
+    draft.value.rotationTarget === "rpm" &&
+    draft.value.directionSource === "constant",
+);
 const showSpeedCoreSection = computed(
-  () => !isMarker.value && !isValve.value && draft.value.parameterSource === "constant",
+  () => showSpeedInputs.value || showConstantDirection.value || Boolean(restorePresetRule.value),
 );
 const showParameterInCore = computed(
   () =>
@@ -321,8 +342,24 @@ const showParameterInAdvanced = computed(
   () =>
     !isMarker.value &&
     !isValve.value &&
-    (driverMode.value === "feedback" || driverMode.value === "conditions"),
+    (driverMode.value === "feedback" ||
+      driverMode.value === "conditions" ||
+      (driverMode.value === "auto" && draft.value.rotationTarget === "rpm")),
 );
+
+const activeTriggerLabel = computed(() => {
+  if (!draft.value.conditions || !draft.value.trigger) return labels.value.condition;
+  const tf = triggerForm(
+    draft.value.conditions,
+    draft.value.trigger,
+    labels.value.conditionLocale,
+    () => {},
+  );
+  return (
+    tf?.options.find((opt) => opt.value === draft.value.trigger?.mode)?.label ??
+    labels.value.condition
+  );
+});
 
 function decodeAndCommit(
   next: RotationDraftValues,
@@ -537,14 +574,12 @@ function handleRestorePreset(): void {
   store.setRotationRule(props.node.id, { ...restorePresetRule.value });
 }
 
-function encodeControlVal(val: unknown): string {
-  const s = String(val ?? "");
-  return s === "" ? EMPTY_VALUE : s;
+function encodeControlVal(val: string): string {
+  return encodeSelectValue(val);
 }
 
 function decodeControlVal(val: unknown): string {
-  const s = String(val ?? "");
-  return s === EMPTY_VALUE ? "" : s;
+  return decodeSelectValue(val);
 }
 
 // Mapping curve dialog binding
@@ -615,13 +650,6 @@ function buildRotationMotionPreview(rule: RotationRule): MotionPreview {
       enabled: true,
       feedback: { propertyId: "preview", running: true, offline: false },
     };
-  } else if (
-    (rule.conditions ||
-      rule.feedback ||
-      (rule.parameter && rule.parameter.source !== "constant")) &&
-    !feedbackPending(rule.feedback, true)
-  ) {
-    previewRule = { ...rule, enabled: true };
   } else {
     previewRule = { ...rule, enabled: true };
   }
@@ -955,7 +983,7 @@ onBeforeUnmount(() => {
       <div class="ek-motion-section-title">
         <span>{{ labels.conditionGroups }}</span>
         <Badge :variant="compileConditions(draft.conditions) ? 'live' : 'pending'">
-          {{ draft.trigger?.mode ? draft.trigger.mode : labels.condition }}
+          {{ activeTriggerLabel }}
         </Badge>
       </div>
       <Button
@@ -1087,78 +1115,80 @@ onBeforeUnmount(() => {
         </Button>
       </div>
 
-      <div class="ek-motion-grid-2">
-        <div class="ek-motion-field">
-          <label class="ek-motion-field-label" for="ek-rot-rpm">
-            {{ draft.speedUnit === "seconds" ? labels.period : labels.speed }}
-          </label>
-          <Input
-            id="ek-rot-rpm"
-            size="sm"
-            type="number"
-            min="0"
-            :max="draft.speedUnit === 'perMinute' ? ROTATION_LIMITS.rpm : undefined"
-            step="any"
-            tabular-nums
-            name="rpm"
-            data-focus-field="rpm"
-            data-testid="rotation-rpm-input"
-            :aria-label="msg.rpm"
-            :disabled="!props.editable"
-            :model-value="draft.rpm"
-            @update:model-value="patchDraft({ rpm: $event })"
-          >
-            <template #suffix>{{ speedUnitSuffix }}</template>
-          </Input>
-        </div>
-
-        <div class="ek-motion-field">
-          <label class="ek-motion-field-label" for="ek-rot-speed-unit">
-            {{ labels.speedUnit }}
-          </label>
-          <Select
-            :model-value="draft.speedUnit"
-            :disabled="!props.editable"
-            @update:model-value="
-              patchDraft({
-                speedUnit: String($event) as RotationDraftValues['speedUnit'],
-              })
-            "
-          >
-            <SelectTrigger
-              id="ek-rot-speed-unit"
+      <template v-if="showSpeedInputs">
+        <div class="ek-motion-grid-2">
+          <div class="ek-motion-field">
+            <label class="ek-motion-field-label" for="ek-rot-rpm">
+              {{ draft.speedUnit === "seconds" ? labels.period : labels.speed }}
+            </label>
+            <Input
+              id="ek-rot-rpm"
               size="sm"
-              name="speedUnit"
-              data-testid="rotation-speed-unit"
-              :aria-label="labels.speedUnit"
+              type="number"
+              min="0"
+              :max="draft.speedUnit === 'perMinute' ? ROTATION_LIMITS.rpm : undefined"
+              step="any"
+              tabular-nums
+              name="rpm"
+              data-focus-field="rpm"
+              data-testid="rotation-rpm-input"
+              :aria-label="msg.rpm"
+              :disabled="!props.editable"
+              :model-value="draft.rpm"
+              @update:model-value="patchDraft({ rpm: $event })"
             >
-              <SelectValue>{{ labels[draft.speedUnit] }}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="perMinute">{{ labels.perMinute }}</SelectItem>
-              <SelectItem value="rps">{{ labels.rps }}</SelectItem>
-              <SelectItem value="seconds">{{ labels.seconds }}</SelectItem>
-            </SelectContent>
-          </Select>
+              <template #suffix>{{ speedUnitSuffix }}</template>
+            </Input>
+          </div>
+
+          <div class="ek-motion-field">
+            <label class="ek-motion-field-label" for="ek-rot-speed-unit">
+              {{ labels.speedUnit }}
+            </label>
+            <Select
+              :model-value="draft.speedUnit"
+              :disabled="!props.editable"
+              @update:model-value="
+                patchDraft({
+                  speedUnit: String($event) as RotationDraftValues['speedUnit'],
+                })
+              "
+            >
+              <SelectTrigger
+                id="ek-rot-speed-unit"
+                size="sm"
+                name="speedUnit"
+                data-testid="rotation-speed-unit"
+                :aria-label="labels.speedUnit"
+              >
+                <SelectValue>{{ labels[draft.speedUnit] }}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="perMinute">{{ labels.perMinute }}</SelectItem>
+                <SelectItem value="rps">{{ labels.rps }}</SelectItem>
+                <SelectItem value="seconds">{{ labels.seconds }}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
-      </div>
 
-      <div class="ek-motion-slider-row">
-        <Slider
-          :model-value="[Math.min(sliderMax, speedNumericValue)]"
-          :min="0"
-          :max="sliderMax"
-          :step="sliderStep"
-          :disabled="!props.editable"
-          :aria-label="msg.rotationRange"
-          data-testid="rotation-rpm-slider"
-          @update:model-value="handleSpeedSliderInput"
-          @value-commit="handleSpeedSliderCommit"
-        />
-        <span class="ek-motion-slider-value">{{ draft.rpm || "0" }} {{ speedUnitSuffix }}</span>
-      </div>
+        <div class="ek-motion-slider-row">
+          <Slider
+            :model-value="[Math.min(sliderMax, speedNumericValue)]"
+            :min="0"
+            :max="sliderMax"
+            :step="sliderStep"
+            :disabled="!props.editable"
+            :aria-label="msg.rotationRange"
+            data-testid="rotation-rpm-slider"
+            @update:model-value="handleSpeedSliderInput"
+            @value-commit="handleSpeedSliderCommit"
+          />
+          <span class="ek-motion-slider-value">{{ draft.rpm || "0" }} {{ speedUnitSuffix }}</span>
+        </div>
+      </template>
 
-      <div v-if="draft.directionSource === 'constant'" class="ek-motion-field">
+      <div v-if="showConstantDirection" class="ek-motion-field">
         <span class="ek-motion-field-label">{{ msg.rotationDirection }}</span>
         <div
           class="ek-motion-segmented ek-motion-segmented--2"

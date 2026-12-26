@@ -27,9 +27,13 @@ import { editorUiClassNames as ui } from "../../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../../editorUiRuntimeContext";
 import DataFieldPicker from "../../node/DataFieldPicker.vue";
 import MotionRuleDetailLayout from "../MotionRuleDetailLayout.vue";
-import type { MotionPreviewRate, MotionRuleDetailMeta } from "../motionUiHelpers";
-
-const NONE_OPTION = "__none__";
+import {
+  decodeSelectValue,
+  encodeSelectValue,
+  EMPTY_SELECT_VALUE,
+  type MotionPreviewRate,
+  type MotionRuleDetailMeta,
+} from "../motionUiHelpers";
 
 const props = defineProps<{
   node: NodeInstance;
@@ -62,13 +66,71 @@ const options = computed(() => {
 
 const saved = computed(() => props.node.motion?.travel);
 const draft = reactive<TravelDraft>(createTravelDraft(store.document, props.node.id));
+const numericText = reactive({
+  durationMs: String(draft.durationMs),
+  max: String(draft.max),
+  offset: String(draft.offset),
+  end: String(draft.end),
+});
 let lastCommittedKey = JSON.stringify(saved.value ?? null);
+
+function syncNumericTextFromDraft(): void {
+  numericText.durationMs = String(draft.durationMs);
+  numericText.max = String(draft.max);
+  numericText.offset = String(draft.offset);
+  numericText.end = String(draft.end);
+}
 
 watch(saved, (next) => {
   const key = JSON.stringify(next ?? null);
   if (key === lastCommittedKey) return;
   lastCommittedKey = key;
   Object.assign(draft, createTravelDraft(store.document, props.node.id));
+  syncNumericTextFromDraft();
+});
+
+type NumericDraftKey = "durationMs" | "max" | "offset" | "end";
+
+function updateNumericField(key: NumericDraftKey, raw: string, commit = true): void {
+  if (!props.editable) return;
+  numericText[key] = raw;
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    draft[key] = Number.NaN;
+    return;
+  }
+  const parsed = Number(trimmed);
+  draft[key] = parsed;
+  if (commit && Number.isFinite(parsed)) {
+    commitDraft();
+  }
+}
+
+function isNumericInvalid(key: NumericDraftKey): boolean {
+  const trimmed = numericText[key].trim();
+  if (!trimmed) return true;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return true;
+  if (key === "max") return parsed <= 0;
+  if (key === "durationMs") return parsed < 100 || parsed > 86400000;
+  if (key === "end") return parsed < 0 || parsed > 100;
+  return false;
+}
+
+const currentPathLabel = computed(() => {
+  if (!draft.pathId) {
+    return draft.pathMissing
+      ? `${mp.value.travelMissingPath} · ${saved.value?.pathId ?? "—"}`
+      : mp.value.selectPlaceholder;
+  }
+  const matched = options.value.pathNodes.find((item) => item.id === draft.pathId);
+  return matched ? `${matched.name} · ${matched.id}` : draft.pathId;
+});
+
+const currentConnectionLabel = computed(() => {
+  if (!draft.connectionId) return "—";
+  const matched = options.value.connections.find((item) => item.id === draft.connectionId);
+  return matched ? matched.name : draft.connectionId;
 });
 
 const validation = computed(() => buildTravelRule(draft, saved.value));
@@ -173,11 +235,9 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
       <div class="ek-motion-field">
         <label class="ek-motion-field-label" for="ek-travel-path">{{ mp.travelPathLabel }}</label>
         <Select
-          :model-value="draft.pathId || NONE_OPTION"
+          :model-value="encodeSelectValue(draft.pathId)"
           :disabled="!props.editable || !options.pathNodes.length"
-          @update:model-value="
-            patchDraft({ pathId: String($event) === NONE_OPTION ? '' : String($event) })
-          "
+          @update:model-value="patchDraft({ pathId: decodeSelectValue($event) })"
         >
           <SelectTrigger
             id="ek-travel-path"
@@ -186,10 +246,10 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
             data-testid="travel-path-select"
             :aria-label="mp.travelPathLabel"
           >
-            <SelectValue :placeholder="mp.selectPlaceholder" />
+            <SelectValue :placeholder="mp.selectPlaceholder">{{ currentPathLabel }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem :value="NONE_OPTION">
+            <SelectItem :value="EMPTY_SELECT_VALUE">
               {{
                 draft.pathMissing
                   ? `${mp.travelMissingPath} · ${saved?.pathId ?? "—"}`
@@ -225,8 +285,9 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
             name="travelDuration"
             data-testid="travel-duration-input"
             :disabled="!props.editable"
-            :model-value="String(draft.durationMs)"
-            @update:model-value="patchDraft({ durationMs: Number($event) })"
+            :invalid="isNumericInvalid('durationMs')"
+            :model-value="numericText.durationMs"
+            @update:model-value="updateNumericField('durationMs', $event)"
           >
             <template #suffix>ms</template>
           </Input>
@@ -277,9 +338,9 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
               name="travelMax"
               data-testid="travel-max-input"
               :disabled="!props.editable"
-              :invalid="!(Number.isFinite(draft.max) && draft.max > 0)"
-              :model-value="String(draft.max)"
-              @update:model-value="patchDraft({ max: Number($event) })"
+              :invalid="isNumericInvalid('max')"
+              :model-value="numericText.max"
+              @update:model-value="updateNumericField('max', $event)"
             />
           </div>
         </div>
@@ -320,8 +381,9 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
           name="travelOffset"
           data-testid="travel-offset-input"
           :disabled="!props.editable"
-          :model-value="String(draft.offset)"
-          @update:model-value="patchDraft({ offset: Number($event) })"
+          :invalid="isNumericInvalid('offset')"
+          :model-value="numericText.offset"
+          @update:model-value="updateNumericField('offset', $event)"
         >
           <template #suffix>px</template>
         </Input>
@@ -330,7 +392,7 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
       <div class="ek-motion-field">
         <div class="ek-motion-field-label">
           <span>{{ mp.travelEndLabel }}</span>
-          <span class="tabular-nums">{{ draft.end }}%</span>
+          <span class="tabular-nums">{{ numericText.end || "—" }}%</span>
         </div>
         <div class="ek-motion-slider-row">
           <Slider
@@ -342,7 +404,10 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
             :step="1"
             :disabled="!props.editable"
             :aria-label="mp.travelEndLabel"
-            @update:model-value="if ($event?.length) patchDraft({ end: $event[0]! });"
+            @update:model-value="
+              if ($event?.length) updateNumericField('end', String($event[0]!), false);
+            "
+            @value-commit="if ($event?.length) updateNumericField('end', String($event[0]!), true);"
           />
           <Input
             size="sm"
@@ -354,8 +419,9 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
             class="w-16"
             name="travelEnd"
             :disabled="!props.editable"
-            :model-value="String(draft.end)"
-            @update:model-value="patchDraft({ end: Number($event) })"
+            :invalid="isNumericInvalid('end')"
+            :model-value="numericText.end"
+            @update:model-value="updateNumericField('end', $event)"
           />
         </div>
       </div>
@@ -370,13 +436,9 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
                 {{ mp.travelConnectionLabel }}
               </label>
               <Select
-                :model-value="draft.connectionId || NONE_OPTION"
+                :model-value="encodeSelectValue(draft.connectionId)"
                 :disabled="!props.editable || !options.connections.length"
-                @update:model-value="
-                  patchDraft({
-                    connectionId: String($event) === NONE_OPTION ? '' : String($event),
-                  })
-                "
+                @update:model-value="patchDraft({ connectionId: decodeSelectValue($event) })"
               >
                 <SelectTrigger
                   id="ek-travel-conn"
@@ -384,10 +446,10 @@ const currentPickerBinding = computed<PipeDataFieldBinding | undefined>(() =>
                   data-testid="travel-connection-select"
                   :aria-label="mp.travelConnectionLabel"
                 >
-                  <SelectValue />
+                  <SelectValue>{{ currentConnectionLabel }}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem :value="NONE_OPTION">—</SelectItem>
+                  <SelectItem :value="EMPTY_SELECT_VALUE">—</SelectItem>
                   <SelectItem v-for="conn in options.connections" :key="conn.id" :value="conn.id">
                     {{ conn.name }}
                   </SelectItem>

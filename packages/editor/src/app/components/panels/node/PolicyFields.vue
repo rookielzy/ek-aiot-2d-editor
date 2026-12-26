@@ -9,8 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../../../components/ui/select";
-
-const DEFAULT_CHOICE = "__default__";
+import { decodeSelectValue, encodeSelectValue } from "../motion/motionUiHelpers";
 
 const props = withDefaults(
   defineProps<{
@@ -31,12 +30,11 @@ function fieldName(row: PolicyRow): string {
 }
 
 function encodeChoice(choice: string): string {
-  return choice === "" ? DEFAULT_CHOICE : choice;
+  return encodeSelectValue(choice);
 }
 
 function decodeChoice(value: unknown): string {
-  const str = String(value ?? "");
-  return str === DEFAULT_CHOICE ? "" : str;
+  return decodeSelectValue(value);
 }
 
 function isSubstituteInvalid(row: PolicyRow): boolean {

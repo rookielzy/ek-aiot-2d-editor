@@ -26,52 +26,17 @@ import { useEditorScopedStore } from "../../../../../stores/editorStoreContext";
 import { editorUiClassNames as ui } from "../../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../../editorUiRuntimeContext";
 import MotionRuleDetailLayout from "../MotionRuleDetailLayout.vue";
-import type { MotionPreviewRate, MotionRuleDetailMeta } from "../motionUiHelpers";
+import {
+  decodeSelectValue,
+  EMPTY_SELECT_VALUE,
+  encodeSelectValue,
+  type MotionPreviewRate,
+  type MotionRuleDetailMeta,
+} from "../motionUiHelpers";
 
-const NONE_OPTION = "__none__";
 const SCENE_EVENTS = ["scene-enter", "scene-exit"] as const;
 const LIFECYCLE_EVENTS = ["start", "cycle", "complete", "stop"] as const;
 const RETRIGGER_POLICIES = ["restart", "smooth", "ignore", "merge", "queue", "parallel"] as const;
-
-const EVENT_TEXT_ZH: Record<MotionEventRule["event"], string> = {
-  click: "单击",
-  dblclick: "双击",
-  enter: "移入",
-  leave: "移出",
-  press: "按下",
-  release: "松开",
-  longpress: "长按",
-  focus: "聚焦",
-  blur: "失焦",
-  confirm: "确认",
-  "scene-enter": "场景进场",
-  "scene-exit": "场景退场",
-  start: "开始时",
-  cycle: "循环时",
-  complete: "完成时",
-  stop: "停止时",
-  host: "宿主事件",
-};
-
-const EVENT_TEXT_EN: Record<MotionEventRule["event"], string> = {
-  click: "Click",
-  dblclick: "Double click",
-  enter: "Pointer enter",
-  leave: "Pointer leave",
-  press: "Press",
-  release: "Release",
-  longpress: "Long press",
-  focus: "Focus",
-  blur: "Blur",
-  confirm: "Confirm",
-  "scene-enter": "Scene entrance",
-  "scene-exit": "Scene exit",
-  start: "On start",
-  cycle: "On cycle",
-  complete: "On complete",
-  stop: "On stop",
-  host: "Host event",
-};
 
 const props = defineProps<{
   node: NodeInstance;
@@ -96,7 +61,7 @@ const emit = defineEmits<{
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const mp = computed(() => runtime.messages.motionPanel);
-const eventLabels = computed(() => (runtime.locale === "en-US" ? EVENT_TEXT_EN : EVENT_TEXT_ZH));
+const eventLabels = computed(() => mp.value.eventNames);
 
 const savedEvents = computed(() => props.node.motion?.events ?? []);
 const savedRule = computed(
@@ -530,9 +495,8 @@ const intensityNum = computed(() => {
               :step="0.05"
               :disabled="!props.editable"
               :aria-label="mp.eventIntensityLabel"
-              @update:model-value="
-                if ($event?.length) patchDraft({ intensity: String($event[0]!) });
-              "
+              @update:model-value="if ($event?.length) draft.intensity = String($event[0]!);"
+              @value-commit="if ($event?.length) patchDraft({ intensity: String($event[0]!) });"
             />
           </div>
         </template>
@@ -592,11 +556,9 @@ const intensityNum = computed(() => {
         <div class="ek-motion-field">
           <label class="ek-motion-field-label" for="ek-ev-source">{{ mp.eventSourceLabel }}</label>
           <Select
-            :model-value="draft.sourceId || NONE_OPTION"
+            :model-value="encodeSelectValue(draft.sourceId)"
             :disabled="!props.editable"
-            @update:model-value="
-              patchDraft({ sourceId: String($event) === NONE_OPTION ? '' : String($event) })
-            "
+            @update:model-value="patchDraft({ sourceId: decodeSelectValue($event) })"
           >
             <SelectTrigger
               id="ek-ev-source"
@@ -607,7 +569,7 @@ const intensityNum = computed(() => {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem :value="NONE_OPTION">{{ mp.eventSourceSelf }}</SelectItem>
+              <SelectItem :value="EMPTY_SELECT_VALUE">{{ mp.eventSourceSelf }}</SelectItem>
               <SelectItem v-if="sourceMissing" :value="draft.sourceId">
                 {{ draft.sourceId }}
               </SelectItem>
@@ -759,12 +721,11 @@ const intensityNum = computed(() => {
             {{ mp.eventRetriggerLabel }}
           </label>
           <Select
-            :model-value="draft.retrigger || NONE_OPTION"
+            :model-value="encodeSelectValue(draft.retrigger)"
             :disabled="!props.editable"
             @update:model-value="
               patchDraft({
-                retrigger:
-                  String($event) === NONE_OPTION ? '' : (String($event) as EventDraft['retrigger']),
+                retrigger: decodeSelectValue($event) as EventDraft['retrigger'],
               })
             "
           >
@@ -777,7 +738,7 @@ const intensityNum = computed(() => {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem :value="NONE_OPTION">—</SelectItem>
+              <SelectItem :value="EMPTY_SELECT_VALUE">—</SelectItem>
               <SelectItem v-for="policy in RETRIGGER_POLICIES" :key="policy" :value="policy">
                 {{ retriggerLabelMap[policy] }}
               </SelectItem>

@@ -325,7 +325,7 @@ export async function verifyVueValve(
   await set("closedField", "closed");
   await set("limitSample", "conflict");
   expect(stage.findOne<Konva.Text>(".rotation-feedback")!.text()).toMatch(/矛盾|Conflicting/);
-  await set("closedField", "__none__");
+  await set("closedField", "__empty__");
   expect(stage.findOne(".valve-handle")!.visible()).toBe(false);
   await set("limitSample", "openLimit");
   expect(stage.findOne(".valve-handle")!.rotation()).toBe(90);

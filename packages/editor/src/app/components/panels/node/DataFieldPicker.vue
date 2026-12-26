@@ -19,8 +19,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../../../components/ui/select";
+import {
+  decodeSelectValue,
+  EMPTY_SELECT_VALUE,
+  encodeSelectValue,
+} from "../motion/motionUiHelpers";
 
-const EMPTY_VALUE = "__none__";
+const EMPTY_VALUE = EMPTY_SELECT_VALUE;
 
 const props = defineProps<{
   binding?: PipeDataFieldBinding;
@@ -107,19 +112,11 @@ function toggleChange() {
   draft.value = changing.value ? null : (props.binding ?? null);
 }
 function handleSourceSelect(value: unknown): void {
-  const next = String(value ?? "");
-  draft.value = { connectionId: next === EMPTY_VALUE ? "" : next, deviceId: "" };
+  draft.value = { connectionId: decodeSelectValue(value), deviceId: "" };
 }
 function choose(value: unknown): void {
-  const propertyId = String(value ?? "");
-  if (
-    !props.editable ||
-    !active.value ||
-    !device.value ||
-    !propertyId ||
-    propertyId === EMPTY_VALUE
-  )
-    return;
+  const propertyId = decodeSelectValue(value);
+  if (!props.editable || !active.value || !device.value || !propertyId) return;
   const connectionId = active.value.id;
   const deviceId = device.value;
   draft.value = null;
@@ -180,7 +177,7 @@ function choose(value: unknown): void {
     >
     <Select
       v-if="selection.picking && selection.ready.length > 1"
-      :model-value="active?.id || EMPTY_VALUE"
+      :model-value="encodeSelectValue(active?.id ?? '')"
       :disabled="!editable"
       @update:model-value="handleSourceSelect"
     >

@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { AlertCircle } from "@lucide/vue";
+import { computed, inject, ref, watch } from "vue";
+import { AlertCircle, Pause, Play, RotateCcw } from "@lucide/vue";
 import {
+  MOTION_PREVIEW_SCOPES,
   transformEffects,
   transformFields,
   transformForm,
   transformModes,
   updateTransform,
   type BodyTransform,
+  type MotionPreview,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
 
+import { Button } from "../../../../../components/ui/button";
 import { Input } from "../../../../../components/ui/input";
 import {
   Select,
@@ -23,6 +26,7 @@ import { Slider } from "../../../../../components/ui/slider";
 import { Switch } from "../../../../../components/ui/switch";
 import { useEditorScopedStore } from "../../../../../stores/editorStoreContext";
 import { useEditorUiRuntime } from "../../../../editorUiRuntimeContext";
+import { motionNavigationKey } from "../../../../rotationEditor";
 import IllustrationBlockedNotice from "../../node/IllustrationBlockedNotice.vue";
 import MotionRuleDetailLayout from "../MotionRuleDetailLayout.vue";
 import type { MotionPreviewRate, MotionRuleDetailMeta } from "../motionUiHelpers";
@@ -49,8 +53,41 @@ const emit = defineEmits<{
 
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
-const labels = computed(() => runtime.messages.sidebar.rotationFeedback);
+const nav = inject(motionNavigationKey, null);
+const msg = computed(() => runtime.messages.sidebar);
+const labels = computed(() => msg.value.rotationFeedback);
 const mp = computed(() => runtime.messages.motionPanel);
+
+const previewPaused = ref(false);
+const previewScope = ref<MotionPreview["scope"]>("rule");
+
+watch(
+  () => props.previewing,
+  (active) => {
+    if (!active) {
+      previewPaused.value = false;
+      previewScope.value = "rule";
+    }
+  },
+);
+
+function togglePreviewPause(): void {
+  if (!props.previewing) return;
+  previewPaused.value = !previewPaused.value;
+  nav?.controlIsolatedPreview?.({ paused: previewPaused.value });
+}
+
+function resetPreview(): void {
+  if (!props.previewing) return;
+  nav?.controlIsolatedPreview?.("reset");
+}
+
+function setPreviewScope(scope: MotionPreview["scope"]): void {
+  previewScope.value = scope;
+  if (props.previewing) {
+    nav?.controlIsolatedPreview?.({ scope });
+  }
+}
 
 const effects = computed(() => transformEffects(props.node.motion?.transform));
 const currentEffect = computed(() => effects.value[props.transformIndex]);
@@ -68,6 +105,11 @@ watch(currentEffect, (next) => {
 const isEnabled = computed(() => currentEffect.value?.enabled ?? true);
 const form = computed(() => transformForm(values.value, labels.value, isEnabled.value));
 const availableModes = computed(() => transformModes(values.value.kind, values.value.space));
+
+function patchValuesDraftOnly(patch: Partial<ReturnType<typeof transformFields>>): void {
+  if (!props.editable) return;
+  values.value = { ...values.value, ...patch };
+}
 
 function patchValues(patch: Partial<ReturnType<typeof transformFields>>): void {
   if (!props.editable) return;
@@ -346,7 +388,10 @@ const turnDegNum = computed(() => {
               :step="0.05"
               :disabled="!props.editable"
               :aria-label="labels.min"
-              @update:model-value="if ($event?.length) patchValues({ min: String($event[0]!) });"
+              @update:model-value="
+                if ($event?.length) patchValuesDraftOnly({ min: String($event[0]!) });
+              "
+              @value-commit="if ($event?.length) patchValues({ min: String($event[0]!) });"
             />
             <Input
               size="sm"
@@ -377,7 +422,10 @@ const turnDegNum = computed(() => {
               :step="0.05"
               :disabled="!props.editable"
               :aria-label="labels.max"
-              @update:model-value="if ($event?.length) patchValues({ max: String($event[0]!) });"
+              @update:model-value="
+                if ($event?.length) patchValuesDraftOnly({ max: String($event[0]!) });
+              "
+              @value-commit="if ($event?.length) patchValues({ max: String($event[0]!) });"
             />
             <Input
               size="sm"
@@ -413,8 +461,9 @@ const turnDegNum = computed(() => {
               :disabled="!props.editable"
               :aria-label="labels.degrees"
               @update:model-value="
-                if ($event?.length) patchValues({ degrees: String($event[0]!) });
+                if ($event?.length) patchValuesDraftOnly({ degrees: String($event[0]!) });
               "
+              @value-commit="if ($event?.length) patchValues({ degrees: String($event[0]!) });"
             />
             <Input
               size="sm"
@@ -547,6 +596,50 @@ const turnDegNum = computed(() => {
             <template #suffix>%</template>
           </Input>
         </div>
+      </div>
+    </template>
+
+    <!-- Preview Extra Controls: Scope, Pause/Resume, Reset -->
+    <template v-if="props.previewing" #preview-extra>
+      <div class="flex flex-wrap items-center gap-1.5" data-testid="transform-preview-controls">
+        <div class="ek-motion-segmented ek-motion-segmented--2 flex-1">
+          <button
+            v-for="scope in MOTION_PREVIEW_SCOPES"
+            :key="scope"
+            type="button"
+            class="ek-motion-segmented-btn"
+            :aria-checked="previewScope === scope"
+            :data-testid="'transform-preview-scope-' + scope"
+            @click="setPreviewScope(scope)"
+          >
+            {{ msg[scope] }}
+          </button>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          class="h-7 px-2 text-xs"
+          :name="previewPaused ? 'resumeTransform' : 'pauseTransform'"
+          data-testid="transform-preview-pause"
+          @click="togglePreviewPause"
+        >
+          <Play v-if="previewPaused" :size="12" aria-hidden="true" />
+          <Pause v-else :size="12" aria-hidden="true" />
+          <span>{{ previewPaused ? mp.previewResume : mp.previewPause }}</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          class="h-7 px-2 text-xs"
+          name="resetTransform"
+          data-testid="transform-preview-reset"
+          @click="resetPreview"
+        >
+          <RotateCcw :size="12" aria-hidden="true" />
+          <span>{{ mp.previewReset }}</span>
+        </Button>
       </div>
     </template>
   </MotionRuleDetailLayout>

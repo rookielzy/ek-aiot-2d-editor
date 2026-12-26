@@ -13,20 +13,13 @@ export {
   compileConditions,
   conditionForm,
   conditionValue,
-  draftCondition,
   startConditions,
   type ConditionDraft,
   type ConditionRow,
 } from "./runtime/conditionForm";
 export { evaluateCondition, type MotionCondition, type ConditionLeaf } from "./runtime/conditions";
-export { evaluateTable, parseMappingTable } from "./runtime/parameterMapping";
-export {
-  convertSpeed,
-  curvePoints,
-  readSpeed,
-  timingFields,
-  type TimingValues,
-} from "./runtime/rotationTimingForm";
+export { parseMappingTable } from "./runtime/parameterMapping";
+export { convertSpeed, type TimingValues } from "./runtime/rotationTimingForm";
 export {
   attachMotionMenu,
   createDefaultMotionRule,
@@ -150,14 +143,7 @@ export { deviceStates, chillerStates, evaluateStyleRules } from "./runtime/style
 export { evaluateBodyTransform, transformEffects } from "./runtime/bodyTransform";
 export { createStage } from "./createStage";
 export { stylePolicy } from "./runtime/styleForm";
-export {
-  type PolicyDraft,
-  type PolicyRow,
-  numericPolicy,
-  policyDraft,
-  policyFields,
-  updatePolicy,
-} from "./runtime/policyForm";
+export { type PolicyRow, numericPolicy, updatePolicy } from "./runtime/policyForm";
 export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage/publicTypes";
 export {
   DEFAULT_ROTATION,
