@@ -1,5 +1,5 @@
 import {
-  allowsIllustration,
+  isIllustrativeRotation,
   resolvePartMaterial as partMaterial,
   type CanvasPurpose,
 } from "@ek-aiot/2d-editor-core";
@@ -11,6 +11,7 @@ import {
   supportsStyleRules,
 } from "@ek-aiot/2d-editor-core";
 import { BodyTransformPanel } from "./BodyTransformPanel";
+import { IllustrationBlockedNotice } from "./IllustrationBlockedNotice";
 import { useContext, useLayoutEffect } from "react";
 import {
   feedbackPending,
@@ -22,8 +23,7 @@ import {
 } from "@ek-aiot/2d-editor-core";
 import { useControlDraftSession } from "../../../hooks/useControlDraftSession";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
-import { getCanvasPurposeOption, isIllustrativeRotation } from "../../../utils/canvasPurpose";
-import { MotionNavigation, RotationEditorContext } from "../../RotationDrawer";
+import { RotationEditorContext } from "../../RotationDrawer";
 import { Button } from "../../ui/button";
 import { FieldLabel, HelperText, PanelCard } from "../panelShared";
 import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
@@ -47,13 +47,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
       !bound &&
       !(saved?.parameter?.source !== "constant" && saved?.parameter?.device));
   const editor = useContext(RotationEditorContext)!;
-  const nav = useContext(MotionNavigation);
-  const showIllustrationNotice =
-    !allowsIllustration(purpose) && (saved ? isIllustrativeRotation(saved) : node.type === "rect");
-  const illustrationNoticeText = msg.illustrationBlockedNotice.replace(
-    "{purpose}",
-    getCanvasPurposeOption(purpose, messages.canvasSettings).label,
-  );
+  const isRotationIllustrative = saved ? isIllustrativeRotation(saved) : node.type === "rect";
   const speed = useControlDraftSession({
     targetKey: `node:${node.id}`,
     fieldKey: "motion.rotation.rpm",
@@ -80,24 +74,11 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
     <>
       {(node.type === "rect" || saved) && (
         <>
-          {showIllustrationNotice ? (
-            <div
-              className="ek-motion-notice-bar"
-              role="status"
-              data-testid="illustration-blocked-notice"
-              data-notice-scope="rotation"
-            >
-              <span>{illustrationNoticeText}</span>
-              <button
-                type="button"
-                className="ek-motion-notice-action"
-                data-testid="goto-canvas-purpose"
-                onClick={() => nav?.openCanvasSettings?.()}
-              >
-                {msg.goToCanvasSettings}
-              </button>
-            </div>
-          ) : null}
+          <IllustrationBlockedNotice
+            scope="rotation"
+            visible={isRotationIllustrative}
+            messages={messages}
+          />
           {saved ? (
             <PanelCard className="ek-property-stack">
               <strong>

@@ -4,6 +4,7 @@ import PathEffectPanel from "./node/PathEffectPanel.vue";
 import RangeFillPanel from "./node/RangeFillPanel.vue";
 import MechanicalPanel from "./node/MechanicalPanel.vue";
 import {
+  hasConfiguredPipeFlow,
   mechanicalKinds,
   fillKinds,
   supportsBodyTransform,
@@ -33,7 +34,6 @@ import PipeDataSummaryCard from "./node/PipeDataSummaryCard.vue";
 import PipeStylePanel from "./node/PipeStylePanel.vue";
 import ConnectionRoutePanel from "./node/ConnectionRoutePanel.vue";
 import VisualConnectionPromotionPanel from "./node/VisualConnectionPromotionPanel.vue";
-import { hasConfiguredPipeFlow } from "../../utils/canvasPurpose";
 
 const props = defineProps<{
   selectedBinding?: SelectedBindingTarget;

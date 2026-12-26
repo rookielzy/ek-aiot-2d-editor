@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import {
-  allowsIllustration,
+  isIllustrativeRotation,
   resolvePartMaterial as partMaterial,
-  type CanvasPurpose,
 } from "@ek-aiot/2d-editor-core";
 import StylePanel from "./StylePanel.vue";
 import { rotorLabels, restoredPumpRule, supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import BodyTransformPanel from "./BodyTransformPanel.vue";
+import IllustrationBlockedNotice from "./IllustrationBlockedNotice.vue";
 import { computed, inject, onBeforeUnmount, watch } from "vue";
-import { motionNavigationKey, rotationEditorKey } from "../../../rotationEditor";
+import { rotationEditorKey } from "../../../rotationEditor";
 import { useControlDraftSession } from "../../../composables/useControlDraftSession";
 import {
   ROTATION_LIMITS,
@@ -23,7 +23,6 @@ import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import { Button } from "../../../../components/ui/button";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
-import { getCanvasPurposeOption, isIllustrativeRotation } from "../../../utils/canvasPurpose";
 
 const props = defineProps<{ node: NodeInstance; editable: boolean }>();
 const store = useEditorScopedStore();
@@ -50,17 +49,9 @@ const pending = computed(
 );
 const defaults = computed(() => restoredPumpRule(part.value, saved.value, bound.value));
 const editor = inject(rotationEditorKey)!;
-const nav = inject(motionNavigationKey, null);
-const purpose = computed<CanvasPurpose>(() => store.canvas.motion?.purpose ?? "monitoring");
-const showIllustrationNotice = computed(
-  () =>
-    !allowsIllustration(purpose.value) &&
-    (saved.value ? isIllustrativeRotation(saved.value) : props.node.type === "rect"),
+const isRotationIllustrative = computed(() =>
+  saved.value ? isIllustrativeRotation(saved.value) : props.node.type === "rect",
 );
-const illustrationNoticeText = computed(() => {
-  const label = getCanvasPurposeOption(purpose.value, runtime.messages.canvasSettings).label;
-  return msg.value.illustrationBlockedNotice.replace("{purpose}", label);
-});
 const speed = useControlDraftSession({
   targetKey: computed(() => `node:${props.node.id}`),
   fieldKey: "motion.rotation.rpm",
@@ -84,23 +75,7 @@ function save(rule: RotationRule | null) {
 </script>
 <template>
   <template v-if="node.type === 'rect' || saved">
-    <div
-      v-if="showIllustrationNotice"
-      class="ek-motion-notice-bar"
-      role="status"
-      data-testid="illustration-blocked-notice"
-      data-notice-scope="rotation"
-    >
-      <span>{{ illustrationNoticeText }}</span>
-      <button
-        type="button"
-        class="ek-motion-notice-action"
-        data-testid="goto-canvas-purpose"
-        @click="nav?.openCanvasSettings?.()"
-      >
-        {{ msg.goToCanvasSettings }}
-      </button>
-    </div>
+    <IllustrationBlockedNotice scope="rotation" :visible="isRotationIllustrative" />
     <section v-if="saved" :class="[ui.card, 'ek-property-stack']">
       <strong>{{
         saved.target

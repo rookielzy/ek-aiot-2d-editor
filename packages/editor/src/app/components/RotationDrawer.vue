@@ -7,6 +7,7 @@ import ConditionFields from "./ConditionFields.vue";
 import { triggerForm, conditionForm } from "@ek-aiot/2d-editor-core";
 import PolicyFields from "./panels/node/PolicyFields.vue";
 import MotionFieldPicker from "./panels/node/MotionFieldPicker.vue";
+import IllustrationBlockedNotice from "./panels/node/IllustrationBlockedNotice.vue";
 import { useDeviceEndpoint } from "../composables/useDeviceEndpoint";
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import {
@@ -516,18 +517,16 @@ function resume() {
             @input="editor.change({ [key]: ($event.target as HTMLInputElement).value })"
           />
         </label>
-        <p
-          v-if="
+        <IllustrationBlockedNotice
+          scope="rotation-drawer"
+          :visible="
             !numeric &&
             draft.values.directionSource === 'constant' &&
             !feedback &&
-            !draft.values.conditions &&
-            !allowsIllustration(store.canvas.motion?.purpose)
+            !draft.values.conditions
           "
-          :class="ui.helperText"
-        >
-          {{ msg.rotationHint }}
-        </p>
+          @before-navigate="editor.requestClose()"
+        />
       </div>
       <div v-if="draft.preview" class="ek-rotation-actions">
         <span :class="ui.helperText">{{ msg.previewSource }}</span>

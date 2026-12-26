@@ -10,6 +10,7 @@ import type { NodeInstance } from "@ek-aiot/2d-editor-core";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
+import IllustrationBlockedNotice from "./IllustrationBlockedNotice.vue";
 const props = defineProps<{ node: NodeInstance; editable: boolean }>();
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
@@ -38,6 +39,7 @@ function change(key: string, event: Event) {
       </select></label
     >
     <template v-if="rule">
+      <IllustrationBlockedNotice scope="emphasis" />
       <p class="text-xs">{{ labels.emphasisHint }}</p>
       <label v-if="option" class="flex items-center justify-between"
         >{{ labels[emphasisKinds[rule.kind]] }}

@@ -1,4 +1,4 @@
-import { allowsIllustration, type CanvasPurpose } from "@ek-aiot/2d-editor-core";
+import { allowsIllustration } from "@ek-aiot/2d-editor-core";
 import { useSyncExternalStore, useContext, useLayoutEffect, useState } from "react";
 import {
   MOTION_PREVIEW_SCOPES,
@@ -11,10 +11,10 @@ import {
   transformForm,
 } from "@ek-aiot/2d-editor-core";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
-import { getCanvasPurposeOption } from "../../../utils/canvasPurpose";
-import { MotionNavigation, RotationEditorContext } from "../../RotationDrawer";
+import { RotationEditorContext } from "../../RotationDrawer";
 import { Button } from "../../ui/button";
 import { FieldLabel, PanelCard } from "../panelShared";
+import { IllustrationBlockedNotice } from "./IllustrationBlockedNotice";
 import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
 
 export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPanelProps) {
@@ -22,13 +22,6 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
   const { document } = useEditorSnapshot();
   const msg = messages.sidebar;
   const editor = useContext(RotationEditorContext)!;
-  const nav = useContext(MotionNavigation);
-  const purpose: CanvasPurpose = document.canvas.motion?.purpose ?? "monitoring";
-  const illustrationBlocked = !allowsIllustration(purpose);
-  const illustrationNoticeText = msg.illustrationBlockedNotice.replace(
-    "{purpose}",
-    getCanvasPurposeOption(purpose, messages.canvasSettings).label,
-  );
   const preview = useSyncExternalStore(
     editor.subscribe,
     editor.getTransformPreview,
@@ -227,24 +220,11 @@ export function BodyTransformPanel({ node, editable, messages }: NodeIdentityPan
             </div>
           </div>
         )}
-        {illustrationBlocked ? (
-          <div
-            className="ek-motion-notice-bar"
-            role="status"
-            data-testid="illustration-blocked-notice"
-            data-notice-scope="transform"
-          >
-            <span>{illustrationNoticeText}</span>
-            <button
-              type="button"
-              className="ek-motion-notice-action"
-              data-testid="goto-canvas-purpose"
-              onClick={() => nav?.openCanvasSettings?.()}
-            >
-              {msg.goToCanvasSettings}
-            </button>
-          </div>
-        ) : null}
+        <IllustrationBlockedNotice
+          scope="transform"
+          visible={effects.length > 0}
+          messages={messages}
+        />
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"

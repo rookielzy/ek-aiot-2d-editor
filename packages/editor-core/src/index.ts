@@ -151,7 +151,26 @@ export {
   type RotationEditor,
 } from "./runtime/rotationDraft";
 export { signedFlowFields } from "./runtime/signedFlow";
-export { resolvePipeFlowState, resolvePipeFlowVelocity } from "./runtime/pipeFlow";
+export {
+  DEFAULT_PIPE_FLOW_SPEED,
+  resolvePipeFlowState,
+  resolvePipeFlowVelocity,
+} from "./runtime/pipeFlow";
+export {
+  CANVAS_PURPOSE_VALUES,
+  canvasPurposeBadgeTone,
+  hasConfiguredPipeFlow,
+  isCanvasPurpose,
+  isIllustrativeRotation,
+  projectPipeDataSummary,
+  type CanvasPurposeBadgeTone,
+  type PipeBindingStatusCode,
+  type PipeDataSummary,
+  type PipeDirectionSummary,
+  type PipeFlowSummaryOverallStatus,
+  type PipeSpeedSummary,
+  type ProjectPipeDataSummaryInput,
+} from "./runtime/motionPolicySummary";
 export { DEFAULT_STAGE_UI_MESSAGES, DEFAULT_STAGE_UI_THEME } from "./stage/createStage/constants";
 export * from "./headless";
 

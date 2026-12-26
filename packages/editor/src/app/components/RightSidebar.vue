@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { SelectedBindingTarget } from "@ek-aiot/2d-editor-core";
-import { motionNavigationKey } from "../rotationEditor";
-import { computed, inject, nextTick, provide, ref, watch } from "vue";
+import { computed, inject, provide, ref, watch } from "vue";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
+import { canvasSettingsNavigationKey } from "../canvasSettingsNavigation";
 import { useEditorUiRuntime } from "../editorUiRuntimeContext";
+import { motionNavigationKey } from "../rotationEditor";
 import CanvasSettingsPanel from "./panels/CanvasSettingsPanel.vue";
 import NodePropertiesPanel from "./panels/NodePropertiesPanel.vue";
 
@@ -15,8 +16,8 @@ const props = withDefaults(
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const messages = computed(() => runtime.messages);
-const sidebarRef = ref<HTMLElement | null>(null);
 const activeTab = ref(store.selectedNodeIds.length ? "selection" : "canvas");
+const pendingFocusPurposeNonce = ref(0);
 watch(
   () => JSON.stringify(store.selectedNodeIds),
   () => {
@@ -24,25 +25,21 @@ watch(
   },
 );
 const nav = inject(motionNavigationKey, null);
+const canvasNav = inject(canvasSettingsNavigationKey, null);
 
 function focusCanvasPurpose(): void {
   activeTab.value = "canvas";
-  void nextTick(() => {
-    const trigger = sidebarRef.value?.querySelector<HTMLElement>(
-      '[data-testid="canvas-purpose-select"]',
-    );
-    trigger?.scrollIntoView?.({ block: "nearest" });
-    trigger?.focus();
-  });
+  pendingFocusPurposeNonce.value += 1;
 }
 
-if (!nav?.openCanvasSettings) {
-  provide(motionNavigationKey, {
-    request: nav?.request ?? ref(undefined),
-    publisher: nav?.publisher,
-    inspect: nav?.inspect,
-    open: nav?.open ?? (() => undefined),
-    openCanvasSettings: focusCanvasPurpose,
+if (!canvasNav) {
+  const localRequest = ref(0);
+  provide(canvasSettingsNavigationKey, {
+    request: localRequest,
+    openCanvasSettings: () => {
+      localRequest.value += 1;
+      focusCanvasPurpose();
+    },
   });
 }
 
@@ -53,7 +50,7 @@ watch(
   },
 );
 watch(
-  () => nav?.canvasSettingsRequest?.value,
+  () => canvasNav?.request.value,
   (nonce) => {
     if (nonce && nonce > 0) focusCanvasPurpose();
   },
@@ -68,7 +65,6 @@ watch(
 
 <template>
   <aside
-    ref="sidebarRef"
     :aria-label="messages.sidebar.title"
     :class="[
       'ek-properties-sidebar',
@@ -86,7 +82,12 @@ watch(
         :hidden="activeTab !== 'canvas'"
         class="ek-properties-content"
       >
-        <CanvasSettingsPanel v-if="activeTab === 'canvas'" :editable="editable" />
+        <CanvasSettingsPanel
+          v-if="activeTab === 'canvas'"
+          :editable="editable"
+          :focus-purpose-nonce="pendingFocusPurposeNonce"
+          @focus-purpose-handled="pendingFocusPurposeNonce = 0"
+        />
       </TabsContent>
       <TabsContent
         value="selection"

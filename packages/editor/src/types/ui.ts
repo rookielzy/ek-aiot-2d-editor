@@ -534,6 +534,10 @@ export interface EditorMessages {
     purposeProcessDesc: string;
     purposeTrainingDesc: string;
     purposeMixedDesc: string;
+    purposeMonitoringTag: string;
+    purposeProcessTag: string;
+    purposeTrainingTag: string;
+    purposeMixedTag: string;
     purposeOpenInSettings: string;
     purposeToolbarAria: string;
     sizeMode: string;

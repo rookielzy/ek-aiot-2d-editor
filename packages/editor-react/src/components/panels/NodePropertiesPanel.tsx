@@ -1,6 +1,11 @@
 import { RangeFillPanel } from "./node/RangeFillPanel";
 import { MechanicalPanel } from "./node/MechanicalPanel";
-import { mechanicalKinds, fillKinds, supportsTrace } from "@ek-aiot/2d-editor-core";
+import {
+  hasConfiguredPipeFlow,
+  mechanicalKinds,
+  fillKinds,
+  supportsTrace,
+} from "@ek-aiot/2d-editor-core";
 import { EmphasisPanel } from "./node/EmphasisPanel";
 import { PathEffectPanel } from "./node/PathEffectPanel";
 import { MotionPicker } from "./MotionPicker";
@@ -36,7 +41,6 @@ import { PipeStylePanel } from "./node/PipeStylePanel";
 import { VisualConnectionPromotionPanel } from "./node/VisualConnectionPromotionPanel";
 import { ConnectionRoutePanel } from "./node/ConnectionRoutePanel";
 import { HelperText, PanelCard, PanelSectionTitle } from "./panelShared";
-import { hasConfiguredPipeFlow } from "../../utils/canvasPurpose";
 
 export type NodePropertiesPanelProps = {
   selectedBinding?: SelectedBindingTarget;

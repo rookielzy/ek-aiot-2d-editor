@@ -346,14 +346,21 @@ describe("Vue Ticket 03 — Canvas Purpose Rehoming & Toolbar Badge", () => {
       await flushUi();
       expect(ui.shell.querySelector('[data-testid="illustration-blocked-notice"]')).toBeNull();
 
-      // Switch back to "monitoring" and select data-driven pump -> rotation card must NOT show blocked-illustration notice
+      // Switch back to "monitoring" and select data-driven pump (no transform) -> zero blocked-illustration notices
       ui.store.setCanvasPurpose("monitoring");
       ui.store.setSelectedNodeIds(["p1"]);
       await flushUi();
       findTab(ui.shell, "动效")!.click();
       await flushUi();
       expect(ui.shell.querySelector('select[name="purpose"]')).toBeNull();
-      expect(ui.shell.querySelector('[data-notice-scope="rotation"]')).toBeNull();
+      expect(ui.shell.querySelector('[data-testid="illustration-blocked-notice"]')).toBeNull();
+
+      // Adding local emphasis triggers the blocked-illustration notice on emphasis panel
+      const emphasisSelect = ui.shell.querySelector<HTMLSelectElement>('select[name="emphasis"]')!;
+      emphasisSelect.value = "glow";
+      emphasisSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await flushUi();
+      expect(ui.shell.querySelector('[data-notice-scope="emphasis"]')).not.toBeNull();
     } finally {
       ui.dispose();
     }
@@ -378,6 +385,26 @@ describe("Vue Ticket 03 — Canvas Purpose Rehoming & Toolbar Badge", () => {
       );
       expect(popover).not.toBeNull();
       expect(ui.shell.contains(popover!)).toBe(true);
+      // Localized policy tags instead of raw enum literals
+      expect(popover!.textContent).toContain("实测驱动");
+      expect(popover!.textContent).toContain("允许示意");
+      expect(popover!.textContent).not.toContain("monitoring");
+
+      // Roving tabindex & ArrowDown keyboard navigation inside radiogroup
+      const monitoringOption = popover!.querySelector<HTMLButtonElement>(
+        '[data-purpose="monitoring"]',
+      )!;
+      const processOption = popover!.querySelector<HTMLButtonElement>('[data-purpose="process"]')!;
+      expect(monitoringOption.tabIndex).toBe(0);
+      expect(processOption.tabIndex).toBe(-1);
+      monitoringOption.focus();
+      monitoringOption.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+      );
+      await flushUi();
+      expect(ui.store.exportDocument().canvas.motion?.purpose).toBe("process");
+      expect(document.activeElement).toBe(processOption);
+      expect(processOption.tabIndex).toBe(0);
 
       // Pick "mixed"
       const mixedBtn = popover!.querySelector<HTMLButtonElement>('[data-purpose="mixed"]')!;
@@ -387,7 +414,8 @@ describe("Vue Ticket 03 — Canvas Purpose Rehoming & Toolbar Badge", () => {
       expect(trigger.textContent).toContain("混合场景");
       expect(trigger.querySelector(".ek-ui-badge--secondary")).not.toBeNull();
 
-      // Undo reverts back to monitoring
+      // Undo reverts back to process, second undo back to monitoring
+      ui.store.undo();
       ui.store.undo();
       await flushUi();
       expect(ui.store.exportDocument().canvas.motion?.purpose ?? "monitoring").toBe("monitoring");
@@ -404,7 +432,7 @@ describe("Vue Ticket 03 — Canvas Purpose Rehoming & Toolbar Badge", () => {
       await flushUi();
       expect(trigger.querySelector(".ek-ui-badge--simulated")).not.toBeNull();
 
-      // Reopen popover and click "Open in Canvas Settings" while a node is selected
+      // Reopen popover and click "Open in Canvas Settings" while a node is selected -> focuses select (not trigger!)
       ui.store.setSelectedNodeIds(["n1"]);
       await flushUi();
       expect(findTab(ui.shell, "属性")?.getAttribute("aria-selected")).toBe("true");
@@ -415,6 +443,10 @@ describe("Vue Ticket 03 — Canvas Purpose Rehoming & Toolbar Badge", () => {
         .click();
       await flushUi();
       expect(findTab(ui.shell, "画布设置")?.getAttribute("aria-selected")).toBe("true");
+      const purposeSelect = ui.shell.querySelector<HTMLButtonElement>(
+        '[data-testid="canvas-purpose-select"]',
+      )!;
+      expect(document.activeElement).toBe(purposeSelect);
 
       // Preview / readOnly mode renders read-only Badge (not editable trigger)
       ui.state.mode = EditorMode.PREVIEW;

@@ -4,6 +4,7 @@ import { ConditionFields } from "./ConditionFields";
 import { triggerForm, conditionForm } from "@ek-aiot/2d-editor-core";
 import { PolicyFields } from "./panels/node/PolicyFields";
 import { SourcePicker, DataFieldPicker } from "./panels/node/DataFieldPicker";
+import { IllustrationBlockedNotice } from "./panels/node/IllustrationBlockedNotice";
 import { useDeviceEndpoint } from "../hooks/useDataSourcesService";
 import { useDataSourcesContext } from "../dataSources/DataSourcesContext";
 import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
@@ -28,11 +29,9 @@ import { FieldLabel, HelperText } from "./panels/panelShared";
 export const MotionNavigation = createContext<{
   english?: boolean;
   request?: import("@ek-aiot/2d-editor-core").MotionRequest;
-  canvasSettingsRequest?: number;
   publisher?: import("@ek-aiot/2d-editor-core").MaterialPublisher;
   inspect?: (id: string) => void;
   open: (id: string, propertyId?: string) => void;
-  openCanvasSettings?: () => void;
 } | null>(null);
 export const RotationEditorContext = createContext<RotationEditor | null>(null);
 
@@ -552,13 +551,14 @@ export function RotationDrawer({
                 />
               </label>
             ))}
-            {!numeric &&
-              values.directionSource === "constant" &&
-              !feedback &&
-              !values.conditions &&
-              !allowsIllustration(doc.canvas.motion?.purpose) && (
-                <HelperText>{msg.rotationHint}</HelperText>
-              )}
+            <IllustrationBlockedNotice
+              scope="rotation-drawer"
+              visible={
+                !numeric && values.directionSource === "constant" && !feedback && !values.conditions
+              }
+              messages={messages}
+              onBeforeNavigate={editor.requestClose}
+            />
           </div>
           {preview && (
             <div className="ek-rotation-actions">

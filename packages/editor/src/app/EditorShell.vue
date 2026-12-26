@@ -131,6 +131,7 @@ import {
 import RotationDrawer from "./components/RotationDrawer.vue";
 import { attachMotionMenu, motionAvailable } from "@ek-aiot/2d-editor-core";
 import { motionNavigationKey, rotationEditorKey } from "./rotationEditor";
+import { canvasSettingsNavigationKey } from "./canvasSettingsNavigation";
 import UnderlayPageDialog from "./components/panels/UnderlayPageDialog.vue";
 import { useDataSourcesService } from "./composables/useDataSourcesService";
 import { useGlobalHotkeys } from "./composables/useGlobalHotkeys";
@@ -964,6 +965,10 @@ const diagnosticNodes = computed(() =>
 function inspectRule(id: string) {
   inspectId.value = id;
 }
+provide(canvasSettingsNavigationKey, {
+  request: canvasSettingsRequest,
+  openCanvasSettings,
+});
 provide(motionNavigationKey, {
   publisher: {
     canPublish: (family) => editable.value && !!props.canPublishMaterial?.(family),
@@ -976,8 +981,6 @@ provide(motionNavigationKey, {
   },
   open: openMotion,
   request: motionRequest,
-  canvasSettingsRequest,
-  openCanvasSettings,
   inspect: inspectRule,
 });
 watch(

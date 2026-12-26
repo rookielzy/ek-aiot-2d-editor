@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   formatUnderlayImportError,
   formatUnderlayImportNotice,
+  isCanvasPurpose,
   type CanvasPurpose,
 } from "@ek-aiot/2d-editor-core";
 import { parseFiniteNumber } from "../../../utils/numberInput";
@@ -20,15 +21,38 @@ import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import { CanvasSizeMode } from "../../../types/schema";
 import { useControlDraftSession } from "../../composables/useControlDraftSession";
-import {
-  getCanvasPurposeOption,
-  isCanvasPurpose,
-  listCanvasPurposeOptions,
-} from "../../utils/canvasPurpose";
+import { getCanvasPurposeOption, listCanvasPurposeOptions } from "../../utils/canvasPurpose";
 
-const props = defineProps<{
-  editable: boolean;
+const props = withDefaults(
+  defineProps<{
+    editable: boolean;
+    focusPurposeNonce?: number;
+  }>(),
+  {
+    focusPurposeNonce: 0,
+  },
+);
+
+const emit = defineEmits<{
+  focusPurposeHandled: [];
 }>();
+
+const purposeSelectTriggerRef = ref<{ $el?: unknown } | null>(null);
+watch(
+  () => props.focusPurposeNonce,
+  (nonce) => {
+    if (!nonce || nonce <= 0) return;
+    void nextTick(() => {
+      const el = purposeSelectTriggerRef.value?.$el;
+      if (el instanceof HTMLElement) {
+        el.scrollIntoView?.({ block: "nearest" });
+        el.focus();
+      }
+      emit("focusPurposeHandled");
+    });
+  },
+  { immediate: true },
+);
 
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
@@ -283,6 +307,7 @@ function onCanvasPurposeChange(value: unknown): void {
           @update:model-value="onCanvasPurposeChange"
         >
           <SelectTrigger
+            ref="purposeSelectTriggerRef"
             size="sm"
             data-testid="canvas-purpose-select"
             :aria-label="canvasSettingsMessages.canvasPurposeLabel"

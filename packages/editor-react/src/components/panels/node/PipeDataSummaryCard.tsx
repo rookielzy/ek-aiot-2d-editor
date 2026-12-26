@@ -1,9 +1,10 @@
+import { useCallback, useSyncExternalStore } from "react";
 import {
-  projectPipeFields,
-  resolvePipeFieldSelection,
+  projectPipeDataSummary,
   type DeepReadonly,
   type NodeInstance,
-  type PipeDataFieldBinding,
+  type PipeBindingStatusCode,
+  type PipeFlowSummaryOverallStatus,
 } from "@ek-aiot/2d-editor-core";
 
 import { useDataSourcesContext } from "../../../dataSources/DataSourcesContext";
@@ -12,129 +13,71 @@ import type { ReactEditorMessages } from "../../../i18n/messages";
 import { Badge, type BadgeProps } from "../../ui/badge";
 import { Button } from "../../ui/button";
 
-const DEFAULT_FLOW_SPEED = 120;
-
 export type PipeDataSummaryCardProps = {
   node: DeepReadonly<NodeInstance>;
   messages: ReactEditorMessages;
   onOpenMotion: () => void;
 };
 
-type BindingRowSummary = {
-  readonly bound: boolean;
-  readonly targetText: string;
-  readonly statusLabel: string;
-  readonly statusVariant: NonNullable<BadgeProps["variant"]>;
-  readonly hasError: boolean;
-  readonly hasWarning: boolean;
-};
+const NOOP_SUBSCRIBE = () => () => undefined;
 
 export function PipeDataSummaryCard({ node, messages, onOpenMotion }: PipeDataSummaryCardProps) {
   const snapshot = useEditorSnapshot();
   const { service } = useDataSourcesContext();
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => (service ? service.subscribe(onStoreChange) : NOOP_SUBSCRIBE()),
+    [service],
+  );
+  const getServiceState = useCallback(() => service?.getState() ?? null, [service]);
+  useSyncExternalStore(subscribe, getServiceState, getServiceState);
+
   const msg = messages.pipeStyle;
   const ds = messages.dataSources;
   const geometry = node.geometryData;
   if (!geometry) return null;
 
-  const connections = Object.values(snapshot.document.dataSources.connections);
+  const summary = projectPipeDataSummary({
+    geometry,
+    connections: Object.values(snapshot.document.dataSources.connections),
+    service,
+    runningStatusLabel: ds.runningStatusLabel,
+  });
 
-  function summarizeBinding(
-    binding: DeepReadonly<PipeDataFieldBinding> | undefined,
-    requireNumeric: boolean,
-  ): BindingRowSummary | null {
-    if (!binding) return null;
-    const selection = resolvePipeFieldSelection(connections, binding, null);
-    const { field } = projectPipeFields(
-      service,
-      binding,
-      binding.connectionId,
-      binding.deviceId,
-      ds.runningStatusLabel,
-    );
-    const connectionLabel = selection.saved?.name ?? binding.connectionId;
-    const deviceLabel =
-      service?.getDeviceName(binding.connectionId, binding.deviceId) || binding.deviceId;
-    const fieldLabel = field?.label ?? binding.propertyId;
-    const targetText = [connectionLabel, deviceLabel, fieldLabel].join(" / ");
-
-    const hasSample = Boolean(service?.getEditRealtimeSample(binding.connectionId));
-    if (selection.missingSource) {
-      return {
-        bound: true,
-        targetText,
-        statusLabel: msg.summarySourceMissing,
-        statusVariant: "error",
-        hasError: true,
-        hasWarning: false,
-      };
+  function overallBadge(status: PipeFlowSummaryOverallStatus): {
+    label: string;
+    variant: NonNullable<BadgeProps["variant"]>;
+  } {
+    switch (status) {
+      case "issue":
+        return { label: msg.summaryStatusIssue, variant: "error" };
+      case "flow_off":
+        return { label: msg.summaryStatusFlowOff, variant: "secondary" };
+      case "pending":
+        return { label: msg.summaryStatusPending, variant: "pending" };
+      case "live":
+        return { label: msg.summaryStatusLive, variant: "live" };
+      case "illustrative":
+        return { label: msg.summaryStatusIllustrative, variant: "simulated" };
     }
-    if (hasSample && !field) {
-      return {
-        bound: true,
-        targetText,
-        statusLabel: msg.summaryFieldMissing,
-        statusVariant: "error",
-        hasError: true,
-        hasWarning: false,
-      };
-    }
-    if (requireNumeric && field && field.valueType !== "number") {
-      return {
-        bound: true,
-        targetText,
-        statusLabel: msg.summarySpeedNonNumeric,
-        statusVariant: "pending",
-        hasError: false,
-        hasWarning: true,
-      };
-    }
-    return {
-      bound: true,
-      targetText,
-      statusLabel: msg.summaryBound,
-      statusVariant: "live",
-      hasError: false,
-      hasWarning: false,
-    };
   }
 
-  const speedMode = geometry.flowSpeedMode ?? "fixed";
-  const isSigned = speedMode === "signed";
-  const isFollowSpeed = speedMode === "value" || speedMode === "signed";
-  const directionSummary = summarizeBinding(geometry.flowBinding, false);
-  const speedSummary = summarizeBinding(geometry.flowSpeedBinding, true);
-
-  const speedModeLabel =
-    speedMode === "signed"
-      ? msg.signedFlow.mode
-      : speedMode === "value"
-        ? msg.speedModeValue
-        : msg.speedModeFixed;
-
-  const fixedSpeedText = msg.summaryFixedSpeed.replace(
-    "{speed}",
-    String(geometry.flowSpeed ?? DEFAULT_FLOW_SPEED),
-  );
-
-  let overallStatus: { label: string; variant: NonNullable<BadgeProps["variant"]> };
-  if (directionSummary?.hasError || speedSummary?.hasError) {
-    overallStatus = { label: msg.summaryStatusIssue, variant: "error" };
-  } else if (!geometry.flowEnabled) {
-    overallStatus = { label: msg.summaryStatusFlowOff, variant: "secondary" };
-  } else if (
-    geometry.flowPending ||
-    (isFollowSpeed && !geometry.flowSpeedBinding) ||
-    speedSummary?.hasWarning
-  ) {
-    overallStatus = { label: msg.summaryStatusPending, variant: "pending" };
-  } else if (geometry.flowBinding || geometry.flowSpeedBinding) {
-    overallStatus = { label: msg.summaryStatusLive, variant: "live" };
-  } else {
-    overallStatus = { label: msg.summaryStatusIllustrative, variant: "simulated" };
+  function bindingBadge(status: PipeBindingStatusCode): {
+    label: string;
+    variant: NonNullable<BadgeProps["variant"]>;
+  } {
+    switch (status) {
+      case "missing_source":
+        return { label: msg.summarySourceMissing, variant: "error" };
+      case "missing_field":
+        return { label: msg.summaryFieldMissing, variant: "error" };
+      case "non_numeric":
+        return { label: msg.summarySpeedNonNumeric, variant: "pending" };
+      case "ok":
+        return { label: msg.summaryBound, variant: "live" };
+    }
   }
 
-  const hasAnyBinding = Boolean(geometry.flowBinding || geometry.flowSpeedBinding);
+  const headerBadge = overallBadge(summary.overallStatus);
 
   return (
     <section
@@ -144,8 +87,8 @@ export function PipeDataSummaryCard({ node, messages, onOpenMotion }: PipeDataSu
     >
       <div className="ek-pipe-summary-header">
         <span className="ek-pipe-summary-title">{msg.summaryTitle}</span>
-        <Badge variant={overallStatus.variant} data-testid="pipe-summary-status">
-          {overallStatus.label}
+        <Badge variant={headerBadge.variant} data-testid="pipe-summary-status">
+          {headerBadge.label}
         </Badge>
       </div>
 
@@ -153,19 +96,21 @@ export function PipeDataSummaryCard({ node, messages, onOpenMotion }: PipeDataSu
         <div className="ek-pipe-summary-row" data-testid="pipe-summary-direction">
           <div className="ek-pipe-summary-row-head">
             <span>{msg.summaryDirection}</span>
-            {isSigned ? (
+            {summary.direction.mode === "signed" ? (
               <Badge variant="secondary">{msg.signedFlow.mode}</Badge>
-            ) : directionSummary ? (
-              <Badge variant={directionSummary.statusVariant}>{directionSummary.statusLabel}</Badge>
+            ) : summary.direction.mode === "bound" ? (
+              <Badge variant={bindingBadge(summary.direction.status).variant}>
+                {bindingBadge(summary.direction.status).label}
+              </Badge>
             ) : (
               <Badge variant="outline">{msg.summaryUnbound}</Badge>
             )}
           </div>
           <div className="ek-pipe-summary-row-value">
-            {isSigned
+            {summary.direction.mode === "signed"
               ? msg.summarySignedDirection
-              : directionSummary
-                ? directionSummary.targetText
+              : summary.direction.mode === "bound"
+                ? summary.direction.targetText
                 : msg.summaryUnbound}
           </div>
         </div>
@@ -173,32 +118,36 @@ export function PipeDataSummaryCard({ node, messages, onOpenMotion }: PipeDataSu
         <div className="ek-pipe-summary-row" data-testid="pipe-summary-speed">
           <div className="ek-pipe-summary-row-head">
             <span>{msg.summarySpeed}</span>
-            {speedSummary ? (
-              <Badge variant={speedSummary.statusVariant}>{speedSummary.statusLabel}</Badge>
-            ) : isFollowSpeed ? (
+            {summary.speed.mode === "bound" ? (
+              <Badge variant={bindingBadge(summary.speed.status).variant}>
+                {bindingBadge(summary.speed.status).label}
+              </Badge>
+            ) : summary.speed.mode === "pending" ? (
               <Badge variant="pending">{msg.summaryStatusPending}</Badge>
             ) : (
-              <Badge variant="outline">{speedModeLabel}</Badge>
+              <Badge variant="outline">{msg.speedModeFixed}</Badge>
             )}
           </div>
           <div className="ek-pipe-summary-row-value">
-            {speedSummary ? (
+            {summary.speed.mode === "bound" ? (
               <>
-                {speedSummary.targetText}
-                {!isFollowSpeed ? (
+                {summary.speed.targetText}
+                {summary.speed.preservedInFixed ? (
                   <span className="ek-pipe-summary-row-meta"> {msg.summaryPreservedInFixed}</span>
                 ) : null}
               </>
-            ) : isFollowSpeed ? (
+            ) : summary.speed.mode === "pending" ? (
               msg.summaryUnbound
             ) : (
-              fixedSpeedText
+              msg.summaryFixedSpeed.replace("{speed}", String(summary.speed.speedPx))
             )}
           </div>
         </div>
       </div>
 
-      {!hasAnyBinding ? <p className="ek-pipe-summary-hint">{msg.summaryEmptyHint}</p> : null}
+      {!summary.hasAnyBinding ? (
+        <p className="ek-pipe-summary-hint">{msg.summaryEmptyHint}</p>
+      ) : null}
 
       <Button
         type="button"

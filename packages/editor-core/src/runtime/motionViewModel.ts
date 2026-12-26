@@ -37,6 +37,7 @@ import {
   type NormalizedMotionLocale,
 } from "./motionPicker";
 import { DEFAULT_PIPE_FLOW_SPEED } from "./pipeFlow";
+import { isIllustrativeRotation } from "./motionPolicySummary";
 import { ROTATION_FEEDBACK_LABELS } from "./rotation";
 import { canPreviewRotation } from "./rotationDraft";
 
@@ -776,11 +777,7 @@ function projectRotationItem(
     else if (missingField) pendingCode = "missing_field";
   }
 
-  const isIllustrative =
-    !rot.conditions &&
-    !rot.feedback &&
-    !rot.directionInput &&
-    (!rot.parameter || rot.parameter.source === "constant");
+  const isIllustrative = isIllustrativeRotation(rot);
 
   const resolved = resolveRuleStatus({
     enabled: rot.enabled,

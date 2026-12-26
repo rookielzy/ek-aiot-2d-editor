@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CanvasSettingsNavigationContext } from "./canvasSettingsNavigation";
 import { MotionNavigation } from "./RotationDrawer";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useEditorSnapshot } from "../hooks/useEditorController";
@@ -45,8 +46,9 @@ export function RightSidebar({
     setActiveTab(hasSelection ? "selection" : "canvas");
   }, [selectionKey, hasSelection]);
   const nav = useContext(MotionNavigation);
+  const canvasNav = useContext(CanvasSettingsNavigationContext);
   const request = nav?.request;
-  const canvasSettingsRequest = nav?.canvasSettingsRequest ?? 0;
+  const canvasSettingsRequest = canvasNav?.request ?? 0;
 
   const focusCanvasPurpose = useCallback(() => {
     setActiveTab("canvas");
@@ -66,19 +68,15 @@ export function RightSidebar({
     }
   }, [canvasSettingsRequest, focusCanvasPurpose]);
 
-  const fallbackNav = useMemo(
+  const fallbackCanvasNav = useMemo(
     () =>
-      nav?.openCanvasSettings
+      canvasNav
         ? null
         : {
-            english: nav?.english,
-            request: nav?.request,
-            publisher: nav?.publisher,
-            inspect: nav?.inspect,
-            open: nav?.open ?? (() => undefined),
+            request: pendingFocusPurposeNonce,
             openCanvasSettings: focusCanvasPurpose,
           },
-    [nav, focusCanvasPurpose],
+    [canvasNav, pendingFocusPurposeNonce, focusCanvasPurpose],
   );
 
   const body = (
@@ -128,8 +126,10 @@ export function RightSidebar({
     </aside>
   );
 
-  return fallbackNav ? (
-    <MotionNavigation.Provider value={fallbackNav}>{body}</MotionNavigation.Provider>
+  return fallbackCanvasNav ? (
+    <CanvasSettingsNavigationContext.Provider value={fallbackCanvasNav}>
+      {body}
+    </CanvasSettingsNavigationContext.Provider>
   ) : (
     body
   );

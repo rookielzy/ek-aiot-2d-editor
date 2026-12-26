@@ -6,6 +6,7 @@ import {
 } from "@ek-aiot/2d-editor-core";
 import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
 import { useEditorController } from "../../../hooks/useEditorController";
+import { IllustrationBlockedNotice } from "./IllustrationBlockedNotice";
 export function EmphasisPanel({ node, editable, messages }: NodeIdentityPanelProps) {
   const { actions } = useEditorController();
   const labels = messages.sidebar.rotationFeedback;
@@ -33,6 +34,7 @@ export function EmphasisPanel({ node, editable, messages }: NodeIdentityPanelPro
       </label>
       {rule && (
         <>
+          <IllustrationBlockedNotice scope="emphasis" messages={messages} />
           <p className="text-xs">{labels.emphasisHint}</p>
           {option && (
             <label className="flex items-center justify-between">

@@ -221,6 +221,10 @@ export interface ReactEditorMessages {
     purposeProcessDesc: string;
     purposeTrainingDesc: string;
     purposeMixedDesc: string;
+    purposeMonitoringTag: string;
+    purposeProcessTag: string;
+    purposeTrainingTag: string;
+    purposeMixedTag: string;
     purposeOpenInSettings: string;
     purposeToolbarAria: string;
     sizeMode: string;
@@ -788,6 +792,10 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     purposeProcessDesc: "允许明确标注的示意与自主播放，适合工艺流程展示。",
     purposeTrainingDesc: "面向模拟工况与教学演示，禁止无依据的自主示意播放。",
     purposeMixedDesc: "按对象区分真实反馈与示意动效，可同时使用两类表现。",
+    purposeMonitoringTag: "实测驱动",
+    purposeProcessTag: "允许示意",
+    purposeTrainingTag: "模拟教学",
+    purposeMixedTag: "按对象区分",
     purposeOpenInSettings: "在画布设置中查看…",
     purposeToolbarAria: "画布用途",
     sizeMode: "尺寸模式",
@@ -1186,6 +1194,10 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     purposeTrainingDesc:
       "Supports simulation scenarios for training; ungrounded illustrative autoplay is disabled.",
     purposeMixedDesc: "Distinguishes live feedback and illustrative motion per object.",
+    purposeMonitoringTag: "Live only",
+    purposeProcessTag: "Illustrative",
+    purposeTrainingTag: "Simulation",
+    purposeMixedTag: "Per-object",
     purposeOpenInSettings: "Open in Canvas Settings…",
     purposeToolbarAria: "Canvas purpose",
   },

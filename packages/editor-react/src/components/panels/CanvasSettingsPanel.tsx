@@ -2,6 +2,7 @@ import {
   CanvasSizeMode,
   formatUnderlayImportError,
   formatUnderlayImportNotice,
+  isCanvasPurpose,
   type CanvasPurpose,
   type UnderlayImportSnapshot,
 } from "@ek-aiot/2d-editor-core";
@@ -10,11 +11,7 @@ import { useEffect, useRef, type ChangeEvent } from "react";
 import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
 import { useControlDraftSession } from "../../hooks/useControlDraftSession";
 import type { ReactEditorMessages } from "../../i18n/messages";
-import {
-  getCanvasPurposeOption,
-  isCanvasPurpose,
-  listCanvasPurposeOptions,
-} from "../../utils/canvasPurpose";
+import { getCanvasPurposeOption, listCanvasPurposeOptions } from "../../utils/canvasPurpose";
 import { formatNumberForInput, parseFiniteNumber } from "../../utils/numberInput";
 import { Badge } from "../ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";

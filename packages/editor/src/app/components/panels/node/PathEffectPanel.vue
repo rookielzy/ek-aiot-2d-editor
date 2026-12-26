@@ -14,6 +14,7 @@ import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useControlDraftSession } from "../../../composables/useControlDraftSession";
+import IllustrationBlockedNotice from "./IllustrationBlockedNotice.vue";
 const props = defineProps<{ node: NodeInstance; editable: boolean; trace?: boolean }>();
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
@@ -82,6 +83,7 @@ const drafts = fields.value.map(({ key }, i) => {
       </select>
     </label>
     <template v-if="!trace || node.motion?.trace">
+      <IllustrationBlockedNotice v-if="trace" scope="trace" />
       <p v-if="trace" :class="ui.helperText">{{ labels.traceHint }}</p>
       <label :class="ui.fieldLabel">
         {{ labels.color }}

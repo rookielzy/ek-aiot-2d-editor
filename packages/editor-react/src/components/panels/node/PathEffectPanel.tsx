@@ -12,6 +12,7 @@ import type { PipeStylePanelProps } from "./PipeStylePanel";
 import { useEditorController } from "../../../hooks/useEditorController";
 import { useControlDraftSession } from "../../../hooks/useControlDraftSession";
 import { FieldLabel, HelperText } from "../panelShared";
+import { IllustrationBlockedNotice } from "./IllustrationBlockedNotice";
 
 type Props = PipeStylePanelProps & { trace?: boolean };
 function usePathEditor({ node, editable, trace }: Props) {
@@ -105,6 +106,7 @@ export function PathEffectPanel(props: Props) {
       )}
       {(!trace || node.motion?.trace) && (
         <>
+          {trace && <IllustrationBlockedNotice scope="trace" messages={messages} />}
           {trace && <HelperText>{labels.traceHint}</HelperText>}
           <label className="flex items-center justify-between">
             {labels.color}
