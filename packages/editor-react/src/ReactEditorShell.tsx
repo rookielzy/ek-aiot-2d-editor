@@ -126,6 +126,7 @@ import { UnderlayPageDialog } from "./components/panels/UnderlayPageDialog";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { TooltipProvider } from "./components/ui/tooltip";
+import { ShellPortalProvider } from "./components/ui/portal";
 import {
   createEditorController,
   type CreateEditorControllerOptions,
@@ -365,6 +366,11 @@ function ReactEditorShellContent({
     }),
   );
   const shellRoot = useRef<HTMLDivElement>(null);
+  const [shellPortalContainer, setShellPortalContainer] = useState<HTMLDivElement | null>(null);
+  const setShellRootRef = useCallback((node: HTMLDivElement | null) => {
+    shellRoot.current = node;
+    setShellPortalContainer(node);
+  }, []);
   const narrowShell = useRef(false);
   const [mobileAgentOpen, setMobileAgentOpen] = useState(false);
   const mobileAgentTrigger = useRef<HTMLButtonElement>(null);
@@ -1215,7 +1221,7 @@ function ReactEditorShellContent({
   return (
     <DataSourcesContext.Provider value={dataSourcesContextValue}>
       <div
-        ref={shellRoot}
+        ref={setShellRootRef}
         tabIndex={-1}
         role="region"
         aria-label={messages.shell.brand}
@@ -1223,904 +1229,926 @@ function ReactEditorShellContent({
         style={{ ...cssVars, ...style }}
         data-ek-theme={resolvedTheme}
       >
-        <TooltipProvider delayDuration={300}>
-          <div className="ek-shell-frame">
-            <div className="ek-shell-toolbar">
-              <EditorToolbar
-                onProject={onProject}
-                messages={messages}
-                allowSimulation={allowSimulation}
-                getPngBlob={getPngBlob}
-                zoomBy={zoomBy}
-                resetView={resetView}
-                fitToWorld={fitToWorld}
-                showViewControls={false}
-                onOpenDataSources={toggleDataSources}
-              >
-                <button
-                  type="button"
-                  className="ek-editor-react__toolbar-button"
-                  name="manageMotion"
-                  onClick={(event) => {
-                    if (manager.current)
-                      showMotionManager(
-                        manager.current,
-                        event.currentTarget,
-                        messages.toolbar.motionManager,
-                        {
-                          read: () => {
-                            const s = controller.getSnapshot();
-                            return {
-                              doc: s.document,
-                              selection: s.selectedNodeIds,
-                              materials: s.materials,
-                              revision: s.documentRevision,
-                              inspect: stageRef.current?.inspectMotion,
-                            };
-                          },
-                          trace: stageRef.current?.setProcessTrace,
-                          editable: () => editableRef.current && !rotationEditor.getSnapshot(),
-                          devices: (id, signal) =>
-                            dataService.readDeviceEndpoint?.(id, "deviceList", signal),
-                          locale: locale ?? "zh-CN",
-                          lookup: (c, d) => dataService.getDeviceRealtime(c, d).device,
-                          copy: (command) => edit((actions) => actions.execute(command))?.status,
-                          apply: (keys, action) =>
-                            edit((actions) => actions.manageMotion(keys, action)),
-                          locate: (id) =>
-                            canOpenMotion
-                              ? openMotion(id, undefined, true)
-                              : controller.actions.setSelectedNodeIds([id]),
-                        },
-                      );
-                  }}
+        <ShellPortalProvider container={shellPortalContainer}>
+          <TooltipProvider delayDuration={300}>
+            <div className="ek-shell-frame">
+              <div className="ek-shell-toolbar">
+                <EditorToolbar
+                  onProject={onProject}
+                  messages={messages}
+                  allowSimulation={allowSimulation}
+                  getPngBlob={getPngBlob}
+                  zoomBy={zoomBy}
+                  resetView={resetView}
+                  fitToWorld={fitToWorld}
+                  showViewControls={false}
+                  onOpenDataSources={toggleDataSources}
                 >
-                  {messages.toolbar.motionManager.title}{" "}
-                  {motionNotice && (
-                    <span
-                      className="inline-block max-w-48 truncate align-middle text-amber-600"
-                      title={motionNotice}
-                    >
-                      {motionNotice}
-                    </span>
-                  )}
-                </button>
-                <dialog ref={manager} />
-                {visibleToolbarActions.map((action) => (
-                  <Button
-                    key={action.id}
+                  <button
                     type="button"
-                    variant="outline"
-                    disabled={actionDisabled(action)}
-                    onKeyDown={(event) => event.stopPropagation()}
-                    onClick={() => {
-                      const current = controller.getSnapshot();
-                      const currentMode = modeRef.current ?? current.mode;
-                      if (!(action.modes ?? [EditorMode.EDIT]).includes(currentMode)) return;
-                      const document = controller.exportDocument();
-                      const context: ReactEditorShellContext = {
-                        ...extensionContext,
-                        document,
-                        mode: currentMode,
-                        editable: currentMode === EditorMode.EDIT && !readOnlyRef.current,
-                        selectedNodeIds: current.selectedNodeIds,
-                        selectedNodes: current.selectedNodeIds.flatMap((id) =>
-                          document.nodes.filter((node) => node.id === id),
-                        ),
-                      };
-                      if (!actionDisabled(action, context)) action.onInvoke(context);
+                    className="ek-editor-react__toolbar-button"
+                    name="manageMotion"
+                    onClick={(event) => {
+                      if (manager.current)
+                        showMotionManager(
+                          manager.current,
+                          event.currentTarget,
+                          messages.toolbar.motionManager,
+                          {
+                            read: () => {
+                              const s = controller.getSnapshot();
+                              return {
+                                doc: s.document,
+                                selection: s.selectedNodeIds,
+                                materials: s.materials,
+                                revision: s.documentRevision,
+                                inspect: stageRef.current?.inspectMotion,
+                              };
+                            },
+                            trace: stageRef.current?.setProcessTrace,
+                            editable: () => editableRef.current && !rotationEditor.getSnapshot(),
+                            devices: (id, signal) =>
+                              dataService.readDeviceEndpoint?.(id, "deviceList", signal),
+                            locale: locale ?? "zh-CN",
+                            lookup: (c, d) => dataService.getDeviceRealtime(c, d).device,
+                            copy: (command) => edit((actions) => actions.execute(command))?.status,
+                            apply: (keys, action) =>
+                              edit((actions) => actions.manageMotion(keys, action)),
+                            locate: (id) =>
+                              canOpenMotion
+                                ? openMotion(id, undefined, true)
+                                : controller.actions.setSelectedNodeIds([id]),
+                          },
+                        );
                     }}
                   >
-                    {typeof action.label === "function"
-                      ? action.label(extensionContext)
-                      : action.label}
-                  </Button>
-                ))}
-              </EditorToolbar>
-            </div>
-            <div className="ek-shell-workarea">
-              {fullLayout ? (
-                <nav className="ek-shell-rail" aria-label={messages.shell.brand}>
-                  <ShellTool
-                    label={messages.shell.resources}
-                    data-shell-toggle="resources"
-                    icon="resources"
-                    aria-expanded={resourcesOpen && effectiveLeftPanelView === "resources"}
-                    onClick={toggleResources}
-                  />
-                  <ShellTool
-                    label={messages.shell.properties}
-                    data-shell-toggle="properties"
-                    icon="properties"
-                    aria-expanded={propertiesOpen}
-                    onClick={toggleProperties}
-                  />
-                  {editable ? (
+                    {messages.toolbar.motionManager.title}{" "}
+                    {motionNotice && (
+                      <span
+                        className="inline-block max-w-48 truncate align-middle text-amber-600"
+                        title={motionNotice}
+                      >
+                        {motionNotice}
+                      </span>
+                    )}
+                  </button>
+                  <dialog ref={manager} />
+                  {visibleToolbarActions.map((action) => (
+                    <Button
+                      key={action.id}
+                      type="button"
+                      variant="outline"
+                      disabled={actionDisabled(action)}
+                      onKeyDown={(event) => event.stopPropagation()}
+                      onClick={() => {
+                        const current = controller.getSnapshot();
+                        const currentMode = modeRef.current ?? current.mode;
+                        if (!(action.modes ?? [EditorMode.EDIT]).includes(currentMode)) return;
+                        const document = controller.exportDocument();
+                        const context: ReactEditorShellContext = {
+                          ...extensionContext,
+                          document,
+                          mode: currentMode,
+                          editable: currentMode === EditorMode.EDIT && !readOnlyRef.current,
+                          selectedNodeIds: current.selectedNodeIds,
+                          selectedNodes: current.selectedNodeIds.flatMap((id) =>
+                            document.nodes.filter((node) => node.id === id),
+                          ),
+                        };
+                        if (!actionDisabled(action, context)) action.onInvoke(context);
+                      }}
+                    >
+                      {typeof action.label === "function"
+                        ? action.label(extensionContext)
+                        : action.label}
+                    </Button>
+                  ))}
+                </EditorToolbar>
+              </div>
+              <div className="ek-shell-workarea">
+                {fullLayout ? (
+                  <nav className="ek-shell-rail" aria-label={messages.shell.brand}>
                     <ShellTool
-                      label={messages.toolbar.dataSources}
-                      data-shell-toggle="data"
-                      icon="data"
-                      badge={connectionCount}
-                      aria-expanded={resourcesOpen && effectiveLeftPanelView === "data"}
-                      onClick={toggleDataSources}
+                      label={messages.shell.resources}
+                      data-shell-toggle="resources"
+                      icon="resources"
+                      aria-expanded={resourcesOpen && effectiveLeftPanelView === "resources"}
+                      onClick={toggleResources}
                     />
-                  ) : null}
-                  <span className="ek-shell-rail-spacer" />
-                  <select
-                    className="ek-shell-theme"
-                    aria-label={messages.shell.theme}
-                    value={themeMode}
-                    onChange={(event) => setThemeMode(event.target.value as EditorThemeMode)}
-                  >
-                    <option value="light">{messages.shell.light}</option>
-                    <option value="dark">{messages.shell.dark}</option>
-                    <option value="system">{messages.shell.system}</option>
-                  </select>
-                </nav>
-              ) : null}
-              {fullLayout ? (
-                <section
-                  className="ek-shell-panel ek-shell-panel--left"
-                  hidden={!resourcesOpen}
-                  data-shell-panel="resources"
-                  data-panel-view={effectiveLeftPanelView}
-                  aria-label={
-                    effectiveLeftPanelView === "data"
-                      ? messages.dataSources.panelLabel
-                      : messages.shell.resources
-                  }
-                >
-                  <header className="ek-shell-panel-heading">
-                    {effectiveLeftPanelView === "data"
-                      ? messages.dataSources.panelLabel
-                      : messages.shell.resources}
                     <ShellTool
-                      label={messages.shell.collapse}
-                      icon="close"
-                      onClick={() => closePanel("resources")}
+                      label={messages.shell.properties}
+                      data-shell-toggle="properties"
+                      icon="properties"
+                      aria-expanded={propertiesOpen}
+                      onClick={toggleProperties}
                     />
-                  </header>
-                  <div
-                    className="ek-shell-panel-body"
-                    hidden={effectiveLeftPanelView === "data" && editable}
+                    {editable ? (
+                      <ShellTool
+                        label={messages.toolbar.dataSources}
+                        data-shell-toggle="data"
+                        icon="data"
+                        badge={connectionCount}
+                        aria-expanded={resourcesOpen && effectiveLeftPanelView === "data"}
+                        onClick={toggleDataSources}
+                      />
+                    ) : null}
+                    <span className="ek-shell-rail-spacer" />
+                    <select
+                      className="ek-shell-theme"
+                      aria-label={messages.shell.theme}
+                      value={themeMode}
+                      onChange={(event) => setThemeMode(event.target.value as EditorThemeMode)}
+                    >
+                      <option value="light">{messages.shell.light}</option>
+                      <option value="dark">{messages.shell.dark}</option>
+                      <option value="system">{messages.shell.system}</option>
+                    </select>
+                  </nav>
+                ) : null}
+                {fullLayout ? (
+                  <section
+                    className="ek-shell-panel ek-shell-panel--left"
+                    hidden={!resourcesOpen}
+                    data-shell-panel="resources"
+                    data-panel-view={effectiveLeftPanelView}
+                    aria-label={
+                      effectiveLeftPanelView === "data"
+                        ? messages.dataSources.panelLabel
+                        : messages.shell.resources
+                    }
                   >
-                    <MaterialPanel
-                      english={english}
-                      onMaterialImport={onMaterialImport}
-                      onMotion={canOpenMotion ? openMotion : undefined}
-                      nodeDeviceLabels={editBindingOverlays?.nodeDeviceLabels}
-                      editable={editable}
-                      messages={messages}
-                    />
-                  </div>
-                  {effectiveLeftPanelView === "data" && editable ? (
-                    <div className="ek-shell-panel-body">
-                      <DataSourcesPanel
-                        service={dataService}
-                        messages={messages.dataSources}
-                        onModalOpenChange={setDataModalOpen}
+                    <header className="ek-shell-panel-heading">
+                      {effectiveLeftPanelView === "data"
+                        ? messages.dataSources.panelLabel
+                        : messages.shell.resources}
+                      <ShellTool
+                        label={messages.shell.collapse}
+                        icon="close"
+                        onClick={() => closePanel("resources")}
+                      />
+                    </header>
+                    <div
+                      className="ek-shell-panel-body"
+                      hidden={effectiveLeftPanelView === "data" && editable}
+                    >
+                      <MaterialPanel
+                        english={english}
+                        onMaterialImport={onMaterialImport}
+                        onMotion={canOpenMotion ? openMotion : undefined}
+                        nodeDeviceLabels={editBindingOverlays?.nodeDeviceLabels}
+                        editable={editable}
+                        messages={messages}
                       />
                     </div>
-                  ) : null}
-                </section>
-              ) : null}
-              <main className="ek-shell-canvas">
-                {canOpenMotion && (
-                  <button
-                    ref={motionMenu}
-                    type="button"
-                    popover="auto"
-                    className="ek-motion-menu"
-                    name="contextMotion"
-                  >
-                    {messages.sidebar.rotationFeedback.addMotion}…
-                  </button>
-                )}
-                {!!diagnosticNodes.length && (
-                  <section
-                    className="absolute right-3 top-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
-                    onKeyDown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === "Escape") setInspectId("");
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="font-medium text-blue-700"
-                      name="inspectMotion"
-                      aria-expanded={!!inspectId}
-                      onClick={() =>
-                        setInspectId(
-                          inspectId
-                            ? ""
-                            : (
-                                diagnosticNodes.find((n) => n.id === snapshot.selectedNodeIds[0]) ??
-                                diagnosticNodes[0]!
-                              ).id,
-                        )
-                      }
-                    >
-                      {english ? "Motion diagnostics" : "动效诊断"}
-                    </button>
-                    {inspectId && (
-                      <div className="w-72 max-w-full space-y-2 p-1">
-                        <select
-                          value={inspectId}
-                          onChange={(e) => setInspectId(e.target.value)}
-                          className="max-w-full"
-                          aria-label={english ? "Object" : "对象"}
-                        >
-                          {diagnosticNodes.map((n) => (
-                            <option key={n.id} value={n.id}>
-                              {n.id}
-                            </option>
-                          ))}
-                        </select>
-                        {view && (
-                          <>
-                            <pre
-                              data-motion-report=""
-                              className="whitespace-pre-wrap break-all leading-5"
-                            >
-                              {view.text}
-                            </pre>
-                            {canOpenMotion && (
-                              <div className="flex flex-wrap gap-2 text-blue-700">
-                                {view.report.rotation && (
-                                  <button
-                                    type="button"
-                                    name="locateRotation"
-                                    onClick={() => locateRule()}
-                                  >
-                                    {english ? "Rotation settings" : "定位旋转设置"}
-                                  </button>
-                                )}
-                                {view.links.map((link) => (
-                                  <button
-                                    type="button"
-                                    key={link.name}
-                                    name={link.name}
-                                    onClick={() => locateInput(link.field)}
-                                  >
-                                    {link.label}
-                                  </button>
-                                ))}
-                                {view.report.styles.map((s, i) => (
-                                  <button key={s.id} type="button" onClick={() => locateRule(i)}>
-                                    {english ? "Settings" : "定位"} · {s.name}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                            {canSimulate && !rows && !timelineOpen && (
-                              <button
-                                type="button"
-                                className="text-blue-700"
-                                onClick={toggleSimulation}
-                              >
-                                {english ? "Simulate inputs" : "模拟输入"}
-                              </button>
-                            )}
-                            <details>
-                              <summary>{english ? "Recent changes" : "近期变化"}</summary>
-                              {view.recent.map((line, i) => (
-                                <p key={i}>{line}</p>
-                              ))}
-                            </details>
-                          </>
-                        )}
+                    {effectiveLeftPanelView === "data" && editable ? (
+                      <div className="ek-shell-panel-body">
+                        <DataSourcesPanel
+                          service={dataService}
+                          messages={messages.dataSources}
+                          onModalOpenChange={setDataModalOpen}
+                        />
                       </div>
-                    )}
+                    ) : null}
                   </section>
-                )}
-                <CanvasHost
-                  className={canvasClassName}
-                  style={canvasStyle}
-                  uiTheme={uiTheme ?? themeTokens.canvas}
-                  uiMessages={resolvedStageUiMessages}
-                  underlayRenderer={underlayRenderer}
-                  resolveUnderlaySrc={resolveUnderlaySrc}
-                  onStageHandleChange={setStageHandle}
-                  motionPaused={motionPaused}
-                  hostAlarms={hostAlarms}
-                  motionViewer={effectiveViewer}
-                  editBindingOverlays={editBindingOverlays}
-                  selectedBinding={selectedBinding}
-                  onBindingSelectionChange={(target) => {
-                    setSelectedBinding(target);
-                    if (target && activeRightWorkspace !== "properties")
-                      showRightWorkspace("properties");
-                  }}
-                  connectionPortEditTarget={connectionPortEditTarget}
-                  onConnectionPortEditIntent={onConnectionPortEditIntent}
-                />
-                {canSimulate && (
-                  <section
-                    className={simulationPanelClass(timelineOpen)}
-                    onKeyDown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === "Escape") {
-                        if (timelineOpen) {
-                          setTimelineOpen(false);
-                          timelineButton.current?.focus();
-                        } else applyRows(null);
-                      }
-                    }}
-                  >
+                ) : null}
+                <main className="ek-shell-canvas">
+                  {canOpenMotion && (
                     <button
+                      ref={motionMenu}
                       type="button"
-                      className="font-medium text-blue-700"
-                      hidden={timelineOpen}
-                      name="simulateInputs"
-                      aria-expanded={!!rows}
-                      onClick={toggleSimulation}
+                      popover="auto"
+                      className="ek-motion-menu"
+                      name="contextMotion"
                     >
-                      {sim[snapshot.document.canvas.motion?.purpose ?? "monitoring"]} ·{" "}
-                      {rows ? sim.stop : sim.start}
+                      {messages.sidebar.rotationFeedback.addMotion}…
                     </button>
-                    {!rows && (timelineOpen || snapshot.document.nodes.some((n) => n.sequence)) && (
+                  )}
+                  {!!diagnosticNodes.length && (
+                    <section
+                      className="absolute right-3 top-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Escape") setInspectId("");
+                      }}
+                    >
                       <button
-                        ref={timelineButton}
-                        className="ml-2 font-medium text-blue-700"
                         type="button"
-                        name="timeline"
-                        aria-expanded={timelineOpen}
-                        onClick={() => setTimelineOpen(!timelineOpen)}
-                      >
-                        {locale === "en-US" ? "Timeline" : "时间轴"} {timelineOpen ? "−" : "+"}
-                      </button>
-                    )}
-                    {timelineOpen && <div ref={timelineHost} className="overflow-auto" />}
-                    {rows && (
-                      <div className="mt-2 flex max-w-md flex-wrap items-center gap-2">
-                        <fieldset className="flex w-full flex-wrap items-center gap-2 rounded border p-2">
-                          <legend>
-                            {sim.sequence} · {sequence.text}
-                          </legend>
-                          {editable && (
-                            <div ref={sequenceHost} className="flex flex-wrap items-center gap-2" />
-                          )}
-                          {scenario.outcome === "playing" && (
-                            <button
-                              type="button"
-                              name="pauseSequence"
-                              onClick={() => player.pauseSequence()}
-                            >
-                              {sim.pause}
-                            </button>
-                          )}
-                          {scenario.outcome === "paused" && (
-                            <button
-                              type="button"
-                              name="resumeSequence"
-                              onClick={() => player.resumeSequence()}
-                            >
-                              {sim.resume}
-                            </button>
-                          )}
-                          {scenario.outcome === "playing" || scenario.outcome === "paused" ? (
-                            <button
-                              type="button"
-                              name="stopSequence"
-                              onClick={() => player.stopSequence()}
-                            >
-                              {sim.stopSequence}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              name="playSequence"
-                              disabled={!sequence.ready}
-                              onClick={() => player.playSequence(snapshot.document)}
-                            >
-                              {sim.play} · {sim.sequence}
-                            </button>
-                          )}
-                          {(scenario.outcome === "playing" || scenario.outcome === "paused") &&
-                            sequence.conditions?.map((name) => (
-                              <label key={name}>
-                                <input
-                                  type="checkbox"
-                                  disabled={scenario.outcome === "paused"}
-                                  onChange={(e) =>
-                                    player.setSequenceCondition(name, e.currentTarget.checked)
-                                  }
-                                />
-                                {sim.condition} · {name}
-                              </label>
-                            ))}
-                          {(scenario.outcome === "playing" || scenario.outcome === "paused") &&
-                            sequence.events?.map((name) => (
-                              <button
-                                key={name}
-                                type="button"
-                                name="emitSequenceEvent"
-                                disabled={scenario.outcome === "paused"}
-                                onClick={() => player.emitSequenceEvent(name)}
-                              >
-                                {sim.event} · {name}
-                              </button>
-                            ))}
-                          {scenario.outcome && <span role="status">{sim[scenario.outcome]}</span>}
-                        </fieldset>
-                        <select
-                          name="loadScenario"
-                          aria-label={sim.load}
-                          value={
-                            scenarios.some((s) => s.name === scenario.name) ? scenario.name : ""
-                          }
-                          onChange={(e) =>
-                            player.load(
-                              snapshot.document,
-                              scenarios.find((s) => s.name === e.target.value),
-                            )
-                          }
-                        >
-                          <option value="">{sim.load}</option>
-                          {scenarios.map((s) => (
-                            <option key={s.name}>{s.name}</option>
-                          ))}
-                        </select>
-                        {editable && (
-                          <>
-                            <input
-                              name="scenarioName"
-                              placeholder={sim.scenario}
-                              aria-label={sim.scenario}
-                              value={scenario.name}
-                              onChange={(e) => player.configure({ name: e.target.value })}
-                            />
-                            <label>
-                              {sim.time}
-                              <input
-                                className="w-24"
-                                type="number"
-                                min="0"
-                                name="scenarioTime"
-                                value={scenario.time}
-                                onChange={(e) => player.configure({ time: Number(e.target.value) })}
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              name="recordFrame"
-                              onClick={() => player.record(snapshot.document, rows)}
-                            >
-                              {sim.record}
-                            </button>
-                            <button
-                              type="button"
-                              name="saveScenario"
-                              disabled={!scenario.name.trim() || !scenario.frames.length}
-                              onClick={() =>
-                                edit((actions) =>
-                                  actions.saveScenario({
-                                    name: scenario.name.trim(),
-                                    frames: scenario.frames,
-                                  }),
-                                )
-                              }
-                            >
-                              {sim.save}
-                            </button>
-                            {rows.some((row) => row.sampled) && <span>{sim.excluded}</span>}
-                          </>
-                        )}
-                        {scenario.frames.length > 0 && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={scenario.playing ? player.pause : player.play}
-                            >
-                              {scenario.playing ? sim.pause : sim.play}
-                            </button>
-                            <button type="button" onClick={player.reset}>
-                              {sim.reset}
-                            </button>
-                            <select
-                              aria-label={sim.rate}
-                              value={scenario.rate}
-                              onChange={(e) => player.configure({ rate: Number(e.target.value) })}
-                            >
-                              {MOTION_PREVIEW_RATES.map((rate) => (
-                                <option key={rate} value={rate}>
-                                  {rate}×
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="range"
-                              name="scenarioSeek"
-                              aria-label={sim.seek}
-                              min="0"
-                              max={scenario.duration}
-                              value={scenario.position}
-                              onChange={(e) => player.seek(Number(e.target.value))}
-                            />
-                            <span>
-                              {Math.round(scenario.position)} / {scenario.duration} ms
-                            </span>
-                            {scenario.frames.map((frame) => (
-                              <button
-                                key={frame.at}
-                                type="button"
-                                onClick={() => player.seek(frame.at)}
-                              >
-                                {frame.at} ms
-                              </button>
-                            ))}
-                          </>
-                        )}
-                      </div>
-                    )}
-                    {rows?.map((row, i) => (
-                      <fieldset
-                        key={i}
-                        className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t pt-1"
-                      >
-                        <legend className="break-all">{row.label}</legend>
-                        <select
-                          aria-label={row.label}
-                          name={"simulationType-" + i}
-                          value={row.kind}
-                          onChange={(e) => updateRow(i, e.target.value as SimulationRow["kind"])}
-                        >
-                          {simulationKinds.map((kind) => (
-                            <option
-                              key={kind}
-                              value={kind}
-                              disabled={kind === "enum" && !row.choices.length}
-                            >
-                              {sim[kind]}
-                            </option>
-                          ))}
-                        </select>
-                        {row.kind === "number" && (
-                          <input
-                            type="range"
-                            aria-label={row.label}
-                            {...simulationRange(row)}
-                            value={Number(row.value)}
-                            onChange={(e) => updateRow(i, row.kind, e.target.value)}
-                          />
-                        )}
-                        {(row.kind === "number" || row.kind === "string") && (
-                          <input
-                            className="w-24 rounded border px-1"
-                            aria-label={row.label}
-                            name={"simulationValue-" + i}
-                            type={row.kind === "number" ? "number" : "text"}
-                            step="any"
-                            value={String(row.value ?? "")}
-                            onChange={(e) => updateRow(i, row.kind, e.target.value)}
-                          />
-                        )}
-                        {(row.kind === "boolean" || row.kind === "enum") && (
-                          <select
-                            aria-label={row.label}
-                            value={simulationSelection(row)}
-                            onChange={(e) => updateRow(i, row.kind, e.target.value)}
-                          >
-                            {row.kind === "boolean" ? (
-                              <>
-                                <option>false</option>
-                                <option>true</option>
-                              </>
-                            ) : (
-                              row.choices.map((item, j) => (
-                                <option key={j} value={j}>
-                                  {item.desc}
-                                </option>
-                              ))
-                            )}
-                          </select>
-                        )}
-
-                        <button
-                          type="button"
-                          name={"simulationSample-" + i}
-                          onClick={() => updateRow(i, "sample")}
-                        >
-                          {sim.sample}
-                        </button>
-                        {row.unavailable && <span role="status">{sim.unavailable}</span>}
-                      </fieldset>
-                    ))}
-                  </section>
-                )}
-                {shellMode !== EditorMode.EDIT && !motionViewer && !rows && (
-                  <details className="ek-viewer" onKeyDown={(e) => e.stopPropagation()}>
-                    <summary>
-                      {labels.title} · {live ? labels.live : labels.none}
-                    </summary>
-                    <div>
-                      <select
-                        name="viewerQuality"
-                        aria-label={labels.quality}
-                        value={viewer.quality ?? "auto"}
-                        onChange={(e) =>
-                          setViewer({ ...viewer, quality: e.target.value as MotionQuality })
+                        className="font-medium text-blue-700"
+                        name="inspectMotion"
+                        aria-expanded={!!inspectId}
+                        onClick={() =>
+                          setInspectId(
+                            inspectId
+                              ? ""
+                              : (
+                                  diagnosticNodes.find(
+                                    (n) => n.id === snapshot.selectedNodeIds[0],
+                                  ) ?? diagnosticNodes[0]!
+                                ).id,
+                          )
                         }
                       >
-                        {MOTION_QUALITIES.map((key) => (
-                          <option key={key} value={key}>
-                            {labels[key]}
-                          </option>
-                        ))}
-                      </select>
-                      <span data-motion-metrics className="text-xs">
-                        {formatMotionMetrics(labels, metrics)}
-                      </span>
-                      {shellMode === EditorMode.PREVIEW && (
+                        {english ? "Motion diagnostics" : "动效诊断"}
+                      </button>
+                      {inspectId && (
+                        <div className="w-72 max-w-full space-y-2 p-1">
+                          <select
+                            value={inspectId}
+                            onChange={(e) => setInspectId(e.target.value)}
+                            className="max-w-full"
+                            aria-label={english ? "Object" : "对象"}
+                          >
+                            {diagnosticNodes.map((n) => (
+                              <option key={n.id} value={n.id}>
+                                {n.id}
+                              </option>
+                            ))}
+                          </select>
+                          {view && (
+                            <>
+                              <pre
+                                data-motion-report=""
+                                className="whitespace-pre-wrap break-all leading-5"
+                              >
+                                {view.text}
+                              </pre>
+                              {canOpenMotion && (
+                                <div className="flex flex-wrap gap-2 text-blue-700">
+                                  {view.report.rotation && (
+                                    <button
+                                      type="button"
+                                      name="locateRotation"
+                                      onClick={() => locateRule()}
+                                    >
+                                      {english ? "Rotation settings" : "定位旋转设置"}
+                                    </button>
+                                  )}
+                                  {view.links.map((link) => (
+                                    <button
+                                      type="button"
+                                      key={link.name}
+                                      name={link.name}
+                                      onClick={() => locateInput(link.field)}
+                                    >
+                                      {link.label}
+                                    </button>
+                                  ))}
+                                  {view.report.styles.map((s, i) => (
+                                    <button key={s.id} type="button" onClick={() => locateRule(i)}>
+                                      {english ? "Settings" : "定位"} · {s.name}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              {canSimulate && !rows && !timelineOpen && (
+                                <button
+                                  type="button"
+                                  className="text-blue-700"
+                                  onClick={toggleSimulation}
+                                >
+                                  {english ? "Simulate inputs" : "模拟输入"}
+                                </button>
+                              )}
+                              <details>
+                                <summary>{english ? "Recent changes" : "近期变化"}</summary>
+                                {view.recent.map((line, i) => (
+                                  <p key={i}>{line}</p>
+                                ))}
+                              </details>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
+                  <CanvasHost
+                    className={canvasClassName}
+                    style={canvasStyle}
+                    uiTheme={uiTheme ?? themeTokens.canvas}
+                    uiMessages={resolvedStageUiMessages}
+                    underlayRenderer={underlayRenderer}
+                    resolveUnderlaySrc={resolveUnderlaySrc}
+                    onStageHandleChange={setStageHandle}
+                    motionPaused={motionPaused}
+                    hostAlarms={hostAlarms}
+                    motionViewer={effectiveViewer}
+                    editBindingOverlays={editBindingOverlays}
+                    selectedBinding={selectedBinding}
+                    onBindingSelectionChange={(target) => {
+                      setSelectedBinding(target);
+                      if (target && activeRightWorkspace !== "properties")
+                        showRightWorkspace("properties");
+                    }}
+                    connectionPortEditTarget={connectionPortEditTarget}
+                    onConnectionPortEditIntent={onConnectionPortEditIntent}
+                  />
+                  {canSimulate && (
+                    <section
+                      className={simulationPanelClass(timelineOpen)}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Escape") {
+                          if (timelineOpen) {
+                            setTimelineOpen(false);
+                            timelineButton.current?.focus();
+                          } else applyRows(null);
+                        }
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="font-medium text-blue-700"
+                        hidden={timelineOpen}
+                        name="simulateInputs"
+                        aria-expanded={!!rows}
+                        onClick={toggleSimulation}
+                      >
+                        {sim[snapshot.document.canvas.motion?.purpose ?? "monitoring"]} ·{" "}
+                        {rows ? sim.stop : sim.start}
+                      </button>
+                      {!rows &&
+                        (timelineOpen || snapshot.document.nodes.some((n) => n.sequence)) && (
+                          <button
+                            ref={timelineButton}
+                            className="ml-2 font-medium text-blue-700"
+                            type="button"
+                            name="timeline"
+                            aria-expanded={timelineOpen}
+                            onClick={() => setTimelineOpen(!timelineOpen)}
+                          >
+                            {locale === "en-US" ? "Timeline" : "时间轴"} {timelineOpen ? "−" : "+"}
+                          </button>
+                        )}
+                      {timelineOpen && <div ref={timelineHost} className="overflow-auto" />}
+                      {rows && (
+                        <div className="mt-2 flex max-w-md flex-wrap items-center gap-2">
+                          <fieldset className="flex w-full flex-wrap items-center gap-2 rounded border p-2">
+                            <legend>
+                              {sim.sequence} · {sequence.text}
+                            </legend>
+                            {editable && (
+                              <div
+                                ref={sequenceHost}
+                                className="flex flex-wrap items-center gap-2"
+                              />
+                            )}
+                            {scenario.outcome === "playing" && (
+                              <button
+                                type="button"
+                                name="pauseSequence"
+                                onClick={() => player.pauseSequence()}
+                              >
+                                {sim.pause}
+                              </button>
+                            )}
+                            {scenario.outcome === "paused" && (
+                              <button
+                                type="button"
+                                name="resumeSequence"
+                                onClick={() => player.resumeSequence()}
+                              >
+                                {sim.resume}
+                              </button>
+                            )}
+                            {scenario.outcome === "playing" || scenario.outcome === "paused" ? (
+                              <button
+                                type="button"
+                                name="stopSequence"
+                                onClick={() => player.stopSequence()}
+                              >
+                                {sim.stopSequence}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                name="playSequence"
+                                disabled={!sequence.ready}
+                                onClick={() => player.playSequence(snapshot.document)}
+                              >
+                                {sim.play} · {sim.sequence}
+                              </button>
+                            )}
+                            {(scenario.outcome === "playing" || scenario.outcome === "paused") &&
+                              sequence.conditions?.map((name) => (
+                                <label key={name}>
+                                  <input
+                                    type="checkbox"
+                                    disabled={scenario.outcome === "paused"}
+                                    onChange={(e) =>
+                                      player.setSequenceCondition(name, e.currentTarget.checked)
+                                    }
+                                  />
+                                  {sim.condition} · {name}
+                                </label>
+                              ))}
+                            {(scenario.outcome === "playing" || scenario.outcome === "paused") &&
+                              sequence.events?.map((name) => (
+                                <button
+                                  key={name}
+                                  type="button"
+                                  name="emitSequenceEvent"
+                                  disabled={scenario.outcome === "paused"}
+                                  onClick={() => player.emitSequenceEvent(name)}
+                                >
+                                  {sim.event} · {name}
+                                </button>
+                              ))}
+                            {scenario.outcome && <span role="status">{sim[scenario.outcome]}</span>}
+                          </fieldset>
+                          <select
+                            name="loadScenario"
+                            aria-label={sim.load}
+                            value={
+                              scenarios.some((s) => s.name === scenario.name) ? scenario.name : ""
+                            }
+                            onChange={(e) =>
+                              player.load(
+                                snapshot.document,
+                                scenarios.find((s) => s.name === e.target.value),
+                              )
+                            }
+                          >
+                            <option value="">{sim.load}</option>
+                            {scenarios.map((s) => (
+                              <option key={s.name}>{s.name}</option>
+                            ))}
+                          </select>
+                          {editable && (
+                            <>
+                              <input
+                                name="scenarioName"
+                                placeholder={sim.scenario}
+                                aria-label={sim.scenario}
+                                value={scenario.name}
+                                onChange={(e) => player.configure({ name: e.target.value })}
+                              />
+                              <label>
+                                {sim.time}
+                                <input
+                                  className="w-24"
+                                  type="number"
+                                  min="0"
+                                  name="scenarioTime"
+                                  value={scenario.time}
+                                  onChange={(e) =>
+                                    player.configure({ time: Number(e.target.value) })
+                                  }
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                name="recordFrame"
+                                onClick={() => player.record(snapshot.document, rows)}
+                              >
+                                {sim.record}
+                              </button>
+                              <button
+                                type="button"
+                                name="saveScenario"
+                                disabled={!scenario.name.trim() || !scenario.frames.length}
+                                onClick={() =>
+                                  edit((actions) =>
+                                    actions.saveScenario({
+                                      name: scenario.name.trim(),
+                                      frames: scenario.frames,
+                                    }),
+                                  )
+                                }
+                              >
+                                {sim.save}
+                              </button>
+                              {rows.some((row) => row.sampled) && <span>{sim.excluded}</span>}
+                            </>
+                          )}
+                          {scenario.frames.length > 0 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={scenario.playing ? player.pause : player.play}
+                              >
+                                {scenario.playing ? sim.pause : sim.play}
+                              </button>
+                              <button type="button" onClick={player.reset}>
+                                {sim.reset}
+                              </button>
+                              <select
+                                aria-label={sim.rate}
+                                value={scenario.rate}
+                                onChange={(e) => player.configure({ rate: Number(e.target.value) })}
+                              >
+                                {MOTION_PREVIEW_RATES.map((rate) => (
+                                  <option key={rate} value={rate}>
+                                    {rate}×
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="range"
+                                name="scenarioSeek"
+                                aria-label={sim.seek}
+                                min="0"
+                                max={scenario.duration}
+                                value={scenario.position}
+                                onChange={(e) => player.seek(Number(e.target.value))}
+                              />
+                              <span>
+                                {Math.round(scenario.position)} / {scenario.duration} ms
+                              </span>
+                              {scenario.frames.map((frame) => (
+                                <button
+                                  key={frame.at}
+                                  type="button"
+                                  onClick={() => player.seek(frame.at)}
+                                >
+                                  {frame.at} ms
+                                </button>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {rows?.map((row, i) => (
+                        <fieldset
+                          key={i}
+                          className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t pt-1"
+                        >
+                          <legend className="break-all">{row.label}</legend>
+                          <select
+                            aria-label={row.label}
+                            name={"simulationType-" + i}
+                            value={row.kind}
+                            onChange={(e) => updateRow(i, e.target.value as SimulationRow["kind"])}
+                          >
+                            {simulationKinds.map((kind) => (
+                              <option
+                                key={kind}
+                                value={kind}
+                                disabled={kind === "enum" && !row.choices.length}
+                              >
+                                {sim[kind]}
+                              </option>
+                            ))}
+                          </select>
+                          {row.kind === "number" && (
+                            <input
+                              type="range"
+                              aria-label={row.label}
+                              {...simulationRange(row)}
+                              value={Number(row.value)}
+                              onChange={(e) => updateRow(i, row.kind, e.target.value)}
+                            />
+                          )}
+                          {(row.kind === "number" || row.kind === "string") && (
+                            <input
+                              className="w-24 rounded border px-1"
+                              aria-label={row.label}
+                              name={"simulationValue-" + i}
+                              type={row.kind === "number" ? "number" : "text"}
+                              step="any"
+                              value={String(row.value ?? "")}
+                              onChange={(e) => updateRow(i, row.kind, e.target.value)}
+                            />
+                          )}
+                          {(row.kind === "boolean" || row.kind === "enum") && (
+                            <select
+                              aria-label={row.label}
+                              value={simulationSelection(row)}
+                              onChange={(e) => updateRow(i, row.kind, e.target.value)}
+                            >
+                              {row.kind === "boolean" ? (
+                                <>
+                                  <option>false</option>
+                                  <option>true</option>
+                                </>
+                              ) : (
+                                row.choices.map((item, j) => (
+                                  <option key={j} value={j}>
+                                    {item.desc}
+                                  </option>
+                                ))
+                              )}
+                            </select>
+                          )}
+
+                          <button
+                            type="button"
+                            name={"simulationSample-" + i}
+                            onClick={() => updateRow(i, "sample")}
+                          >
+                            {sim.sample}
+                          </button>
+                          {row.unavailable && <span role="status">{sim.unavailable}</span>}
+                        </fieldset>
+                      ))}
+                    </section>
+                  )}
+                  {shellMode !== EditorMode.EDIT && !motionViewer && !rows && (
+                    <details className="ek-viewer" onKeyDown={(e) => e.stopPropagation()}>
+                      <summary>
+                        {labels.title} · {live ? labels.live : labels.none}
+                      </summary>
+                      <div>
                         <select
-                          name="viewerSource"
-                          aria-label={labels.source}
-                          value={viewer.previewSource ?? "none"}
+                          name="viewerQuality"
+                          aria-label={labels.quality}
+                          value={viewer.quality ?? "auto"}
                           onChange={(e) =>
-                            setViewer({
-                              ...viewer,
-                              previewSource: e.target.value === "live" ? "live" : "none",
+                            setViewer({ ...viewer, quality: e.target.value as MotionQuality })
+                          }
+                        >
+                          {MOTION_QUALITIES.map((key) => (
+                            <option key={key} value={key}>
+                              {labels[key]}
+                            </option>
+                          ))}
+                        </select>
+                        <span data-motion-metrics className="text-xs">
+                          {formatMotionMetrics(labels, metrics)}
+                        </span>
+                        {shellMode === EditorMode.PREVIEW && (
+                          <select
+                            name="viewerSource"
+                            aria-label={labels.source}
+                            value={viewer.previewSource ?? "none"}
+                            onChange={(e) =>
+                              setViewer({
+                                ...viewer,
+                                previewSource: e.target.value === "live" ? "live" : "none",
+                              })
+                            }
+                          >
+                            <option value="none">{labels.none}</option>
+                            <option value="live">{labels.live}</option>
+                          </select>
+                        )}
+                        <select
+                          name="viewerTarget"
+                          aria-label={labels.target}
+                          value={target}
+                          onChange={(e) => setTarget(e.target.value)}
+                        >
+                          <option value="">{labels.all}</option>
+                          {snapshot.document.nodes.map((node) => (
+                            <option key={node.id} value={node.id}>
+                              {node.name} ({node.id})
+                            </option>
+                          ))}
+                        </select>
+                        {hasSceneEntrance(snapshot.document) && (
+                          <button
+                            type="button"
+                            name="skipEntrance"
+                            onClick={() => stageRef.current?.motionEvents.skipEntrance()}
+                          >
+                            {locale === "en-US" ? "Skip entrance" : "跳过进场"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          name="viewerPause"
+                          aria-pressed={!!preference.paused}
+                          onClick={() => updateViewer({ paused: !preference.paused })}
+                        >
+                          {preference.paused ? labels.resume : labels.pause}
+                        </button>
+                        <select
+                          name="viewerMode"
+                          aria-label={labels.mode}
+                          value={preference.mode ?? "full"}
+                          onChange={(e) =>
+                            updateViewer({ mode: e.target.value as MotionPreference["mode"] })
+                          }
+                        >
+                          {(["full", "reduced", "static"] as const).map((key) => (
+                            <option key={key} value={key}>
+                              {labels[key]}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          name="viewerRate"
+                          aria-label={labels.rate}
+                          value={preference.rate ?? viewer.rate ?? 1}
+                          onChange={(e) =>
+                            updateViewer({
+                              rate: Number(e.target.value) as MotionPreference["rate"],
                             })
                           }
                         >
-                          <option value="none">{labels.none}</option>
-                          <option value="live">{labels.live}</option>
+                          {MOTION_PREVIEW_RATES.map((n) => (
+                            <option key={n} value={n}>
+                              {n}×
+                            </option>
+                          ))}
                         </select>
-                      )}
-                      <select
-                        name="viewerTarget"
-                        aria-label={labels.target}
-                        value={target}
-                        onChange={(e) => setTarget(e.target.value)}
-                      >
-                        <option value="">{labels.all}</option>
-                        {snapshot.document.nodes.map((node) => (
-                          <option key={node.id} value={node.id}>
-                            {node.name} ({node.id})
-                          </option>
-                        ))}
-                      </select>
-                      {hasSceneEntrance(snapshot.document) && (
-                        <button
-                          type="button"
-                          name="skipEntrance"
-                          onClick={() => stageRef.current?.motionEvents.skipEntrance()}
-                        >
-                          {locale === "en-US" ? "Skip entrance" : "跳过进场"}
-                        </button>
-                      )}
+                        <span className="ek-viewer-system">{labels.system}</span>
+                      </div>
+                    </details>
+                  )}
+                  {editable && rotationInvalidated && (
+                    <div className="ek-editor-react__copy-notice" role="alert">
+                      {messages.sidebar.invalidRotation}
                       <button
                         type="button"
-                        name="viewerPause"
-                        aria-pressed={!!preference.paused}
-                        onClick={() => updateViewer({ paused: !preference.paused })}
+                        aria-label={messages.sidebar.cancelRotation}
+                        onClick={() => setRotationInvalidated(false)}
                       >
-                        {preference.paused ? labels.resume : labels.pause}
+                        ×
                       </button>
-                      <select
-                        name="viewerMode"
-                        aria-label={labels.mode}
-                        value={preference.mode ?? "full"}
-                        onChange={(e) =>
-                          updateViewer({ mode: e.target.value as MotionPreference["mode"] })
-                        }
-                      >
-                        {(["full", "reduced", "static"] as const).map((key) => (
-                          <option key={key} value={key}>
-                            {labels[key]}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        name="viewerRate"
-                        aria-label={labels.rate}
-                        value={preference.rate ?? viewer.rate ?? 1}
-                        onChange={(e) =>
-                          updateViewer({ rate: Number(e.target.value) as MotionPreference["rate"] })
-                        }
-                      >
-                        {MOTION_PREVIEW_RATES.map((n) => (
-                          <option key={n} value={n}>
-                            {n}×
-                          </option>
-                        ))}
-                      </select>
-                      <span className="ek-viewer-system">{labels.system}</span>
                     </div>
-                  </details>
-                )}
-                {editable && rotationInvalidated && (
-                  <div className="ek-editor-react__copy-notice" role="alert">
-                    {messages.sidebar.invalidRotation}
-                    <button
-                      type="button"
-                      aria-label={messages.sidebar.cancelRotation}
-                      onClick={() => setRotationInvalidated(false)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                )}
-                {copyNoticeDevices.length > 0 && editable ? (
-                  <div className="ek-editor-react__copy-notice" role="status">
-                    <span>
-                      {formatMessage(messages.dataBinding.copyNotice, {
-                        devices: copyNoticeDevices.join(", "),
-                      })}
-                    </span>
-                    <button
-                      type="button"
-                      className="ek-editor-react__copy-notice-close"
-                      aria-label={messages.dataBinding.dismissNotice}
-                      onClick={() => setCopyNoticeDevices([])}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ) : null}
-                <div
-                  className="ek-shell-view-tools"
-                  role="toolbar"
-                  aria-label={messages.toolbar.resetView}
-                >
-                  <ShellTool
-                    label={messages.toolbar.zoomOut}
-                    icon="minus"
-                    onClick={() => zoomBy(1 / 1.05)}
-                  />
-                  <ShellTool
-                    label={messages.toolbar.zoomIn}
-                    icon="plus"
-                    onClick={() => zoomBy(1.05)}
-                  />
-                  <ShellTool label={messages.toolbar.resetView} icon="reset" onClick={resetView} />
-                  <ShellTool label={messages.toolbar.fitToWorld} icon="fit" onClick={fitToWorld} />
-                </div>
-                {agentWorkspaceEnabled ? (
-                  <button
-                    ref={mobileAgentTrigger}
-                    type="button"
-                    className="ek-agent-mobile-trigger"
-                    data-testid="agent-mobile-trigger"
-                    aria-label={messages.agentWorkspace.title}
-                    title={messages.agentWorkspace.title}
-                    onClick={() => {
-                      showRightWorkspace("agent");
-                      setMobileAgentOpen(true);
-                    }}
-                  >
-                    Agent
-                  </button>
-                ) : null}
-              </main>
-              <MotionNavigation.Provider
-                value={{
-                  publisher: {
-                    canPublish: (family) => editableRef.current && !!canPublishMaterial?.(family),
-                    save: (item) => {
-                      if (
-                        !editableRef.current ||
-                        snapshot.materials.some((m) => m.type === item.type)
-                      )
-                        return false;
-                      controller.setMaterials([item, ...snapshot.materials]);
-                      onMaterialImport?.(item);
-                      return true;
-                    },
-                  },
-                  english,
-                  open: openMotion,
-                  request: motionRequest,
-                  inspect: setInspectId,
-                }}
-              >
-                <RotationEditorContext.Provider value={rotationEditor}>
-                  {fullLayout ? (
-                    <section
-                      className="ek-shell-panel ek-shell-panel--right"
-                      hidden={!propertiesOpen}
-                      data-shell-panel="properties"
-                      aria-label={messages.shell.properties}
-                    >
-                      <header className="ek-shell-panel-heading">
-                        {messages.shell.properties}
-                        <ShellTool
-                          label={messages.shell.collapse}
-                          icon="close"
-                          onClick={() => closePanel("properties")}
-                        />
-                      </header>
-                      <div className="ek-shell-panel-body">
-                        {fullLayout ? (
-                          agentWorkspaceEnabled && agentConfig ? (
-                            <Tabs
-                              value={activeRightWorkspace}
-                              onValueChange={(value) =>
-                                showRightWorkspace(value as "properties" | "agent")
-                              }
-                              className="ek-shell-panel-body"
-                            >
-                              <TabsList aria-label={messages.agentWorkspace.title}>
-                                <TabsTrigger value="properties" data-testid="properties-tab">
-                                  {messages.agentWorkspace.properties}
-                                </TabsTrigger>
-                                <TabsTrigger value="agent" data-testid="agent-tab">
-                                  {messages.agentWorkspace.agent}
-                                </TabsTrigger>
-                              </TabsList>
-                              <TabsContent
-                                value="properties"
-                                forceMount
-                                hidden={activeRightWorkspace !== "properties"}
-                              >
-                                <RightSidebar
-                                  selectedBinding={selectedBinding}
-                                  extension={propertyExtension}
-                                  editable={editable}
-                                  messages={messages}
-                                  connectionPortCatalog={connectionPortCatalog}
-                                  connectionPortEditTarget={connectionPortEditTarget}
-                                  onConnectionPortEditTargetChange={setConnectionPortEditTarget}
-                                  underlayControls={underlayControls}
-                                />
-                              </TabsContent>
-                              <TabsContent
-                                value="agent"
-                                forceMount
-                                hidden={activeRightWorkspace !== "agent"}
-                              >
-                                <ReactAgentRuntime
-                                  config={agentConfig}
-                                  controller={controller}
-                                  highlight={agentHighlight}
-                                  motion={agentMotionSource}
-                                  canWrite={() =>
-                                    editableRef.current && Boolean(shellRoot.current?.isConnected)
-                                  }
-                                  messages={messages.agentWorkspace}
-                                  mobileOpen={mobileAgentOpen}
-                                  onMobileClose={closeMobileAgent}
-                                  onRestoreFocus={() =>
-                                    restoreShellFocus(mobileAgentTrigger.current, shellRoot.current)
-                                  }
-                                  theme={resolvedTheme}
-                                  cssVars={cssVars}
-                                />
-                              </TabsContent>
-                            </Tabs>
-                          ) : (
-                            <RightSidebar
-                              selectedBinding={selectedBinding}
-                              extension={propertyExtension}
-                              editable={editable}
-                              messages={messages}
-                              connectionPortCatalog={connectionPortCatalog}
-                              connectionPortEditTarget={connectionPortEditTarget}
-                              onConnectionPortEditTargetChange={setConnectionPortEditTarget}
-                              underlayControls={underlayControls}
-                            />
-                          )
-                        ) : null}
-                      </div>
-                    </section>
+                  )}
+                  {copyNoticeDevices.length > 0 && editable ? (
+                    <div className="ek-editor-react__copy-notice" role="status">
+                      <span>
+                        {formatMessage(messages.dataBinding.copyNotice, {
+                          devices: copyNoticeDevices.join(", "),
+                        })}
+                      </span>
+                      <button
+                        type="button"
+                        className="ek-editor-react__copy-notice-close"
+                        aria-label={messages.dataBinding.dismissNotice}
+                        onClick={() => setCopyNoticeDevices([])}
+                      >
+                        ×
+                      </button>
+                    </div>
                   ) : null}
-                  <RotationDrawer
-                    editable={editable}
-                    panelOpen={propertiesOpen && fullLayout}
-                    messages={messages}
-                  />
-                </RotationEditorContext.Provider>
-              </MotionNavigation.Provider>
-            </div>
+                  <div
+                    className="ek-shell-view-tools"
+                    role="toolbar"
+                    aria-label={messages.toolbar.resetView}
+                  >
+                    <ShellTool
+                      label={messages.toolbar.zoomOut}
+                      icon="minus"
+                      onClick={() => zoomBy(1 / 1.05)}
+                    />
+                    <ShellTool
+                      label={messages.toolbar.zoomIn}
+                      icon="plus"
+                      onClick={() => zoomBy(1.05)}
+                    />
+                    <ShellTool
+                      label={messages.toolbar.resetView}
+                      icon="reset"
+                      onClick={resetView}
+                    />
+                    <ShellTool
+                      label={messages.toolbar.fitToWorld}
+                      icon="fit"
+                      onClick={fitToWorld}
+                    />
+                  </div>
+                  {agentWorkspaceEnabled ? (
+                    <button
+                      ref={mobileAgentTrigger}
+                      type="button"
+                      className="ek-agent-mobile-trigger"
+                      data-testid="agent-mobile-trigger"
+                      aria-label={messages.agentWorkspace.title}
+                      title={messages.agentWorkspace.title}
+                      onClick={() => {
+                        showRightWorkspace("agent");
+                        setMobileAgentOpen(true);
+                      }}
+                    >
+                      Agent
+                    </button>
+                  ) : null}
+                </main>
+                <MotionNavigation.Provider
+                  value={{
+                    publisher: {
+                      canPublish: (family) => editableRef.current && !!canPublishMaterial?.(family),
+                      save: (item) => {
+                        if (
+                          !editableRef.current ||
+                          snapshot.materials.some((m) => m.type === item.type)
+                        )
+                          return false;
+                        controller.setMaterials([item, ...snapshot.materials]);
+                        onMaterialImport?.(item);
+                        return true;
+                      },
+                    },
+                    english,
+                    open: openMotion,
+                    request: motionRequest,
+                    inspect: setInspectId,
+                  }}
+                >
+                  <RotationEditorContext.Provider value={rotationEditor}>
+                    {fullLayout ? (
+                      <section
+                        className="ek-shell-panel ek-shell-panel--right"
+                        hidden={!propertiesOpen}
+                        data-shell-panel="properties"
+                        aria-label={messages.shell.properties}
+                      >
+                        <header className="ek-shell-panel-heading">
+                          {messages.shell.properties}
+                          <ShellTool
+                            label={messages.shell.collapse}
+                            icon="close"
+                            onClick={() => closePanel("properties")}
+                          />
+                        </header>
+                        <div className="ek-shell-panel-body">
+                          {fullLayout ? (
+                            agentWorkspaceEnabled && agentConfig ? (
+                              <Tabs
+                                value={activeRightWorkspace}
+                                onValueChange={(value) =>
+                                  showRightWorkspace(value as "properties" | "agent")
+                                }
+                                className="ek-shell-panel-body"
+                              >
+                                <TabsList aria-label={messages.agentWorkspace.title}>
+                                  <TabsTrigger value="properties" data-testid="properties-tab">
+                                    {messages.agentWorkspace.properties}
+                                  </TabsTrigger>
+                                  <TabsTrigger value="agent" data-testid="agent-tab">
+                                    {messages.agentWorkspace.agent}
+                                  </TabsTrigger>
+                                </TabsList>
+                                <TabsContent
+                                  value="properties"
+                                  forceMount
+                                  hidden={activeRightWorkspace !== "properties"}
+                                >
+                                  <RightSidebar
+                                    selectedBinding={selectedBinding}
+                                    extension={propertyExtension}
+                                    editable={editable}
+                                    messages={messages}
+                                    connectionPortCatalog={connectionPortCatalog}
+                                    connectionPortEditTarget={connectionPortEditTarget}
+                                    onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                                    underlayControls={underlayControls}
+                                  />
+                                </TabsContent>
+                                <TabsContent
+                                  value="agent"
+                                  forceMount
+                                  hidden={activeRightWorkspace !== "agent"}
+                                >
+                                  <ReactAgentRuntime
+                                    config={agentConfig}
+                                    controller={controller}
+                                    highlight={agentHighlight}
+                                    motion={agentMotionSource}
+                                    canWrite={() =>
+                                      editableRef.current && Boolean(shellRoot.current?.isConnected)
+                                    }
+                                    messages={messages.agentWorkspace}
+                                    mobileOpen={mobileAgentOpen}
+                                    onMobileClose={closeMobileAgent}
+                                    onRestoreFocus={() =>
+                                      restoreShellFocus(
+                                        mobileAgentTrigger.current,
+                                        shellRoot.current,
+                                      )
+                                    }
+                                    theme={resolvedTheme}
+                                    cssVars={cssVars}
+                                  />
+                                </TabsContent>
+                              </Tabs>
+                            ) : (
+                              <RightSidebar
+                                selectedBinding={selectedBinding}
+                                extension={propertyExtension}
+                                editable={editable}
+                                messages={messages}
+                                connectionPortCatalog={connectionPortCatalog}
+                                connectionPortEditTarget={connectionPortEditTarget}
+                                onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                                underlayControls={underlayControls}
+                              />
+                            )
+                          ) : null}
+                        </div>
+                      </section>
+                    ) : null}
+                    <RotationDrawer
+                      editable={editable}
+                      panelOpen={propertiesOpen && fullLayout}
+                      messages={messages}
+                    />
+                  </RotationEditorContext.Provider>
+                </MotionNavigation.Provider>
+              </div>
 
-            <UnderlayPageDialog
-              pending={underlayImportSnapshot.pendingPageSelection}
-              messages={messages.canvasSettings}
-              onConfirm={(page) => underlayImportSessionRef.current?.confirmPage(page)}
-              onCancel={() => underlayImportSessionRef.current?.cancelPageSelection()}
-            />
-          </div>
-        </TooltipProvider>
+              <UnderlayPageDialog
+                pending={underlayImportSnapshot.pendingPageSelection}
+                messages={messages.canvasSettings}
+                onConfirm={(page) => underlayImportSessionRef.current?.confirmPage(page)}
+                onCancel={() => underlayImportSessionRef.current?.cancelPageSelection()}
+              />
+            </div>
+          </TooltipProvider>
+        </ShellPortalProvider>
       </div>
     </DataSourcesContext.Provider>
   );

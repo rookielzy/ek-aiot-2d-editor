@@ -27,7 +27,10 @@ export function createShellHotkeyScope(root: HTMLElement) {
         !document.querySelector(
           '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
         ) &&
-        !(focus instanceof Element && focus.closest('[role="menu"], [role="tablist"]'))
+        !(
+          focus instanceof Element &&
+          focus.closest('[role="menu"], [role="tablist"], [role="slider"], [data-ek-ui-overlay]')
+        )
       );
     },
     dispose: () => {

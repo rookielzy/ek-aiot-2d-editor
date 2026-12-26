@@ -115,6 +115,7 @@ import AgentWorkspace from "./components/agent/AgentWorkspace.vue";
 import ShellTool from "./components/ShellTool.vue";
 import { Sheet, SheetPortal, SheetOverlay, SheetContent, SheetTitle } from "../components/ui/sheet";
 import { TooltipProvider } from "../components/ui/tooltip";
+import { provideShellPortalContainer } from "../components/ui/portal";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import EditorToolbar from "./components/EditorToolbar.vue";
 import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
@@ -338,6 +339,7 @@ watch(
 );
 const resolvedTheme = useResolvedEditorTheme(() => themeMode.value);
 const shellRoot = ref<HTMLElement>();
+provideShellPortalContainer(shellRoot);
 const localResourcesOpen = ref(true);
 const localPropertiesOpen = ref(true);
 const resourcesOpen = computed(() => props.panels?.resources ?? localResourcesOpen.value);
