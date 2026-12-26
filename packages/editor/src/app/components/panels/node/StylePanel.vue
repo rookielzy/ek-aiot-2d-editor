@@ -46,6 +46,11 @@ let drag = -1;
 function stop() {
   editor.previewStyles(null);
 }
+function handleEscape(event: KeyboardEvent) {
+  if (!preview.value) return;
+  event.stopPropagation();
+  stop();
+}
 onBeforeUnmount(() => {
   unsubscribe();
   stop();
@@ -73,7 +78,11 @@ function save() {
 }
 </script>
 <template>
-  <fieldset :disabled="!editable" :class="[ui.card, 'min-w-0 space-y-2']" @keydown.esc.stop="stop">
+  <fieldset
+    :disabled="!editable"
+    :class="[ui.card, 'min-w-0 space-y-2']"
+    @keydown.esc="handleEscape"
+  >
     <legend v-if="!focusedRuleId">{{ form.stateTitle ?? l.styles }}</legend>
     <Button
       v-if="form.stateTitle && !focusedRuleId"

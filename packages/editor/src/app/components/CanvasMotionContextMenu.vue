@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { SlidersHorizontal, Sparkles } from "@lucide/vue";
+import { Sparkles } from "@lucide/vue";
 import { restoreShellFocus } from "@ek-aiot/2d-editor-core";
 
 import { Popover, PopoverAnchor, PopoverContent } from "../../components/ui/popover";
@@ -11,13 +11,11 @@ const props = defineProps<{
   x: number;
   y: number;
   nodeName: string;
-  hasMotion: boolean;
 }>();
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
   addMotion: [];
-  viewMotion: [];
 }>();
 
 const runtime = useEditorUiRuntime();
@@ -98,11 +96,6 @@ function chooseAdd(): void {
   emit("update:open", false);
   emit("addMotion");
 }
-
-function chooseView(): void {
-  emit("update:open", false);
-  emit("viewMotion");
-}
 </script>
 
 <template>
@@ -141,17 +134,6 @@ function chooseView(): void {
           <Sparkles :size="14" class="shrink-0 text-[var(--ek-accent)]" aria-hidden="true" />
           <span>{{ mp.contextAddMotion }}</span>
           <span v-if="props.nodeName" class="ek-canvas-context-target">{{ props.nodeName }}</span>
-        </button>
-        <button
-          v-if="props.hasMotion"
-          type="button"
-          role="menuitem"
-          class="ek-canvas-context-item"
-          data-testid="canvas-context-view-motion"
-          @click="chooseView"
-        >
-          <SlidersHorizontal :size="14" class="shrink-0 opacity-75" aria-hidden="true" />
-          <span>{{ mp.contextViewMotion }}</span>
         </button>
       </div>
     </PopoverContent>

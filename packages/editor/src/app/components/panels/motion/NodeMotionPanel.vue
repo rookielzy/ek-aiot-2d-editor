@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch, watchEffect } from "vue";
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch, watchEffect } from "vue";
 import { Activity, AlertCircle, AlertTriangle, Package, Sparkles } from "@lucide/vue";
 import {
   createDefaultMotionRule,
@@ -10,10 +10,8 @@ import {
   mountVersionEditor,
   projectNodeMotionSummary,
   resolvePartMaterial,
-  type MotionHealthStatus,
+  type MotionReport,
   type MotionRequest,
-  type MotionRuleSlot,
-  type MotionStatusReasonCode,
   type NodeInstance,
   type PipeDataFieldBinding,
 } from "@ek-aiot/2d-editor-core";
@@ -56,10 +54,12 @@ import {
   deleteMotionRuleInStore,
   getIndependentSourceBinding,
   hasMaterialMotionAssets,
+  parseMotionRuleId,
   reorderStyleRules,
   ruleSupportsSampleInput,
   toggleMotionRuleInStore,
   type MotionPreviewRate,
+  type MotionRuleDetailMeta,
 } from "./motionUiHelpers";
 
 const props = defineProps<{
@@ -93,13 +93,36 @@ const resolvedMaterial = computed(() =>
   resolvePartMaterial(props.node, sourceMaterial.value, store.materials),
 );
 
+const runtimeReport = shallowRef<MotionReport | undefined>(undefined);
+watchEffect((onCleanup) => {
+  void store.documentRevision;
+  void nav?.diagnosticsRevision?.value;
+  const inspect = nav?.inspectMotion;
+  const nodeId = props.node.id;
+  if (!inspect || (!props.node.motion && !props.node.geometryData)) {
+    runtimeReport.value = undefined;
+    return;
+  }
+  let lastKey = "";
+  const sample = () => {
+    const next = inspect(nodeId);
+    const key = next ? JSON.stringify(next) : "";
+    if (key !== lastKey) {
+      lastKey = key;
+      runtimeReport.value = next;
+    }
+  };
+  sample();
+  const timer = setInterval(sample, 250);
+  onCleanup(() => clearInterval(timer));
+});
+
 const summary = computed(() => {
   void store.documentRevision;
-  const report = nav?.inspectMotion?.(props.node.id);
   return projectNodeMotionSummary(props.node, {
     document: store.document,
     materials: store.materials,
-    report,
+    report: runtimeReport.value,
     locale: runtime.locale,
   });
 });
@@ -128,29 +151,13 @@ function stopIsolatedPreview(): void {
   }
 }
 
-interface ActiveRuleDetailMeta {
-  readonly id: string;
-  readonly slot: MotionRuleSlot;
-  readonly subKind?: string;
-  readonly title: string;
-  readonly status: MotionHealthStatus;
-  readonly statusReasonCode: MotionStatusReasonCode;
-  readonly statusReason: string;
-  readonly enabled: boolean;
-  readonly supportsToggle: boolean;
-  readonly canToggle: boolean;
-  readonly canPreview: boolean;
-  readonly advancedCount: number;
-  readonly styleRuleId?: string;
-  readonly transformIndex?: number;
-  readonly eventRuleId?: string;
-}
-
-const activeDetail = computed<ActiveRuleDetailMeta | null>(() => {
+const activeDetail = computed<MotionRuleDetailMeta | null>(() => {
   const ruleId = activeRuleId.value;
   if (!ruleId) return null;
+  const parsed = parseMotionRuleId(ruleId);
+  if (!parsed) return null;
 
-  if (ruleId.startsWith("styles:")) {
+  if (parsed.kind === "styles") {
     const match = summary.value.styleGroup?.rules.find((rule) => rule.id === ruleId);
     if (!match) return null;
     return {
@@ -230,11 +237,9 @@ const independentSourceInfo = computed(() => {
 
 const showUnboundGuidance = computed(() => {
   const detail = activeDetail.value;
-  if (!detail) return false;
-  return (
-    detail.status === "pending" &&
-    detail.statusReasonCode === "missing_device_binding" &&
-    !hasDeviceBinding.value
+  if (!detail || detail.status !== "pending" || hasDeviceBinding.value) return false;
+  return summary.value.health.guidance.some(
+    (item) => item.code === "missing_device_binding" && item.ruleIds.includes(detail.id),
   );
 });
 
@@ -272,6 +277,26 @@ watch(
     }
   },
 );
+
+// Stop isolated preview if canvas purpose or rule changes make the active preview rule non-previewable
+watch(summary, (nextSummary) => {
+  const previewRuleId = activePreviewRuleId.value;
+  if (!previewRuleId) return;
+  const parsed = parseMotionRuleId(previewRuleId);
+  if (!parsed) {
+    stopIsolatedPreview();
+    return;
+  }
+  const stillPreviewable =
+    parsed.kind === "styles"
+      ? Boolean(
+          nextSummary.styleGroup?.rules.some(
+            (rule) => rule.id === previewRuleId && rule.canPreview,
+          ),
+        )
+      : Boolean(nextSummary.items.some((item) => item.id === previewRuleId && item.canPreview));
+  if (!stillPreviewable) stopIsolatedPreview();
+});
 
 // Stop isolated preview when leaving edit mode
 watch(
@@ -500,24 +525,10 @@ watchEffect((cleanup) => {
       <MotionRuleDetailLayout
         v-if="activeDetail"
         :key="activeDetail.id"
-        :rule-id="activeDetail.id"
-        :slot-kind="activeDetail.slot"
-        :sub-kind="activeDetail.subKind"
-        :title="activeDetail.title"
-        :status="activeDetail.status"
-        :status-reason-code="activeDetail.statusReasonCode"
-        :status-reason="activeDetail.statusReason"
-        :enabled="activeDetail.enabled"
-        :supports-toggle="activeDetail.supportsToggle"
-        :can-toggle="activeDetail.canToggle"
+        :detail="activeDetail"
         :editable="props.editable"
         :show-unbound-guidance="showUnboundGuidance"
         :can-use-independent-source="Boolean(independentSourceInfo)"
-        :advanced-count="activeDetail.advancedCount"
-        :can-preview="activeDetail.canPreview"
-        :preview-blocked-by-purpose="
-          activeDetail.statusReasonCode === 'purpose_blocks_illustration'
-        "
         :previewing="activePreviewRuleId === activeDetail.id"
         :preview-rate="previewRate"
         :show-sample-input="ruleSupportsSampleInput(props.node, activeDetail.id)"

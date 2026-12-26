@@ -40,6 +40,11 @@ const form = computed(() => transformForm(values.value, msg.value.rotationFeedba
 function stop() {
   editor.previewTransform(props.node.id, null);
 }
+function handleEscape(event: KeyboardEvent) {
+  if (!preview.value) return;
+  event.stopPropagation();
+  stop();
+}
 const preview = shallowRef(editor.getTransformPreview());
 const unsubscribe = editor.subscribe(() => {
   preview.value = editor.getTransformPreview();
@@ -74,7 +79,7 @@ function save(remove = false) {
 }
 </script>
 <template>
-  <section :class="[ui.card, 'ek-property-stack']" @keydown.esc.stop="stop">
+  <section :class="[ui.card, 'ek-property-stack']" @keydown.esc="handleEscape">
     <div v-if="pending" role="alert" class="flex flex-wrap gap-1">
       <span class="w-full">{{ msg.rotationFeedback.leaveTransform }}</span>
       <Button size="sm" name="saveTransform" :disabled="!form.rule" @click="save()">{{

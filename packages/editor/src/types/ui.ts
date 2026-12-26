@@ -480,7 +480,6 @@ export interface EditorMessages {
     materialAssetsDescription: string;
     contextMenuLabel: string;
     contextAddMotion: string;
-    contextViewMotion: string;
     travelModeDemo: string;
     travelModeMeasured: string;
     travelPathLabel: string;

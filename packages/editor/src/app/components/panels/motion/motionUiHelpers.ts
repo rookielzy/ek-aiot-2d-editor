@@ -13,7 +13,6 @@ import {
   RefreshCw,
   RotateCw,
   Route,
-  Sparkles,
   Spline,
   Waves,
   Wind,
@@ -28,16 +27,26 @@ import {
   transformEffects,
   updateTransform,
   type BindingRuntimeValue,
+  type BodyTransform,
+  type CustomEffect,
   type DefaultMotionRuleResult,
+  type DocumentCommand,
+  type Emphasis,
   type MaterialItem,
+  type Mechanical,
+  type MotionBatchAction,
+  type MotionEventRule,
   type MotionHealthStatus,
   type MotionPickerChoice,
   type MotionPreview,
   type MotionRuleSlot,
   type MotionStatusReasonCode,
   type NodeInstance,
+  type PathTrace,
   type PathTravel,
   type PipeDataFieldBinding,
+  type PipeStylePatch,
+  type RangeFill,
   type RotationRule,
   type StyleRule,
 } from "@ek-aiot/2d-editor-core";
@@ -50,6 +59,64 @@ export type MotionPreviewRate = MotionPreview["rate"];
 export interface MotionStatusBadgeMeta {
   readonly variant: NonNullable<BadgeVariants["variant"]>;
   readonly label: string;
+}
+
+export interface MotionRuleDetailMeta {
+  readonly id: string;
+  readonly slot: MotionRuleSlot;
+  readonly subKind?: string;
+  readonly title: string;
+  readonly status: MotionHealthStatus;
+  readonly statusReasonCode: MotionStatusReasonCode;
+  readonly statusReason: string;
+  readonly enabled: boolean;
+  readonly supportsToggle: boolean;
+  readonly canToggle: boolean;
+  readonly canPreview: boolean;
+  readonly advancedCount: number;
+  readonly styleRuleId?: string;
+  readonly transformIndex?: number;
+  readonly eventRuleId?: string;
+}
+
+export type ParsedMotionRuleId =
+  | { readonly kind: "rotation" }
+  | { readonly kind: "flow" }
+  | { readonly kind: "rangeFill" }
+  | { readonly kind: "mechanical" }
+  | { readonly kind: "emphasis" }
+  | { readonly kind: "trace" }
+  | { readonly kind: "travel" }
+  | { readonly kind: "custom" }
+  | { readonly kind: "styles"; readonly styleId: string }
+  | { readonly kind: "transform"; readonly index: number }
+  | { readonly kind: "events"; readonly eventId: string };
+
+export function parseMotionRuleId(ruleId: string): ParsedMotionRuleId | null {
+  switch (ruleId) {
+    case "rotation":
+    case "flow":
+    case "rangeFill":
+    case "mechanical":
+    case "emphasis":
+    case "trace":
+    case "travel":
+    case "custom":
+      return { kind: ruleId };
+  }
+  if (ruleId.startsWith("styles:")) {
+    const styleId = ruleId.slice("styles:".length);
+    return styleId ? { kind: "styles", styleId } : null;
+  }
+  if (ruleId.startsWith("transform:")) {
+    const index = Number(ruleId.slice("transform:".length));
+    return Number.isInteger(index) && index >= 0 ? { kind: "transform", index } : null;
+  }
+  if (ruleId.startsWith("events:")) {
+    const eventId = ruleId.slice("events:".length);
+    return eventId ? { kind: "events", eventId } : null;
+  }
+  return null;
 }
 
 export function resolveMotionStatusBadge(
@@ -115,60 +182,46 @@ export function resolveMotionSlotIcon(slot: MotionRuleSlot, subKind?: string): C
   }
 }
 
+const CHOICE_ICON_SPEC: Readonly<
+  Record<MotionPickerChoice, readonly [slot: MotionRuleSlot, subKind?: string]>
+> = Object.freeze({
+  valvePercent: ["rotation", "valve"],
+  valveLimits: ["rotation", "valve"],
+  bitmapRotation: ["rotation"],
+  svgRotation: ["rotation"],
+  tower: ["rotation"],
+  pump: ["rotation"],
+  marker: ["rotation"],
+  indicator: ["rotation"],
+  rotation: ["rotation"],
+  deviceStates: ["styles"],
+  signalStates: ["styles"],
+  styles: ["styles"],
+  blank: ["styles"],
+  pulse: ["transform", "breathe"],
+  breathe: ["transform", "breathe"],
+  move: ["transform", "move"],
+  scale: ["transform", "scale"],
+  opacity: ["transform", "opacity"],
+  turn: ["transform", "turn"],
+  meter: ["rangeFill", "meter"],
+  pressure: ["rangeFill", "pressure"],
+  rangeFill: ["rangeFill", "level"],
+  swing: ["mechanical", "swing"],
+  belt: ["mechanical", "belt"],
+  compressor: ["mechanical", "compressor"],
+  dryer: ["mechanical", "dryer"],
+  emphasis: ["emphasis"],
+  trace: ["trace"],
+  flow: ["flow"],
+  travel: ["travel"],
+  events: ["events"],
+  custom: ["custom"],
+});
+
 export function resolveMotionChoiceIcon(choice: MotionPickerChoice): Component {
-  switch (choice) {
-    case "valvePercent":
-    case "valveLimits":
-    case "meter":
-    case "pressure":
-      return Gauge;
-    case "bitmapRotation":
-    case "svgRotation":
-    case "tower":
-    case "pump":
-    case "marker":
-    case "indicator":
-    case "rotation":
-      return RotateCw;
-    case "deviceStates":
-    case "signalStates":
-    case "styles":
-    case "blank":
-      return Palette;
-    case "pulse":
-    case "breathe":
-      return Activity;
-    case "move":
-      return Move;
-    case "scale":
-      return Maximize2;
-    case "opacity":
-      return Eye;
-    case "turn":
-      return RefreshCw;
-    case "rangeFill":
-      return Droplets;
-    case "swing":
-    case "belt":
-    case "compressor":
-      return Cog;
-    case "dryer":
-      return Wind;
-    case "emphasis":
-      return Zap;
-    case "trace":
-      return Spline;
-    case "flow":
-      return Waves;
-    case "travel":
-      return Route;
-    case "events":
-      return MousePointerClick;
-    case "custom":
-      return Puzzle;
-    default:
-      return Sparkles;
-  }
+  const [slot, subKind] = CHOICE_ICON_SPEC[choice];
+  return resolveMotionSlotIcon(slot, subKind);
 }
 
 export function resolveMotionChoiceAnimation(
@@ -262,9 +315,10 @@ export function parsePreviewSampleText(raw: string): BindingRuntimeValue | undef
 }
 
 export function ruleSupportsSampleInput(node: NodeInstance, ruleId: string): boolean {
-  if (ruleId.startsWith("styles:")) return true;
-  if (ruleId === "rangeFill" || ruleId === "mechanical") return true;
-  if (ruleId === "rotation") {
+  const parsed = parseMotionRuleId(ruleId);
+  if (!parsed) return false;
+  if (parsed.kind === "styles" || parsed.kind === "rangeFill") return true;
+  if (parsed.kind === "rotation") {
     const rot = node.motion?.rotation;
     if (!rot) return false;
     return Boolean(
@@ -282,127 +336,129 @@ export function buildIsolatedRulePreview(
   ruleId: string,
   options: { rate: MotionPreviewRate; sampleText?: string },
 ): MotionPreview | null {
+  const parsed = parseMotionRuleId(ruleId);
+  if (!parsed) return null;
   const parsedSample = parsePreviewSampleText(options.sampleText ?? "");
   const numericSample = typeof parsedSample === "number" ? parsedSample : undefined;
 
-  if (ruleId === "rotation") {
-    const rot = node.motion?.rotation;
-    if (!rot) return null;
-    const param = rot.parameter;
-    const needsSyntheticFeedback = Boolean(rot.target && feedbackPending(rot.feedback, true));
+  switch (parsed.kind) {
+    case "rotation": {
+      const rot = node.motion?.rotation;
+      if (!rot) return null;
+      const param = rot.parameter;
+      const needsSyntheticFeedback = Boolean(rot.target && feedbackPending(rot.feedback, true));
 
-    let previewRotation: RotationRule;
-    if (rot.target?.kind === "valve" && param?.source === "linear" && !param.propertyId) {
-      previewRotation = {
-        ...rot,
-        enabled: true,
-        parameter: { ...param, propertyId: "preview" },
+      let previewRotation: RotationRule;
+      if (rot.target?.kind === "valve" && param?.source === "linear" && !param.propertyId) {
+        previewRotation = {
+          ...rot,
+          enabled: true,
+          parameter: { ...param, propertyId: "preview" },
+        };
+      } else if (needsSyntheticFeedback) {
+        previewRotation = {
+          ...rot,
+          enabled: true,
+          feedback: { propertyId: "preview", running: true, offline: false },
+        };
+      } else {
+        previewRotation = { ...rot, enabled: true };
+      }
+
+      const defaultSample = needsSyntheticFeedback
+        ? true
+        : rot.feedback?.running !== undefined
+          ? rot.feedback.running
+          : true;
+      const defaultNumeric =
+        param && param.source === "linear" ? (param.inputStart + param.inputEnd) / 2 : 50;
+
+      return {
+        nodeId: node.id,
+        rotation: previewRotation,
+        scope: "rule",
+        paused: false,
+        rate: options.rate,
+        sample: parsedSample !== undefined ? parsedSample : defaultSample,
+        numericSample: numericSample !== undefined ? numericSample : defaultNumeric,
+        directionSample: 1,
+        limitSample: "openLimit",
       };
-    } else if (needsSyntheticFeedback) {
-      previewRotation = {
-        ...rot,
-        enabled: true,
-        feedback: { propertyId: "preview", running: true, offline: false },
-      };
-    } else {
-      previewRotation = { ...rot, enabled: true };
     }
 
-    const defaultSample = needsSyntheticFeedback
-      ? true
-      : rot.feedback?.running !== undefined
-        ? rot.feedback.running
-        : true;
-    const defaultNumeric =
-      param && param.source === "linear" ? (param.inputStart + param.inputEnd) / 2 : 50;
+    case "styles": {
+      const rule = node.motion?.styles?.find((item) => item.id === parsed.styleId);
+      if (!rule) return null;
+      const propKey = rule.propertyId.trim() || "preview";
+      const previewRule: StyleRule = {
+        ...rule,
+        enabled: true,
+        propertyId: propKey,
+      };
+      delete previewRule.device;
+      const defaultSample =
+        previewRule.equals !== undefined
+          ? previewRule.equals
+          : previewRule.min !== undefined && previewRule.max !== undefined
+            ? (previewRule.min + previewRule.max) / 2
+            : true;
+      return {
+        nodeId: node.id,
+        styles: [previewRule],
+        styleValues: { [propKey]: parsedSample !== undefined ? parsedSample : defaultSample },
+        scope: "rule",
+        paused: false,
+        rate: options.rate,
+      };
+    }
 
-    return {
-      nodeId: node.id,
-      rotation: previewRotation,
-      scope: "rule",
-      paused: false,
-      rate: options.rate,
-      sample: parsedSample !== undefined ? parsedSample : defaultSample,
-      numericSample: numericSample !== undefined ? numericSample : defaultNumeric,
-      directionSample: 1,
-      limitSample: "openLimit",
-    };
+    case "transform": {
+      const current = node.motion?.transform;
+      if (!current) return null;
+      const effects = transformEffects(current);
+      const target = effects[parsed.index];
+      if (!target) return null;
+      const previewTransform = updateTransform(current, parsed.index, { ...target, enabled: true });
+      if (!previewTransform) return null;
+      return {
+        nodeId: node.id,
+        transform: previewTransform,
+        transformIndex: parsed.index,
+        scope: "rule",
+        paused: false,
+        rate: options.rate,
+      };
+    }
+
+    case "rangeFill": {
+      const rule = node.motion?.rangeFill;
+      if (!rule) return null;
+      const fallbackSample = (rule.min + rule.max) / 2;
+      return {
+        nodeId: node.id,
+        rangeFill: { ...rule, enabled: true },
+        sample: numericSample !== undefined ? numericSample : fallbackSample,
+        scope: "rule",
+        paused: false,
+        rate: options.rate,
+      };
+    }
+
+    case "mechanical": {
+      const rule = node.motion?.mechanical;
+      if (!rule) return null;
+      return {
+        nodeId: node.id,
+        mechanical: { ...rule, enabled: true },
+        scope: "rule",
+        paused: false,
+        rate: options.rate,
+      };
+    }
+
+    default:
+      return null;
   }
-
-  if (ruleId.startsWith("styles:")) {
-    const styleId = ruleId.slice("styles:".length);
-    const rule = node.motion?.styles?.find((item) => item.id === styleId);
-    if (!rule) return null;
-    const propKey = rule.propertyId.trim() || "preview";
-    const previewRule: StyleRule = {
-      ...rule,
-      enabled: true,
-      propertyId: propKey,
-    };
-    delete previewRule.device;
-    const defaultSample =
-      previewRule.equals !== undefined
-        ? previewRule.equals
-        : previewRule.min !== undefined && previewRule.max !== undefined
-          ? (previewRule.min + previewRule.max) / 2
-          : true;
-    return {
-      nodeId: node.id,
-      styles: [previewRule],
-      styleValues: { [propKey]: parsedSample !== undefined ? parsedSample : defaultSample },
-      scope: "rule",
-      paused: false,
-      rate: options.rate,
-    };
-  }
-
-  if (ruleId.startsWith("transform:")) {
-    const index = Number(ruleId.slice("transform:".length));
-    const current = node.motion?.transform;
-    if (!current || !Number.isInteger(index) || index < 0) return null;
-    const effects = transformEffects(current);
-    const target = effects[index];
-    if (!target) return null;
-    const previewTransform = updateTransform(current, index, { ...target, enabled: true });
-    if (!previewTransform) return null;
-    return {
-      nodeId: node.id,
-      transform: previewTransform,
-      transformIndex: index,
-      scope: "rule",
-      paused: false,
-      rate: options.rate,
-    };
-  }
-
-  if (ruleId === "rangeFill") {
-    const rule = node.motion?.rangeFill;
-    if (!rule) return null;
-    const fallbackSample = (rule.min + rule.max) / 2;
-    return {
-      nodeId: node.id,
-      rangeFill: { ...rule, enabled: true },
-      sample: numericSample !== undefined ? numericSample : fallbackSample,
-      scope: "rule",
-      paused: false,
-      rate: options.rate,
-    };
-  }
-
-  if (ruleId === "mechanical") {
-    const rule = node.motion?.mechanical;
-    if (!rule) return null;
-    return {
-      nodeId: node.id,
-      mechanical: { ...rule, enabled: true },
-      sample: parsedSample !== undefined ? parsedSample : true,
-      scope: "rule",
-      paused: false,
-      rate: options.rate,
-    };
-  }
-
-  return null;
 }
 
 export function hasMaterialMotionAssets(
@@ -428,33 +484,18 @@ export function hasMaterialMotionAssets(
 }
 
 export interface MotionStoreActions {
-  setRotationRule: (id: string, rule: RotationRule | null) => unknown;
-  setStyleRules: (id: string, rules: StyleRule[]) => unknown;
-  setBodyTransform: (
-    id: string,
-    rule: import("@ek-aiot/2d-editor-core").BodyTransform | null,
-  ) => unknown;
-  setRangeFill: (id: string, rule: import("@ek-aiot/2d-editor-core").RangeFill | null) => unknown;
-  setMechanical: (id: string, rule: import("@ek-aiot/2d-editor-core").Mechanical | null) => unknown;
-  setEmphasis: (id: string, rule: import("@ek-aiot/2d-editor-core").Emphasis | null) => unknown;
-  setTrace: (id: string, rule: import("@ek-aiot/2d-editor-core").PathTrace | null) => unknown;
-  setMotionEvents: (
-    id: string,
-    events: readonly import("@ek-aiot/2d-editor-core").MotionEventRule[],
-  ) => unknown;
-  setCustomEffect: (
-    id: string,
-    rule: import("@ek-aiot/2d-editor-core").CustomEffect | null,
-  ) => unknown;
-  patchPipeGeometryStyle: (params: {
-    id: string;
-    patch: import("@ek-aiot/2d-editor-core").PipeStylePatch;
-  }) => unknown;
-  manageMotion: (
-    keys: string[],
-    action: import("@ek-aiot/2d-editor-core").MotionBatchAction,
-  ) => unknown;
-  executeMotionCommand: (command: import("@ek-aiot/2d-editor-core").DocumentCommand) => unknown;
+  setRotationRule: (id: string, rule: RotationRule | null) => void;
+  setStyleRules: (id: string, rules: StyleRule[]) => void;
+  setBodyTransform: (id: string, rule: BodyTransform | null) => void;
+  setRangeFill: (id: string, rule: RangeFill | null) => void;
+  setMechanical: (id: string, rule: Mechanical | null) => void;
+  setEmphasis: (id: string, rule: Emphasis | null) => void;
+  setTrace: (id: string, rule: PathTrace | null) => void;
+  setMotionEvents: (id: string, events: readonly MotionEventRule[]) => void;
+  setCustomEffect: (id: string, rule: CustomEffect | null) => void;
+  patchPipeGeometryStyle: (params: { id: string; patch: PipeStylePatch }) => void;
+  manageMotion: (keys: string[], action: MotionBatchAction) => void;
+  executeMotionCommand: (command: DocumentCommand) => void;
 }
 
 export function applyDefaultMotionRuleToStore(
@@ -505,78 +546,101 @@ export function toggleMotionRuleInStore(
   ruleId: string,
   enabled: boolean,
 ): void {
-  if (ruleId === "rotation" && node.motion?.rotation) {
-    store.setRotationRule(node.id, { ...node.motion.rotation, enabled });
-    return;
-  }
-  if (ruleId === "flow" && node.geometryData) {
-    store.patchPipeGeometryStyle({
-      id: node.id,
-      patch: { flowEnabled: enabled, ...(enabled ? { flowPending: undefined } : {}) },
-    });
-    return;
-  }
-  if (ruleId === "rangeFill" && node.motion?.rangeFill) {
-    store.setRangeFill(node.id, { ...node.motion.rangeFill, enabled });
-    return;
-  }
-  if (ruleId === "mechanical" && node.motion?.mechanical) {
-    store.setMechanical(node.id, { ...node.motion.mechanical, enabled });
-    return;
-  }
-  if (ruleId === "emphasis" && node.motion?.emphasis) {
-    store.setEmphasis(node.id, { ...node.motion.emphasis, enabled });
-    return;
-  }
-  if (ruleId === "trace" && node.motion?.trace) {
-    store.setTrace(node.id, { ...node.motion.trace, enabled });
-    return;
-  }
-  if (ruleId === "travel" && node.motion?.travel) {
-    const travel = node.motion.travel;
-    let nextTravel: PathTravel;
-    if (travel.mode === "demo") {
-      nextTravel = { ...travel, enabled };
-    } else if (travel.device && travel.propertyId) {
-      nextTravel = {
-        ...travel,
-        mode: "measured",
-        device: travel.device,
-        propertyId: travel.propertyId,
-        enabled,
-      };
-    } else {
-      nextTravel = {
-        ...travel,
-        mode: "measured",
-        propertyId: "",
-        enabled: false,
-      };
+  const parsed = parseMotionRuleId(ruleId);
+  if (!parsed) return;
+
+  switch (parsed.kind) {
+    case "rotation":
+      if (node.motion?.rotation) {
+        store.setRotationRule(node.id, { ...node.motion.rotation, enabled });
+      }
+      return;
+    case "flow":
+      if (node.geometryData) {
+        store.patchPipeGeometryStyle({
+          id: node.id,
+          patch: { flowEnabled: enabled, ...(enabled ? { flowPending: undefined } : {}) },
+        });
+      }
+      return;
+    case "rangeFill":
+      if (node.motion?.rangeFill) {
+        store.setRangeFill(node.id, { ...node.motion.rangeFill, enabled });
+      }
+      return;
+    case "mechanical":
+      if (node.motion?.mechanical) {
+        store.setMechanical(node.id, { ...node.motion.mechanical, enabled });
+      }
+      return;
+    case "emphasis":
+      if (node.motion?.emphasis) {
+        store.setEmphasis(node.id, { ...node.motion.emphasis, enabled });
+      }
+      return;
+    case "trace":
+      if (node.motion?.trace) {
+        store.setTrace(node.id, { ...node.motion.trace, enabled });
+      }
+      return;
+    case "travel": {
+      const travel = node.motion?.travel;
+      if (!travel) return;
+      let nextTravel: PathTravel;
+      if (travel.mode === "demo") {
+        nextTravel = { ...travel, enabled };
+      } else if (travel.device && travel.propertyId) {
+        nextTravel = {
+          ...travel,
+          mode: "measured",
+          device: travel.device,
+          propertyId: travel.propertyId,
+          enabled,
+        };
+      } else {
+        nextTravel = {
+          ...travel,
+          mode: "measured",
+          propertyId: "",
+          enabled: false,
+        };
+      }
+      store.executeMotionCommand(createSetTravelCommand(node.id, nextTravel));
+      return;
     }
-    store.executeMotionCommand(createSetTravelCommand(node.id, nextTravel));
-    return;
-  }
-  if (ruleId.startsWith("styles:") && node.motion?.styles) {
-    const id = ruleId.slice("styles:".length);
-    const next = node.motion.styles.map((rule) => (rule.id === id ? { ...rule, enabled } : rule));
-    store.setStyleRules(node.id, next);
-    return;
-  }
-  if (ruleId.startsWith("transform:") && node.motion?.transform) {
-    const index = Number(ruleId.slice("transform:".length));
-    const effects = transformEffects(node.motion.transform);
-    const target = effects[index];
-    if (!target) return;
-    store.setBodyTransform(
-      node.id,
-      updateTransform(node.motion.transform, index, { ...target, enabled }),
-    );
-    return;
-  }
-  if (ruleId.startsWith("events:") && node.motion?.events) {
-    const id = ruleId.slice("events:".length);
-    const next = node.motion.events.map((rule) => (rule.id === id ? { ...rule, enabled } : rule));
-    store.setMotionEvents(node.id, next);
+    case "styles":
+      if (node.motion?.styles) {
+        store.setStyleRules(
+          node.id,
+          node.motion.styles.map((rule) =>
+            rule.id === parsed.styleId ? { ...rule, enabled } : rule,
+          ),
+        );
+      }
+      return;
+    case "transform":
+      if (node.motion?.transform) {
+        const effects = transformEffects(node.motion.transform);
+        const target = effects[parsed.index];
+        if (!target) return;
+        store.setBodyTransform(
+          node.id,
+          updateTransform(node.motion.transform, parsed.index, { ...target, enabled }),
+        );
+      }
+      return;
+    case "events":
+      if (node.motion?.events) {
+        store.setMotionEvents(
+          node.id,
+          node.motion.events.map((rule) =>
+            rule.id === parsed.eventId ? { ...rule, enabled } : rule,
+          ),
+        );
+      }
+      return;
+    case "custom":
+      return;
   }
 }
 
@@ -585,57 +649,55 @@ export function deleteMotionRuleInStore(
   node: NodeInstance,
   ruleId: string,
 ): void {
-  if (ruleId === "rotation") {
-    store.setRotationRule(node.id, null);
-    return;
-  }
-  if (ruleId === "flow") {
-    store.manageMotion([motionKey(node.id, "flow")], "delete");
-    return;
-  }
-  if (ruleId === "rangeFill") {
-    store.setRangeFill(node.id, null);
-    return;
-  }
-  if (ruleId === "mechanical") {
-    store.setMechanical(node.id, null);
-    return;
-  }
-  if (ruleId === "emphasis") {
-    store.setEmphasis(node.id, null);
-    return;
-  }
-  if (ruleId === "trace") {
-    store.setTrace(node.id, null);
-    return;
-  }
-  if (ruleId === "travel") {
-    store.executeMotionCommand(createSetTravelCommand(node.id, null));
-    return;
-  }
-  if (ruleId === "custom") {
-    store.setCustomEffect(node.id, null);
-    return;
-  }
-  if (ruleId.startsWith("styles:") && node.motion?.styles) {
-    const id = ruleId.slice("styles:".length);
-    store.setStyleRules(
-      node.id,
-      node.motion.styles.filter((rule) => rule.id !== id),
-    );
-    return;
-  }
-  if (ruleId.startsWith("transform:") && node.motion?.transform) {
-    const index = Number(ruleId.slice("transform:".length));
-    store.setBodyTransform(node.id, updateTransform(node.motion.transform, index, null));
-    return;
-  }
-  if (ruleId.startsWith("events:") && node.motion?.events) {
-    const id = ruleId.slice("events:".length);
-    store.setMotionEvents(
-      node.id,
-      node.motion.events.filter((rule) => rule.id !== id),
-    );
+  const parsed = parseMotionRuleId(ruleId);
+  if (!parsed) return;
+
+  switch (parsed.kind) {
+    case "rotation":
+      store.setRotationRule(node.id, null);
+      return;
+    case "flow":
+      store.manageMotion([motionKey(node.id, "flow")], "delete");
+      return;
+    case "rangeFill":
+      store.setRangeFill(node.id, null);
+      return;
+    case "mechanical":
+      store.setMechanical(node.id, null);
+      return;
+    case "emphasis":
+      store.setEmphasis(node.id, null);
+      return;
+    case "trace":
+      store.setTrace(node.id, null);
+      return;
+    case "travel":
+      store.executeMotionCommand(createSetTravelCommand(node.id, null));
+      return;
+    case "custom":
+      store.setCustomEffect(node.id, null);
+      return;
+    case "styles":
+      if (node.motion?.styles) {
+        store.setStyleRules(
+          node.id,
+          node.motion.styles.filter((rule) => rule.id !== parsed.styleId),
+        );
+      }
+      return;
+    case "transform":
+      if (node.motion?.transform) {
+        store.setBodyTransform(node.id, updateTransform(node.motion.transform, parsed.index, null));
+      }
+      return;
+    case "events":
+      if (node.motion?.events) {
+        store.setMotionEvents(
+          node.id,
+          node.motion.events.filter((rule) => rule.id !== parsed.eventId),
+        );
+      }
+      return;
   }
 }
 
@@ -646,65 +708,75 @@ export function getIndependentSourceBinding(
   slot: "feedback" | "parameter" | "style";
   binding?: PipeDataFieldBinding;
 } | null {
-  if (ruleId.startsWith("styles:")) {
-    const styleId = ruleId.slice("styles:".length);
-    const rule = node.motion?.styles?.find((item) => item.id === styleId);
-    if (!rule) return null;
-    return {
-      slot: "style",
-      binding: rule.device ? { ...rule.device, propertyId: rule.propertyId } : undefined,
-    };
-  }
-  if (ruleId === "rangeFill" && node.motion?.rangeFill) {
-    const rule = node.motion.rangeFill;
-    return {
-      slot: "parameter",
-      binding: rule.device ? { ...rule.device, propertyId: rule.propertyId } : undefined,
-    };
-  }
-  if (ruleId === "mechanical" && node.motion?.mechanical) {
-    const rule = node.motion.mechanical;
-    return {
-      slot: "feedback",
-      binding: rule.device ? { ...rule.device, propertyId: rule.propertyId } : undefined,
-    };
-  }
-  if (ruleId === "rotation" && node.motion?.rotation) {
-    const rot = node.motion.rotation;
-    if (rot.target?.kind === "valve" && rot.parameter?.source === "linear") {
+  const parsed = parseMotionRuleId(ruleId);
+  if (!parsed) return null;
+
+  switch (parsed.kind) {
+    case "styles": {
+      const rule = node.motion?.styles?.find((item) => item.id === parsed.styleId);
+      if (!rule) return null;
       return {
-        slot: "parameter",
-        binding: rot.parameter.device
-          ? { ...rot.parameter.device, propertyId: rot.parameter.propertyId }
-          : undefined,
+        slot: "style",
+        binding: rule.device ? { ...rule.device, propertyId: rule.propertyId } : undefined,
       };
     }
-    if (rot.feedback) {
+    case "rangeFill": {
+      const rule = node.motion?.rangeFill;
+      if (!rule) return null;
+      return {
+        slot: "parameter",
+        binding: rule.device ? { ...rule.device, propertyId: rule.propertyId } : undefined,
+      };
+    }
+    case "mechanical": {
+      const rule = node.motion?.mechanical;
+      if (!rule) return null;
       return {
         slot: "feedback",
-        binding:
-          rot.feedback.device && rot.feedback.propertyId
-            ? { ...rot.feedback.device, propertyId: rot.feedback.propertyId }
-            : undefined,
+        binding: rule.device ? { ...rule.device, propertyId: rule.propertyId } : undefined,
       };
     }
-    if (rot.parameter && rot.parameter.source !== "constant") {
+    case "rotation": {
+      const rot = node.motion?.rotation;
+      if (!rot) return null;
+      if (rot.target?.kind === "valve" && rot.parameter?.source === "linear") {
+        return {
+          slot: "parameter",
+          binding: rot.parameter.device
+            ? { ...rot.parameter.device, propertyId: rot.parameter.propertyId }
+            : undefined,
+        };
+      }
+      if (rot.feedback) {
+        return {
+          slot: "feedback",
+          binding:
+            rot.feedback.device && rot.feedback.propertyId
+              ? { ...rot.feedback.device, propertyId: rot.feedback.propertyId }
+              : undefined,
+        };
+      }
+      if (rot.parameter && rot.parameter.source !== "constant") {
+        return {
+          slot: "parameter",
+          binding: rot.parameter.device
+            ? { ...rot.parameter.device, propertyId: rot.parameter.propertyId }
+            : undefined,
+        };
+      }
+      return null;
+    }
+    case "travel": {
+      const rule = node.motion?.travel;
+      if (rule?.mode !== "measured") return null;
       return {
         slot: "parameter",
-        binding: rot.parameter.device
-          ? { ...rot.parameter.device, propertyId: rot.parameter.propertyId }
-          : undefined,
+        binding: rule.device ? { ...rule.device, propertyId: rule.propertyId } : undefined,
       };
     }
+    default:
+      return null;
   }
-  if (ruleId === "travel" && node.motion?.travel?.mode === "measured") {
-    const rule = node.motion.travel;
-    return {
-      slot: "parameter",
-      binding: rule.device ? { ...rule.device, propertyId: rule.propertyId } : undefined,
-    };
-  }
-  return null;
 }
 
 export function applyIndependentSourceBinding(
@@ -713,112 +785,133 @@ export function applyIndependentSourceBinding(
   ruleId: string,
   binding: PipeDataFieldBinding | null,
 ): void {
+  const parsed = parseMotionRuleId(ruleId);
+  if (!parsed) return;
   const device = binding
     ? { connectionId: binding.connectionId, deviceId: binding.deviceId }
     : undefined;
   const propertyId = binding?.propertyId ?? "";
 
-  if (ruleId.startsWith("styles:") && node.motion?.styles) {
-    const styleId = ruleId.slice("styles:".length);
-    const next = node.motion.styles.map((rule) =>
-      rule.id === styleId
-        ? {
-            ...rule,
-            device,
-            propertyId: propertyId || rule.propertyId,
-            enabled: Boolean(device && (propertyId || rule.propertyId)),
-          }
-        : rule,
-    );
-    store.setStyleRules(node.id, next);
-    return;
-  }
-  if (ruleId === "rangeFill" && node.motion?.rangeFill) {
-    const rule = node.motion.rangeFill;
-    store.setRangeFill(node.id, {
-      ...rule,
-      device,
-      propertyId: propertyId || rule.propertyId,
-      enabled: Boolean(device && (propertyId || rule.propertyId)),
-    });
-    return;
-  }
-  if (ruleId === "mechanical" && node.motion?.mechanical) {
-    const rule = node.motion.mechanical;
-    store.setMechanical(node.id, {
-      ...rule,
-      device,
-      propertyId: propertyId || rule.propertyId,
-    });
-    return;
-  }
-  if (ruleId === "rotation" && node.motion?.rotation) {
-    const rot = node.motion.rotation;
-    if (rot.target?.kind === "valve" && rot.parameter?.source === "linear") {
-      store.setRotationRule(node.id, {
-        ...rot,
-        parameter: {
-          ...rot.parameter,
-          device,
-          propertyId: propertyId || rot.parameter.propertyId,
-        },
-        enabled: Boolean(device && (propertyId || rot.parameter.propertyId)),
-      });
+  switch (parsed.kind) {
+    case "styles":
+      if (node.motion?.styles) {
+        store.setStyleRules(
+          node.id,
+          node.motion.styles.map((rule) =>
+            rule.id === parsed.styleId
+              ? {
+                  ...rule,
+                  device,
+                  propertyId: propertyId || rule.propertyId,
+                  enabled: Boolean(device && (propertyId || rule.propertyId)),
+                }
+              : rule,
+          ),
+        );
+      }
       return;
-    }
-    if (rot.feedback) {
-      const nextProp = propertyId || rot.feedback.propertyId;
-      store.setRotationRule(node.id, {
-        ...rot,
-        feedback: {
-          ...rot.feedback,
+    case "rangeFill":
+      if (node.motion?.rangeFill) {
+        const rule = node.motion.rangeFill;
+        store.setRangeFill(node.id, {
+          ...rule,
           device,
-          ...(nextProp ? { propertyId: nextProp } : {}),
-        },
-        enabled: Boolean(device && nextProp && rot.feedback.running !== undefined),
-      });
+          propertyId: propertyId || rule.propertyId,
+          enabled: Boolean(device && (propertyId || rule.propertyId)),
+        });
+      }
       return;
-    }
-    if (rot.parameter && rot.parameter.source !== "constant") {
-      store.setRotationRule(node.id, {
-        ...rot,
-        parameter: {
-          ...rot.parameter,
+    case "mechanical":
+      if (node.motion?.mechanical) {
+        const rule = node.motion.mechanical;
+        const nextProp = propertyId || rule.propertyId;
+        const secondaryReady =
+          rule.kind === "compressor"
+            ? Boolean(rule.loadPropertyId.trim())
+            : rule.kind === "dryer"
+              ? Boolean(rule.faultPropertyId.trim())
+              : true;
+        store.setMechanical(node.id, {
+          ...rule,
           device,
-          propertyId: propertyId || rot.parameter.propertyId,
-        },
-        enabled: Boolean(device && (propertyId || rot.parameter.propertyId)),
-      });
-    }
-    return;
-  }
-  if (ruleId === "travel" && node.motion?.travel?.mode === "measured") {
-    const rule = node.motion.travel;
-    const nextProp = propertyId || rule.propertyId;
-    const nextTravel: PathTravel =
-      device && nextProp
-        ? {
-            enabled: true,
-            pathId: rule.pathId,
-            follow: rule.follow,
-            offset: rule.offset,
-            end: rule.end,
-            mode: "measured",
-            device,
-            propertyId: nextProp,
-            max: rule.max,
-          }
-        : {
-            enabled: false,
-            pathId: rule.pathId,
-            follow: rule.follow,
-            offset: rule.offset,
-            end: rule.end,
-            mode: "measured",
-            ...(device ? { device } : {}),
-            propertyId: "",
-            max: rule.max,
-          };
-    store.executeMotionCommand(createSetTravelCommand(node.id, nextTravel));
+          propertyId: nextProp,
+          enabled: Boolean(device && nextProp.trim() && secondaryReady),
+        });
+      }
+      return;
+    case "rotation":
+      if (node.motion?.rotation) {
+        const rot = node.motion.rotation;
+        if (rot.target?.kind === "valve" && rot.parameter?.source === "linear") {
+          store.setRotationRule(node.id, {
+            ...rot,
+            parameter: {
+              ...rot.parameter,
+              device,
+              propertyId: propertyId || rot.parameter.propertyId,
+            },
+            enabled: Boolean(device && (propertyId || rot.parameter.propertyId)),
+          });
+          return;
+        }
+        if (rot.feedback) {
+          const nextProp = propertyId || rot.feedback.propertyId;
+          store.setRotationRule(node.id, {
+            ...rot,
+            feedback: {
+              ...rot.feedback,
+              device,
+              ...(nextProp ? { propertyId: nextProp } : {}),
+            },
+            enabled: Boolean(device && nextProp && rot.feedback.running !== undefined),
+          });
+          return;
+        }
+        if (rot.parameter && rot.parameter.source !== "constant") {
+          store.setRotationRule(node.id, {
+            ...rot,
+            parameter: {
+              ...rot.parameter,
+              device,
+              propertyId: propertyId || rot.parameter.propertyId,
+            },
+            enabled: Boolean(device && (propertyId || rot.parameter.propertyId)),
+          });
+        }
+      }
+      return;
+    case "travel":
+      if (node.motion?.travel?.mode === "measured") {
+        const rule = node.motion.travel;
+        const nextProp = propertyId || rule.propertyId;
+        const nextTravel: PathTravel =
+          device && nextProp
+            ? {
+                enabled: true,
+                pathId: rule.pathId,
+                follow: rule.follow,
+                offset: rule.offset,
+                end: rule.end,
+                mode: "measured",
+                device,
+                propertyId: nextProp,
+                max: rule.max,
+              }
+            : {
+                enabled: false,
+                pathId: rule.pathId,
+                follow: rule.follow,
+                offset: rule.offset,
+                end: rule.end,
+                mode: "measured",
+                ...(device ? { device } : {}),
+                propertyId: "",
+                max: rule.max,
+              };
+        store.executeMotionCommand(createSetTravelCommand(node.id, nextTravel));
+      }
+      return;
+    default:
+      return;
   }
 }

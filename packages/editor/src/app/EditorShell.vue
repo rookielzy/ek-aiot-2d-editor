@@ -130,7 +130,11 @@ import {
   createRotationEditor,
 } from "@ek-aiot/2d-editor-core";
 import RotationDrawer from "./components/RotationDrawer.vue";
-import { motionAvailable, projectNodeMotionSummary } from "@ek-aiot/2d-editor-core";
+import {
+  allowsIllustration,
+  isIllustrativeRotation,
+  motionAvailable,
+} from "@ek-aiot/2d-editor-core";
 import {
   motionNavigationKey,
   rotationEditorKey,
@@ -256,8 +260,14 @@ const rotationEditor = createRotationEditor((preview, action) => {
 function setIsolatedPreview(next: IsolatedMotionPreviewState | null): void {
   if (next) {
     if (!editable.value) return;
-    rows.value = null;
+    if (rows.value) applyRows(null);
+    else player.close();
     timelineOpen.value = false;
+    rotationEditor.exit();
+    rotationEditor.previewStyles(null);
+    rotationEditor.previewTransform(next.nodeId, null);
+    rotationEditor.previewMechanical(next.nodeId, null);
+    rotationEditor.previewFill(next.nodeId, null);
     isolatedPreview.value = next;
     stageHandle.value?.setMotionPreview(next.preview);
   } else if (isolatedPreview.value) {
@@ -300,13 +310,24 @@ const rotationInvalidated = ref(false);
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
 const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
   rotationInvalidated.value = rotationEditor.documentChanged(event);
-  if (
-    isolatedPreview.value &&
-    (event.kind === "lifecycle" ||
+  if (isolatedPreview.value) {
+    const active = isolatedPreview.value;
+    const targetNode = event.document.nodes.find((item) => item.id === active.nodeId);
+    const preview = active.preview;
+    const illustrativeDisallowed =
+      !allowsIllustration(event.document.canvas.motion?.purpose) &&
+      (("transform" in preview && Boolean(preview.transform)) ||
+        ("rotation" in preview &&
+          preview.rotation !== undefined &&
+          isIllustrativeRotation(preview.rotation)));
+    if (
+      event.kind === "lifecycle" ||
       event.commandType === "document.replace" ||
-      !event.document.nodes.some((item) => item.id === isolatedPreview.value?.nodeId))
-  ) {
-    setIsolatedPreview(null);
+      !targetNode ||
+      illustrativeDisallowed
+    ) {
+      setIsolatedPreview(null);
+    }
   }
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
     selectedBinding.value = null;
@@ -913,6 +934,7 @@ function selectMeasurement(target: SelectedBindingTarget): void {
 
 const motionRequest = ref<import("@ek-aiot/2d-editor-core").MotionRequest>();
 const targetMotionRuleId = ref<string | undefined>(undefined);
+const diagnosticsRevision = ref(0);
 const canvasSettingsRequest = ref(0);
 const canOpenMotion = computed(
   () =>
@@ -941,16 +963,6 @@ const canvasContextNode = computed(() =>
     ? (store.nodes.find((item) => item.id === canvasContextMenu.value.nodeId) ?? null)
     : null,
 );
-const canvasContextHasMotion = computed(() => {
-  const node = canvasContextNode.value;
-  if (!node) return false;
-  void store.documentRevision;
-  return projectNodeMotionSummary(node, {
-    document: store.document,
-    materials: store.materials,
-    locale: props.locale,
-  }).hasMotion;
-});
 watch(canvasMainRef, (canvasEl, _, cleanup) => {
   if (!canvasEl) return;
   const onNodeContext = (event: Event) => {
@@ -1059,6 +1071,7 @@ provide(motionNavigationKey, {
   open: openMotion,
   request: motionRequest,
   targetRuleId: targetMotionRuleId,
+  diagnosticsRevision,
   inspect: inspectRule,
   inspectMotion: (id) => stageHandle.value?.inspectMotion?.(id),
   isolatedPreview,
@@ -1070,9 +1083,12 @@ watch(
     dataSourcesRuntime.readingDiagnostics,
     () => store.dataSources.bindings,
     () => props.canReadMotionValue,
+    rows,
   ],
-  ([stage, readings, bindings, canRead]) =>
-    stage?.setMotionSources?.({ bindings, readings, canRead }),
+  ([stage, readings, bindings, canRead]) => {
+    stage?.setMotionSources?.({ bindings, readings, canRead });
+    diagnosticsRevision.value += 1;
+  },
   { immediate: true },
 );
 watch(
@@ -1407,10 +1423,8 @@ defineExpose({
               :x="canvasContextMenu.x"
               :y="canvasContextMenu.y"
               :node-name="canvasContextNode?.name ?? ''"
-              :has-motion="canvasContextHasMotion"
               @update:open="canvasContextMenu = { ...canvasContextMenu, open: $event }"
               @add-motion="openMotion(canvasContextMenu.nodeId, undefined, false)"
-              @view-motion="openMotion(canvasContextMenu.nodeId, undefined, true)"
             />
             <section
               v-if="diagnosticNodes.length"

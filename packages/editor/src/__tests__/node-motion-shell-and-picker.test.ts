@@ -19,8 +19,10 @@ import { mockMotionEvents } from "../../../editor-core/src/__tests__/mockMotionE
 
 import EditorShell from "../app/EditorShell.vue";
 import {
+  applyIndependentSourceBinding,
   buildIsolatedRulePreview,
   reorderStyleRules,
+  ruleSupportsSampleInput,
 } from "../app/components/panels/motion/motionUiHelpers";
 import { createEditorStore } from "../stores/editor.store";
 
@@ -326,6 +328,53 @@ describe("Pure motion UI helpers", () => {
     expect(preview!.styles[0]!.device).toBeUndefined();
     expect(preview!.styleValues).toEqual({ run: false });
   });
+
+  it("enables mechanical belt rules when assigning an independent source and hides unsupported sample input", () => {
+    const node = createRectNode("r1", {
+      motion: {
+        mechanical: {
+          kind: "belt",
+          enabled: false,
+          propertyId: "",
+          reverse: false,
+          axis: "x",
+          texture: "bars",
+          spacing: 20,
+          speed: 40,
+        },
+      },
+    });
+    expect(ruleSupportsSampleInput(node, "mechanical")).toBe(false);
+    const setMechanical = vi.fn();
+    applyIndependentSourceBinding(
+      {
+        setRotationRule: vi.fn(),
+        setStyleRules: vi.fn(),
+        setBodyTransform: vi.fn(),
+        setRangeFill: vi.fn(),
+        setMechanical,
+        setEmphasis: vi.fn(),
+        setTrace: vi.fn(),
+        setMotionEvents: vi.fn(),
+        setCustomEffect: vi.fn(),
+        patchPipeGeometryStyle: vi.fn(),
+        manageMotion: vi.fn(),
+        executeMotionCommand: vi.fn(),
+      },
+      node,
+      "mechanical",
+      { connectionId: "c1", deviceId: "d1", propertyId: "running" },
+    );
+    expect(setMechanical).toHaveBeenCalledWith(
+      "r1",
+      expect.objectContaining({
+        kind: "belt",
+        device: { connectionId: "c1", deviceId: "d1" },
+        propertyId: "running",
+        enabled: true,
+      }),
+    );
+  });
 });
 
 describe("Vue Ticket 04 — Node Motion Main List, Command Picker, Detail Shell & Context Menu", () => {
@@ -626,6 +675,7 @@ describe("Vue Ticket 04 — Node Motion Main List, Command Picker, Detail Shell 
       expect(ui.shell.querySelector('[data-testid="motion-diagnostics-bar"]')).not.toBeNull();
       expect(ui.shell.querySelector('button[name="inspectRule"].text-blue-700')).toBeNull();
 
+      // Returning to list via Back button clears isolated preview (ADR-0084)
       ui.shell
         .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-rotation"]')!
         .click();
@@ -635,14 +685,140 @@ describe("Vue Ticket 04 — Node Motion Main List, Command Picker, Detail Shell 
         .click();
       await flushUi();
       expect(ui.setMotionPreview.mock.lastCall?.[0]).toMatchObject({ nodeId: "p1" });
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-detail-back"]')!.click();
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toBeNull();
+
+      // Exiting edit mode (EDIT -> PREVIEW) clears isolated preview (ADR-0084)
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-rotation"]')!
+        .click();
+      await flushUi();
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-detail-preview-toggle"]')!
+        .click();
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toMatchObject({ nodeId: "p1" });
+      ui.state.mode = EditorMode.PREVIEW;
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toBeNull();
+      ui.state.mode = EditorMode.EDIT;
+      await flushUi();
+
+      // Entering read-only mode clears isolated preview (ADR-0084)
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-detail-preview-toggle"]')!
+        .click();
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toMatchObject({ nodeId: "p1" });
+      ui.state.readOnly = true;
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toBeNull();
+      ui.state.readOnly = false;
+      await flushUi();
 
       // Clicking "去绑定设备" jumps to Data tab and clears isolated preview
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-detail-preview-toggle"]')!
+        .click();
+      await flushUi();
       ui.shell
         .querySelector<HTMLButtonElement>('[data-testid="motion-guidance-bind-device"]')!
         .click();
       await flushUi();
       expect(findTab(ui.shell, "数据")?.getAttribute("aria-selected")).toBe("true");
       expect(ui.setMotionPreview.mock.lastCall?.[0]).toBeNull();
+    } finally {
+      ui.dispose();
+    }
+  });
+
+  it("supports Esc back-to-list inside styles/transform details, clears illustrative preview when purpose switches to monitoring, and reflects runtime-only degraded diagnostics", async () => {
+    const doc = createDoc(
+      [
+        createRectNode("r1", {
+          motion: {
+            transform: {
+              kind: "breathe",
+              enabled: true,
+              target: "body",
+              periodMs: 1200,
+              alternate: true,
+            },
+            styles: [
+              {
+                id: "s1",
+                name: "Running",
+                priority: 50,
+                enabled: true,
+                propertyId: "run",
+                equals: true,
+                fill: "#16a34a",
+              },
+            ],
+          },
+        }),
+      ],
+      { purpose: "process" },
+    );
+    doc.dataSources.bindings["r1"] = { nodeId: "r1", connectionId: "c1", deviceId: "d1" };
+    const ui = await mountShell({ doc });
+    try {
+      ui.store.setSelectedNodeIds(["r1"]);
+      await flushUi();
+      findTab(ui.shell, "动效")!.click();
+      await flushUi();
+
+      // Esc inside styles detail form returns cleanly to motion list
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="style-rule-open-s1"]')!.click();
+      await flushUi();
+      const styleInput = ui.shell.querySelector<HTMLInputElement>('input[name="style-name-0"]')!;
+      expect(styleInput).not.toBeNull();
+      styleInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+      await flushUi();
+      expect(ui.shell.querySelector('[data-testid="motion-rule-detail"]')).toBeNull();
+
+      // Open transform detail, start illustrative preview, switch purpose to "monitoring" -> preview clears (ADR-0084/0087)
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-transform:0"]')!
+        .click();
+      await flushUi();
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-detail-preview-toggle"]')!
+        .click();
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toMatchObject({ nodeId: "r1" });
+
+      ui.store.setCanvasPurpose("monitoring");
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toBeNull();
+      expect(ui.shell.querySelector('[data-testid="motion-preview-active-banner"]')).toBeNull();
+
+      // Esc inside transform detail returns to list
+      const transformControl = ui.shell.querySelector<HTMLSelectElement>(
+        'select[name="transformKind"]',
+      )!;
+      transformControl.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+      await flushUi();
+      expect(ui.shell.querySelector('[data-testid="motion-rule-detail"]')).toBeNull();
+
+      // Runtime-only degraded report updates diagnostics bar without document edits
+      ui.inspectMotion.mockReturnValue({
+        nodeId: "r1",
+        source: "live",
+        styles: [{ id: "s1", name: "Running", status: "degraded", reason: "expired" }],
+        activeEffects: [],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await flushUi();
+      const diagBar = ui.shell.querySelector<HTMLElement>('[data-testid="motion-diagnostics-bar"]');
+      expect(diagBar).not.toBeNull();
+      expect(diagBar!.className).toContain("ek-motion-diag-bar--error");
+      expect(diagBar!.textContent).toContain("1 项动效异常");
     } finally {
       ui.dispose();
     }

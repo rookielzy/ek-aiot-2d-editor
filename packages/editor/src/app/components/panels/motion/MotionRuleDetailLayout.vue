@@ -10,12 +10,7 @@ import {
   Square,
   Trash2,
 } from "@lucide/vue";
-import {
-  MOTION_PREVIEW_RATES,
-  type MotionHealthStatus,
-  type MotionRuleSlot,
-  type MotionStatusReasonCode,
-} from "@ek-aiot/2d-editor-core";
+import { MOTION_PREVIEW_RATES } from "@ek-aiot/2d-editor-core";
 
 import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
@@ -32,37 +27,23 @@ import {
   resolveMotionSlotIcon,
   resolveMotionStatusBadge,
   type MotionPreviewRate,
+  type MotionRuleDetailMeta,
 } from "./motionUiHelpers";
 
 const props = withDefaults(
   defineProps<{
-    ruleId: string;
-    slotKind: MotionRuleSlot;
-    subKind?: string;
-    title: string;
-    status: MotionHealthStatus;
-    statusReasonCode: MotionStatusReasonCode;
-    statusReason: string;
-    enabled: boolean;
-    supportsToggle: boolean;
-    canToggle: boolean;
+    detail: MotionRuleDetailMeta;
     editable: boolean;
     showUnboundGuidance?: boolean;
     canUseIndependentSource?: boolean;
-    advancedCount?: number;
-    canPreview: boolean;
-    previewBlockedByPurpose?: boolean;
     previewing: boolean;
     previewRate: MotionPreviewRate;
     showSampleInput?: boolean;
     sampleText?: string;
   }>(),
   {
-    subKind: undefined,
     showUnboundGuidance: false,
     canUseIndependentSource: false,
-    advancedCount: 0,
-    previewBlockedByPurpose: false,
     showSampleInput: false,
     sampleText: "",
   },
@@ -73,7 +54,6 @@ const emit = defineEmits<{
   toggle: [enabled: boolean];
   delete: [];
   bindDevice: [];
-  useIndependentSource: [];
   togglePreview: [];
   "update:previewRate": [rate: MotionPreviewRate];
   "update:sampleText": [value: string];
@@ -83,9 +63,14 @@ const runtime = useEditorUiRuntime();
 const mp = computed(() => runtime.messages.motionPanel);
 
 const badge = computed(() =>
-  resolveMotionStatusBadge(props.status, props.statusReasonCode, mp.value),
+  resolveMotionStatusBadge(props.detail.status, props.detail.statusReasonCode, mp.value),
 );
-const iconComponent = computed(() => resolveMotionSlotIcon(props.slotKind, props.subKind));
+const iconComponent = computed(() =>
+  resolveMotionSlotIcon(props.detail.slot, props.detail.subKind),
+);
+const previewBlockedByPurpose = computed(
+  () => props.detail.statusReasonCode === "purpose_blocks_illustration",
+);
 
 const detailRootRef = ref<HTMLElement | null>(null);
 const backBtnRef = ref<HTMLButtonElement | null>(null);
@@ -119,21 +104,12 @@ function handleKeydown(event: KeyboardEvent): void {
 
 function handleUseIndependentSource(): void {
   advancedOpen.value = true;
-  emit("useIndependentSource");
   void nextTick(() => {
     advancedSectionRef.value
       ?.querySelector<HTMLElement>("button, input, select, [tabindex]")
       ?.focus();
   });
 }
-
-function openAdvanced(): void {
-  advancedOpen.value = true;
-}
-
-defineExpose({
-  openAdvanced,
-});
 </script>
 
 <template>
@@ -142,7 +118,7 @@ defineExpose({
     class="ek-motion-detail"
     tabindex="-1"
     data-testid="motion-rule-detail"
-    :data-detail-rule-id="props.ruleId"
+    :data-detail-rule-id="props.detail.id"
     @keydown="handleKeydown"
   >
     <!-- 1. Sticky Header -->
@@ -161,11 +137,11 @@ defineExpose({
 
         <div class="ek-motion-detail-actions">
           <Switch
-            v-if="props.supportsToggle"
+            v-if="props.detail.supportsToggle"
             size="sm"
-            :model-value="props.enabled"
-            :disabled="!props.editable || !props.canToggle"
-            :aria-label="`${mp.enableRule}: ${props.title}`"
+            :model-value="props.detail.enabled"
+            :disabled="!props.editable || !props.detail.canToggle"
+            :aria-label="`${mp.enableRule}: ${props.detail.title}`"
             data-testid="motion-detail-toggle"
             @update:model-value="emit('toggle', $event)"
           />
@@ -175,7 +151,7 @@ defineExpose({
                 type="button"
                 class="ek-motion-icon-btn ek-motion-icon-btn--danger"
                 :disabled="!props.editable"
-                :aria-label="`${mp.deleteRule}: ${props.title}`"
+                :aria-label="`${mp.deleteRule}: ${props.detail.title}`"
                 data-testid="motion-detail-delete"
                 @click="emit('delete')"
               >
@@ -192,11 +168,11 @@ defineExpose({
           <span class="ek-motion-card-icon" aria-hidden="true">
             <component :is="iconComponent" :size="14" />
           </span>
-          <span class="ek-motion-detail-title">{{ props.title }}</span>
+          <span class="ek-motion-detail-title">{{ props.detail.title }}</span>
         </div>
         <Badge
           :variant="badge.variant"
-          :title="props.statusReason"
+          :title="props.detail.statusReason"
           data-testid="motion-detail-status"
         >
           {{ badge.label }}
@@ -254,7 +230,9 @@ defineExpose({
               <SlidersHorizontal :size="13" aria-hidden="true" />
               <span>
                 {{ mp.advancedSettings }}
-                <template v-if="props.advancedCount > 0"> · {{ props.advancedCount }}</template>
+                <template v-if="props.detail.advancedCount > 0">
+                  · {{ props.detail.advancedCount }}
+                </template>
               </span>
             </span>
             <ChevronRight class="ek-motion-detail-advanced-chevron" aria-hidden="true" />
@@ -291,7 +269,7 @@ defineExpose({
           size="sm"
           :variant="props.previewing ? 'default' : 'outline'"
           data-ek-ui-control=""
-          :disabled="!props.editable || !props.canPreview"
+          :disabled="!props.editable || !props.detail.canPreview"
           data-testid="motion-detail-preview-toggle"
           @click="emit('togglePreview')"
         >
@@ -311,7 +289,7 @@ defineExpose({
             :key="rate"
             type="button"
             class="ek-motion-rate-btn"
-            :disabled="!props.editable || !props.canPreview"
+            :disabled="!props.editable || !props.detail.canPreview"
             :aria-pressed="props.previewRate === rate"
             :data-testid="'motion-preview-rate-' + rate"
             @click="emit('update:previewRate', rate)"
@@ -321,12 +299,12 @@ defineExpose({
         </div>
       </div>
 
-      <div v-if="props.showSampleInput && props.canPreview" class="ek-motion-preview-sample">
-        <label class="ek-motion-preview-sample-label" :for="'ek-sample-' + props.ruleId">
+      <div v-if="props.showSampleInput && props.detail.canPreview" class="ek-motion-preview-sample">
+        <label class="ek-motion-preview-sample-label" :for="'ek-sample-' + props.detail.id">
           {{ mp.previewSampleLabel }}
         </label>
         <Input
-          :id="'ek-sample-' + props.ruleId"
+          :id="'ek-sample-' + props.detail.id"
           size="sm"
           tabular
           :disabled="!props.editable"
@@ -337,8 +315,8 @@ defineExpose({
         />
       </div>
 
-      <div v-if="!props.canPreview" class="ek-motion-preview-hint">
-        {{ props.previewBlockedByPurpose ? mp.previewBlockedByPurpose : mp.previewUnavailable }}
+      <div v-if="!props.detail.canPreview" class="ek-motion-preview-hint">
+        {{ previewBlockedByPurpose ? mp.previewBlockedByPurpose : mp.previewUnavailable }}
       </div>
     </footer>
   </section>

@@ -16,6 +16,7 @@ export interface IsolatedMotionPreviewState {
 export interface MotionNavigationContext {
   request: Ref<MotionRequest | undefined>;
   targetRuleId?: Ref<string | undefined>;
+  diagnosticsRevision?: Ref<number>;
   publisher?: MaterialPublisher;
   inspect?: (id: string) => void;
   inspectMotion?: (id: string) => MotionReport | undefined;
