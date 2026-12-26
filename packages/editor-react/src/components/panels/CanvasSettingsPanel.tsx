@@ -2,14 +2,22 @@ import {
   CanvasSizeMode,
   formatUnderlayImportError,
   formatUnderlayImportNotice,
+  type CanvasPurpose,
   type UnderlayImportSnapshot,
 } from "@ek-aiot/2d-editor-core";
-import { useRef, type ChangeEvent } from "react";
+import { useEffect, useRef, type ChangeEvent } from "react";
 
 import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
 import { useControlDraftSession } from "../../hooks/useControlDraftSession";
 import type { ReactEditorMessages } from "../../i18n/messages";
+import {
+  getCanvasPurposeOption,
+  isCanvasPurpose,
+  listCanvasPurposeOptions,
+} from "../../utils/canvasPurpose";
 import { formatNumberForInput, parseFiniteNumber } from "../../utils/numberInput";
+import { Badge } from "../ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { FieldLabel, HelperText, PanelCard, PanelSectionTitle, RowField } from "./panelShared";
 
 export type CanvasUnderlayPanelControls = {
@@ -23,6 +31,8 @@ export type CanvasSettingsPanelProps = {
   editable: boolean;
   messages: ReactEditorMessages;
   underlayControls?: CanvasUnderlayPanelControls | null;
+  focusPurposeNonce?: number;
+  onFocusPurposeHandled?: () => void;
 };
 
 const NO_OP_RESULT = Object.freeze({ status: "no-op" } as const);
@@ -31,12 +41,24 @@ export function CanvasSettingsPanel({
   editable,
   messages,
   underlayControls,
+  focusPurposeNonce = 0,
+  onFocusPurposeHandled,
 }: CanvasSettingsPanelProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const canvas = snapshot.document.canvas;
   const snapping = snapshot.session.snapping;
   const msg = messages.canvasSettings;
+  const purposeSelectRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (focusPurposeNonce <= 0) return;
+    const trigger = purposeSelectRef.current;
+    if (!trigger) return;
+    trigger.scrollIntoView?.({ block: "nearest" });
+    trigger.focus();
+    onFocusPurposeHandled?.();
+  }, [focusPurposeNonce, onFocusPurposeHandled]);
 
   const widthDraft = useControlDraftSession({
     targetKey: "canvas",
@@ -166,6 +188,10 @@ export function CanvasSettingsPanel({
     action();
   }
 
+  const currentPurpose: CanvasPurpose = canvas.motion?.purpose ?? "monitoring";
+  const currentPurposeMeta = getCanvasPurposeOption(currentPurpose, msg);
+  const purposeOptions = listCanvasPurposeOptions(msg);
+
   return (
     <section className="ek-property-group ek-editor-react__panel-section">
       <PanelSectionTitle>{msg.title}</PanelSectionTitle>
@@ -243,6 +269,42 @@ export function CanvasSettingsPanel({
             onChange={() => {}}
           />
         </label>
+
+        <div className="ek-canvas-purpose-card" data-testid="canvas-purpose-section">
+          <div className="ek-canvas-purpose-header">
+            <span className="ek-canvas-purpose-title">{msg.motionPolicyTitle}</span>
+            <Badge variant={currentPurposeMeta.variant} data-testid="canvas-purpose-badge">
+              {currentPurposeMeta.label}
+            </Badge>
+          </div>
+          <Select
+            value={currentPurpose}
+            disabled={!editable}
+            onValueChange={(value) => {
+              if (!editable || !isCanvasPurpose(value)) return;
+              controller.actions.setCanvasPurpose(value);
+            }}
+          >
+            <SelectTrigger
+              ref={purposeSelectRef}
+              size="sm"
+              data-testid="canvas-purpose-select"
+              aria-label={msg.canvasPurposeLabel}
+            >
+              <SelectValue>{currentPurposeMeta.label}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {purposeOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="ek-canvas-purpose-desc" data-testid="canvas-purpose-description">
+            {currentPurposeMeta.description}
+          </p>
+        </div>
 
         {underlayEnabled ? (
           <PanelCard className="ek-editor-react__underlay-card">

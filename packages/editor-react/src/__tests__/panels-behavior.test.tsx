@@ -868,6 +868,9 @@ describe("React sidebar panels behavior", () => {
 
     expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("样式");
     await click(container.querySelector('button[role="tab"]'));
+    const goMotion = container.querySelector<HTMLButtonElement>('[data-testid="pipe-goto-motion"]');
+    if (!goMotion) throw new Error("Missing pipe summary jump button");
+    await click(goMotion);
     const flowCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find(
       (input) =>
         input.previousSibling?.textContent === DEFAULT_REACT_EDITOR_MESSAGES.pipeStyle.flowEnabled,

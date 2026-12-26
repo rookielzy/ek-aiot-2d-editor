@@ -390,6 +390,8 @@ export interface EditorMessages {
     feedbackSample: string;
     feedbackMissing: string;
     rotationHint: string;
+    illustrationBlockedNotice: string;
+    goToCanvasSettings: string;
     rotationIllustration: string;
     previewRotation: string;
     pauseRotation: string;
@@ -522,6 +524,18 @@ export interface EditorMessages {
   };
   canvasSettings: {
     title: string;
+    motionPolicyTitle: string;
+    canvasPurposeLabel: string;
+    purposeMonitoring: string;
+    purposeProcess: string;
+    purposeTraining: string;
+    purposeMixed: string;
+    purposeMonitoringDesc: string;
+    purposeProcessDesc: string;
+    purposeTrainingDesc: string;
+    purposeMixedDesc: string;
+    purposeOpenInSettings: string;
+    purposeToolbarAria: string;
     sizeMode: string;
     fit: string;
     fixed: string;
@@ -747,6 +761,24 @@ export interface EditorMessages {
     speedMode: string;
     speedLabel: string;
     maxSpeedLabel: string;
+    summaryTitle: string;
+    summaryDirection: string;
+    summarySpeed: string;
+    summaryStatusFlowOff: string;
+    summaryStatusLive: string;
+    summaryStatusIllustrative: string;
+    summaryStatusIssue: string;
+    summaryStatusPending: string;
+    summaryBound: string;
+    summaryUnbound: string;
+    summarySignedDirection: string;
+    summaryFixedSpeed: string;
+    summaryPreservedInFixed: string;
+    summarySourceMissing: string;
+    summaryFieldMissing: string;
+    summarySpeedNonNumeric: string;
+    summaryEmptyHint: string;
+    goToMotionFlow: string;
   };
   connectionRoute: {
     title: string;

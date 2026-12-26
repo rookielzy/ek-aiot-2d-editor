@@ -28,9 +28,11 @@ import { FieldLabel, HelperText } from "./panels/panelShared";
 export const MotionNavigation = createContext<{
   english?: boolean;
   request?: import("@ek-aiot/2d-editor-core").MotionRequest;
+  canvasSettingsRequest?: number;
   publisher?: import("@ek-aiot/2d-editor-core").MaterialPublisher;
   inspect?: (id: string) => void;
   open: (id: string, propertyId?: string) => void;
+  openCanvasSettings?: () => void;
 } | null>(null);
 export const RotationEditorContext = createContext<RotationEditor | null>(null);
 

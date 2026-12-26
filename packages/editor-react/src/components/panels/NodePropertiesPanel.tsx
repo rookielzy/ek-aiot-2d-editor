@@ -31,10 +31,12 @@ import { NodeBusinessPanel } from "./node/NodeBusinessPanel";
 import { NodeGeometryPanel } from "./node/NodeGeometryPanel";
 import { NodeIdentityPanel } from "./node/NodeIdentityPanel";
 import { PipeDataPanel } from "./node/PipeDataPanel";
+import { PipeDataSummaryCard } from "./node/PipeDataSummaryCard";
 import { PipeStylePanel } from "./node/PipeStylePanel";
 import { VisualConnectionPromotionPanel } from "./node/VisualConnectionPromotionPanel";
 import { ConnectionRoutePanel } from "./node/ConnectionRoutePanel";
 import { HelperText, PanelCard, PanelSectionTitle } from "./panelShared";
+import { hasConfiguredPipeFlow } from "../../utils/canvasPurpose";
 
 export type NodePropertiesPanelProps = {
   selectedBinding?: SelectedBindingTarget;
@@ -71,13 +73,9 @@ function NodeTabs({
   const isRoute = node.type === "connection_route";
   const [activeTab, setActiveTab] = useState(() => {
     if (selectedBinding?.nodeId === node.id) return "data";
-    if (isRoute) return "style";
-    const geometry = node.geometryData;
-    if (node.type === "pipe_path")
-      return geometry?.kind === "pipe_path" &&
-        (geometry.flowEnabled || geometry.flowBinding || geometry.flowSpeedBinding)
-        ? "data"
-        : "style";
+    if (isRoute || node.type === "pipe_path" || renderType === "pipe_path") {
+      return hasConfiguredPipeFlow(node.geometryData) ? "motion" : "style";
+    }
     const material = snapshot.materials.find((item) => item.type === node.type);
     const basic = material
       ? material.category === "basic_shape"
@@ -174,7 +172,11 @@ function NodeTabs({
       )}
       <TabsContent value="data" className="ek-property-stack">
         {supportsFlow ? (
-          <PipeDataPanel {...common} />
+          <PipeDataSummaryCard
+            node={node}
+            messages={messages}
+            onOpenMotion={() => setActiveTab("motion")}
+          />
         ) : (
           <div ref={bindingRef} tabIndex={-1}>
             <NodeBusinessPanel {...common} selectedBinding={selectedBinding ?? null} />

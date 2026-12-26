@@ -29,9 +29,11 @@ import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
 import NodeGeometryPanel from "./node/NodeGeometryPanel.vue";
 import PipeDataPanel from "./node/PipeDataPanel.vue";
+import PipeDataSummaryCard from "./node/PipeDataSummaryCard.vue";
 import PipeStylePanel from "./node/PipeStylePanel.vue";
 import ConnectionRoutePanel from "./node/ConnectionRoutePanel.vue";
 import VisualConnectionPromotionPanel from "./node/VisualConnectionPromotionPanel.vue";
+import { hasConfiguredPipeFlow } from "../../utils/canvasPurpose";
 
 const props = defineProps<{
   selectedBinding?: SelectedBindingTarget;
@@ -55,17 +57,12 @@ watch(
   () => {
     const node = selectedNode.value;
     if (!node) return;
-    if (node.type === "connection_route") {
-      activeTab.value = "style";
-      return;
-    }
-    const geometry = node.geometryData;
-    if (node.type === "pipe_path") {
-      activeTab.value =
-        geometry?.kind === "pipe_path" &&
-        (geometry.flowEnabled || geometry.flowBinding || geometry.flowSpeedBinding)
-          ? "data"
-          : "style";
+    if (
+      node.type === "connection_route" ||
+      node.type === "pipe_path" ||
+      resolveRenderTypeForNodeType(node.type) === "pipe_path"
+    ) {
+      activeTab.value = hasConfiguredPipeFlow(node.geometryData) ? "motion" : "style";
       return;
     }
     const material = store.materials.find((item) => item.type === node.type);
@@ -308,11 +305,11 @@ watchEffect((cleanup) => {
           class="ek-property-stack"
         >
           <template v-if="activeTab === 'data'">
-            <PipeDataPanel
+            <PipeDataSummaryCard
               v-if="supportsFlow"
               :key="selectedNode.id"
               :node="selectedNode"
-              :editable="editable"
+              @open-motion="activeTab = 'motion'"
             />
             <div v-else ref="bindingRef" tabindex="-1">
               <NodeBusinessPanel

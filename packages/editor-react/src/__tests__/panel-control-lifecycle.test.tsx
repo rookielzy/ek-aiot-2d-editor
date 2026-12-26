@@ -622,6 +622,15 @@ it.each([true, false])(
       });
       await click(container.querySelector<HTMLElement>("[name=pathTrace]")!);
       await click(tab("数据"));
+      expect(
+        container.querySelector('[data-testid="pipe-data-summary-card"]')?.textContent,
+      ).toContain("示意流动");
+      expect(
+        container.querySelector(
+          "[role=tabpanel]:not([hidden]) input[type=checkbox][name=flowEnabled]",
+        ),
+      ).toBeNull();
+      await click(container.querySelector<HTMLElement>('[data-testid="pipe-goto-motion"]')!);
       expect(toggle().checked).toBe(true);
     }
     const saved = controller.exportDocument();

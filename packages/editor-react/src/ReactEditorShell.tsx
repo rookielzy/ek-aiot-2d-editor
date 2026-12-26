@@ -110,6 +110,7 @@ import {
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { ReactAgentRuntime } from "./agent/ReactAgentRuntime";
 import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
+import { CanvasPurposeBadge } from "./components/CanvasPurposeBadge";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
@@ -1111,7 +1112,15 @@ function ReactEditorShellContent({
 
   const [motionRequest, setMotionRequest] =
     useState<import("@ek-aiot/2d-editor-core").MotionRequest>();
+  const [canvasSettingsRequest, setCanvasSettingsRequest] = useState(0);
   const canOpenMotion = editable && fullLayout && panels?.properties !== false;
+  const canOpenCanvasSettings = fullLayout && panels?.properties !== false;
+  const openCanvasSettings = useCallback(() => {
+    if (!canOpenCanvasSettings) return;
+    showRightWorkspace("properties");
+    requestPanels({ properties: true, ...(narrowShell.current ? { resources: false } : {}) });
+    setCanvasSettingsRequest((nonce) => nonce + 1);
+  }, [canOpenCanvasSettings, requestPanels]);
   const [inspectId, setInspectId] = useState("");
   const [view, setView] = useState<InspectorView>();
   const english = (locale ?? "zh-CN") !== "zh-CN";
@@ -1244,6 +1253,12 @@ function ReactEditorShellContent({
                   showViewControls={false}
                   onOpenDataSources={toggleDataSources}
                 >
+                  <CanvasPurposeBadge
+                    editable={editable}
+                    canOpenSettings={canOpenCanvasSettings}
+                    messages={messages.canvasSettings}
+                    onOpenSettings={openCanvasSettings}
+                  />
                   <button
                     type="button"
                     className="ek-editor-react__toolbar-button"
@@ -2035,6 +2050,8 @@ function ReactEditorShellContent({
                     english,
                     open: openMotion,
                     request: motionRequest,
+                    canvasSettingsRequest,
+                    openCanvasSettings,
                     inspect: setInspectId,
                   }}
                 >

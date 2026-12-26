@@ -256,7 +256,7 @@ export async function verifyRotation(
   );
   expect(tab).toBeDefined();
   await run(() => tab!.click());
-  const { findControl, control, click, set } = rotationControls(container, run);
+  const { findControl, control, click, set, setPurpose } = rotationControls(container, run);
   await run(() =>
     [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
       .find((t) => /Layers|图层/.test(t.textContent ?? ""))!
@@ -322,7 +322,10 @@ export async function verifyRotation(
   expect(control("style-simulated-0").value).toBe("true");
   await run(() => history.undo());
   expect(read().nodes[0]?.motion).toBeUndefined();
-  expect(control("purpose").value).toBe("monitoring");
+  expect(findControl("purpose")).toBeNull();
+  expect(
+    container.querySelector('[data-testid="toolbar-canvas-purpose-trigger"]')?.textContent,
+  ).toMatch(/生产监控|Production monitoring/);
   const originalDocument = JSON.stringify(read());
   await click("simulateInputs");
   await set("simulationValue-0", "42");
@@ -338,7 +341,7 @@ export async function verifyRotation(
   expect(point()).toContain("--");
   await click("simulateInputs");
   expect(JSON.stringify(read())).toBe(originalDocument);
-  await set("purpose", "mixed");
+  await setPurpose("mixed");
   expect(read().canvas.motion?.purpose).toBe("mixed");
   await run(() => history.undo());
   expect(read().canvas.motion).toEqual(JSON.parse(originalDocument).canvas.motion);
@@ -350,7 +353,7 @@ export async function verifyRotation(
   );
   expect(findControl("applyRotation")).toBeNull();
   expect(read().nodes[0]?.motion).toBeUndefined();
-  await set("purpose", "process");
+  await setPurpose("process");
   expect(control("transformKind").value).toBe("breathe");
   expect(control("transformTarget").value).toBe("body");
   await set("transformKind", "opacity");
@@ -625,6 +628,18 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
     return element;
   }
   const click = (name: string) => run(() => control(name).click());
+  const setPurpose = async (purpose: string) => {
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[data-testid="toolbar-canvas-purpose-trigger"]',
+    );
+    if (!trigger) throw new Error("Missing toolbar canvas purpose trigger");
+    await run(() => trigger.click());
+    const option = container.querySelector<HTMLButtonElement>(
+      `[data-testid="toolbar-canvas-purpose-popover"] [data-purpose="${purpose}"]`,
+    );
+    if (!option) throw new Error(`Missing canvas purpose option: ${purpose}`);
+    await run(() => option.click());
+  };
   const set = (name: string, value: string) =>
     run(() => {
       const element = control(name);
@@ -636,7 +651,7 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
         new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }),
       );
     });
-  return { findControl, control, click, set };
+  return { findControl, control, click, set, setPurpose };
 }
 
 export function feedbackFixture(doc: EditorDocument, independent = false, multiple = false) {
@@ -1779,13 +1794,13 @@ export async function verifyTimeline(
 export async function verifyScene(
   ...[container, tabName, run, , read, setMode]: Parameters<typeof verifyRotation>
 ) {
-  const { click, set, control } = rotationControls(container, run);
+  const { click, set, control, setPurpose } = rotationControls(container, run);
   await run(() =>
     [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
       .find((t) => t.textContent?.trim() === tabName)!
       .click(),
   );
-  await set("purpose", "process");
+  await setPurpose("process");
   await click("manageMotion");
   await click("editScene");
   await set("sceneDelay", "250");

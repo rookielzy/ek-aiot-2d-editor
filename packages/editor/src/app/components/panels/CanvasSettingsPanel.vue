@@ -1,13 +1,30 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import {
+  formatUnderlayImportError,
+  formatUnderlayImportNotice,
+  type CanvasPurpose,
+} from "@ek-aiot/2d-editor-core";
 import { parseFiniteNumber } from "../../../utils/numberInput";
-import { formatUnderlayImportError, formatUnderlayImportNotice } from "@ek-aiot/2d-editor-core";
 
+import { Badge } from "../../../components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../../components/ui/select";
 import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import { CanvasSizeMode } from "../../../types/schema";
 import { useControlDraftSession } from "../../composables/useControlDraftSession";
+import {
+  getCanvasPurposeOption,
+  isCanvasPurpose,
+  listCanvasPurposeOptions,
+} from "../../utils/canvasPurpose";
 
 const props = defineProps<{
   editable: boolean;
@@ -177,6 +194,17 @@ function onSnappingThresholdInput(event: Event): void {
   const threshold = parseFiniteNumber((event.target as HTMLInputElement).value);
   if (props.editable && threshold !== null) store.setSnappingThresholdPx(threshold);
 }
+
+const currentPurpose = computed<CanvasPurpose>(() => store.canvas.motion?.purpose ?? "monitoring");
+const currentPurposeMeta = computed(() =>
+  getCanvasPurposeOption(currentPurpose.value, canvasSettingsMessages.value),
+);
+const purposeOptions = computed(() => listCanvasPurposeOptions(canvasSettingsMessages.value));
+
+function onCanvasPurposeChange(value: unknown): void {
+  if (!props.editable || !isCanvasPurpose(value)) return;
+  store.setCanvasPurpose(value);
+}
 </script>
 
 <template>
@@ -239,6 +267,38 @@ function onSnappingThresholdInput(event: Event): void {
           :value="backgroundColor.value.value"
         />
       </label>
+
+      <div class="ek-canvas-purpose-card" data-testid="canvas-purpose-section">
+        <div class="ek-canvas-purpose-header">
+          <span class="ek-canvas-purpose-title">{{
+            canvasSettingsMessages.motionPolicyTitle
+          }}</span>
+          <Badge :variant="currentPurposeMeta.variant" data-testid="canvas-purpose-badge">
+            {{ currentPurposeMeta.label }}
+          </Badge>
+        </div>
+        <Select
+          :model-value="currentPurpose"
+          :disabled="!editable"
+          @update:model-value="onCanvasPurposeChange"
+        >
+          <SelectTrigger
+            size="sm"
+            data-testid="canvas-purpose-select"
+            :aria-label="canvasSettingsMessages.canvasPurposeLabel"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem v-for="option in purposeOptions" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <p class="ek-canvas-purpose-desc" data-testid="canvas-purpose-description">
+          {{ currentPurposeMeta.description }}
+        </p>
+      </div>
 
       <div v-if="underlayEnabled" :class="ui.card" data-testid="canvas-underlay-section">
         <div class="flex items-center justify-between gap-2">

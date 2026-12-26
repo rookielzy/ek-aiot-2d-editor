@@ -1,4 +1,8 @@
-import { resolvePartMaterial as partMaterial } from "@ek-aiot/2d-editor-core";
+import {
+  allowsIllustration,
+  resolvePartMaterial as partMaterial,
+  type CanvasPurpose,
+} from "@ek-aiot/2d-editor-core";
 import { StylePanel } from "./StylePanel";
 import {
   copyRotation,
@@ -18,7 +22,8 @@ import {
 } from "@ek-aiot/2d-editor-core";
 import { useControlDraftSession } from "../../../hooks/useControlDraftSession";
 import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditorController";
-import { RotationEditorContext } from "../../RotationDrawer";
+import { getCanvasPurposeOption, isIllustrativeRotation } from "../../../utils/canvasPurpose";
+import { MotionNavigation, RotationEditorContext } from "../../RotationDrawer";
 import { Button } from "../../ui/button";
 import { FieldLabel, HelperText, PanelCard } from "../panelShared";
 import type { NodeIdentityPanelProps } from "./NodeIdentityPanel";
@@ -30,7 +35,7 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
     node,
     materials.find((m) => m.type === node.type),
   )?.impeller;
-  const purpose = document.canvas.motion?.purpose ?? "monitoring";
+  const purpose: CanvasPurpose = document.canvas.motion?.purpose ?? "monitoring";
   const msg = messages.sidebar;
   const saved = node.motion?.rotation;
   const bound = !!getNodeDeviceBinding(document, node.id);
@@ -42,6 +47,13 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
       !bound &&
       !(saved?.parameter?.source !== "constant" && saved?.parameter?.device));
   const editor = useContext(RotationEditorContext)!;
+  const nav = useContext(MotionNavigation);
+  const showIllustrationNotice =
+    !allowsIllustration(purpose) && (saved ? isIllustrativeRotation(saved) : node.type === "rect");
+  const illustrationNoticeText = msg.illustrationBlockedNotice.replace(
+    "{purpose}",
+    getCanvasPurposeOption(purpose, messages.canvasSettings).label,
+  );
   const speed = useControlDraftSession({
     targetKey: `node:${node.id}`,
     fieldKey: "motion.rotation.rpm",
@@ -66,162 +78,162 @@ export function RotationPanel({ node, editable, messages }: NodeIdentityPanelPro
   }
   return (
     <>
-      <label className="ek-editor-react__field">
-        <FieldLabel>{msg.canvasPurpose}</FieldLabel>
-        <select
-          name="purpose"
-          className="ek-editor-react__input"
-          disabled={!editable}
-          value={purpose}
-          onChange={(e) =>
-            editable &&
-            actions.setCanvasPurpose(
-              e.currentTarget.value as import("@ek-aiot/2d-editor-core").CanvasPurpose,
-            )
-          }
-        >
-          <option value="monitoring">{msg.monitoring}</option>
-          <option value="process">{msg.processDisplay}</option>
-          <option value="training">{msg.training}</option>
-          <option value="mixed">{msg.mixed}</option>
-        </select>
-      </label>
-      <HelperText>{msg.rotationHint}</HelperText>
-      {(node.type === "rect" || saved) &&
-        (saved ? (
-          <PanelCard className="ek-property-stack">
-            <strong>
-              {saved.target
-                ? msg.rotationFeedback[
-                    saved.target.kind === "marker"
-                      ? "marker"
-                      : rotorLabels(node.type, saved.target, part).preset
-                  ]
-                : saved.conditions
-                  ? msg.rotationFeedback.conditionGroups
-                  : saved.parameter
-                    ? msg.rotationFeedback.rotation
-                    : msg.rotationIllustration}
-            </strong>
-            {pending ? (
-              <HelperText>
-                {saved.target?.kind === "valve"
-                  ? msg.rotationFeedback.pendingValve
-                  : msg.pendingFeedback}
-              </HelperText>
-            ) : (
-              saved.feedback && (
-                <span className="break-all">
-                  {msg.currentDevice} · {saved.feedback.propertyId} ={" "}
-                  {JSON.stringify(saved.feedback.running)}
-                </span>
-              )
-            )}
-            {saved.target?.kind !== "marker" && (
-              <span>
-                {saved.parameter ? (
-                  <>
-                    {msg.rotationFeedback[saved.parameter.target]} ·{" "}
-                    {msg.rotationFeedback[saved.parameter.source]} ·{" "}
-                    {saved.parameter.source === "constant"
-                      ? saved.parameter.value + "°"
-                      : saved.parameter.propertyId}
-                  </>
-                ) : (
-                  <>
-                    {msg[saved.direction]} · {saved.rpm} rpm
-                  </>
-                )}{" "}
-                · ({saved.pivotX}%, {saved.pivotY}%)
-              </span>
-            )}
-            <label className="flex items-center gap-2">
-              <input
-                name="rotationEnabled"
-                type="checkbox"
-                checked={saved.enabled}
-                disabled={!editable || pending}
-                onChange={() => save({ ...copyRotation(saved), enabled: !saved.enabled })}
-              />
-              {msg.rotationEnabled}
-            </label>
-            {!saved.parameter && saved.target?.kind !== "marker" && (
-              <>
-                <label className="ek-editor-react__field">
-                  <FieldLabel>{msg.rpm}</FieldLabel>
-                  <input
-                    name="quickRpm"
-                    type="number"
-                    min="0"
-                    max={ROTATION_LIMITS.rpm}
-                    step="any"
-                    disabled={!editable}
-                    className="ek-editor-react__input"
-                    value={speed.value}
-                    onChange={(e) => speed.onInput(e.currentTarget.value)}
-                    onBlur={speed.onBlur}
-                    onKeyDown={speed.onKeyDown}
-                  />
-                </label>
-                <input
-                  name="rotationRange"
-                  type="range"
-                  min="0"
-                  max={Math.max(120, saved.rpm)}
-                  aria-label={msg.rotationRange}
-                  disabled={!editable}
-                  ref={speed.rangeInputRef}
-                  value={speed.value}
-                  onChange={() => {}}
-                />
-              </>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
+      {(node.type === "rect" || saved) && (
+        <>
+          {showIllustrationNotice ? (
+            <div
+              className="ek-motion-notice-bar"
+              role="status"
+              data-testid="illustration-blocked-notice"
+              data-notice-scope="rotation"
+            >
+              <span>{illustrationNoticeText}</span>
+              <button
                 type="button"
-                size="sm"
-                variant="outline"
-                disabled={!editable}
-                name="editRotation"
-                onClick={() => editor.open(node.id, saved)}
+                className="ek-motion-notice-action"
+                data-testid="goto-canvas-purpose"
+                onClick={() => nav?.openCanvasSettings?.()}
               >
-                {msg.editRotation}
-              </Button>
-              {defaults && (
+                {msg.goToCanvasSettings}
+              </button>
+            </div>
+          ) : null}
+          {saved ? (
+            <PanelCard className="ek-property-stack">
+              <strong>
+                {saved.target
+                  ? msg.rotationFeedback[
+                      saved.target.kind === "marker"
+                        ? "marker"
+                        : rotorLabels(node.type, saved.target, part).preset
+                    ]
+                  : saved.conditions
+                    ? msg.rotationFeedback.conditionGroups
+                    : saved.parameter
+                      ? msg.rotationFeedback.rotation
+                      : msg.rotationIllustration}
+              </strong>
+              {pending ? (
+                <HelperText>
+                  {saved.target?.kind === "valve"
+                    ? msg.rotationFeedback.pendingValve
+                    : msg.pendingFeedback}
+                </HelperText>
+              ) : (
+                saved.feedback && (
+                  <span className="break-all">
+                    {msg.currentDevice} · {saved.feedback.propertyId} ={" "}
+                    {JSON.stringify(saved.feedback.running)}
+                  </span>
+                )
+              )}
+              {saved.target?.kind !== "marker" && (
+                <span>
+                  {saved.parameter ? (
+                    <>
+                      {msg.rotationFeedback[saved.parameter.target]} ·{" "}
+                      {msg.rotationFeedback[saved.parameter.source]} ·{" "}
+                      {saved.parameter.source === "constant"
+                        ? saved.parameter.value + "°"
+                        : saved.parameter.propertyId}
+                    </>
+                  ) : (
+                    <>
+                      {msg[saved.direction]} · {saved.rpm} rpm
+                    </>
+                  )}{" "}
+                  · ({saved.pivotX}%, {saved.pivotY}%)
+                </span>
+              )}
+              <label className="flex items-center gap-2">
+                <input
+                  name="rotationEnabled"
+                  type="checkbox"
+                  checked={saved.enabled}
+                  disabled={!editable || pending}
+                  onChange={() => save({ ...copyRotation(saved), enabled: !saved.enabled })}
+                />
+                {msg.rotationEnabled}
+              </label>
+              {!saved.parameter && saved.target?.kind !== "marker" && (
+                <>
+                  <label className="ek-editor-react__field">
+                    <FieldLabel>{msg.rpm}</FieldLabel>
+                    <input
+                      name="quickRpm"
+                      type="number"
+                      min="0"
+                      max={ROTATION_LIMITS.rpm}
+                      step="any"
+                      disabled={!editable}
+                      className="ek-editor-react__input"
+                      value={speed.value}
+                      onChange={(e) => speed.onInput(e.currentTarget.value)}
+                      onBlur={speed.onBlur}
+                      onKeyDown={speed.onKeyDown}
+                    />
+                  </label>
+                  <input
+                    name="rotationRange"
+                    type="range"
+                    min="0"
+                    max={Math.max(120, saved.rpm)}
+                    aria-label={msg.rotationRange}
+                    disabled={!editable}
+                    ref={speed.rangeInputRef}
+                    value={speed.value}
+                    onChange={() => {}}
+                  />
+                </>
+              )}
+              <div className="flex flex-wrap gap-2">
                 <Button
-                  name="restorePump"
                   type="button"
                   size="sm"
                   variant="outline"
                   disabled={!editable}
-                  onClick={() => save(defaults)}
+                  name="editRotation"
+                  onClick={() => editor.open(node.id, saved)}
                 >
-                  {msg.rotationFeedback[rotorLabels(node.type, saved.target, part).restore]}
+                  {msg.editRotation}
                 </Button>
-              )}
-              <Button
-                name="deleteRotation"
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={!editable}
-                onClick={() => save(null)}
-              >
-                {msg.deleteRotation}
-              </Button>
-            </div>
-          </PanelCard>
-        ) : (
-          <Button
-            name="addRotation"
-            type="button"
-            size="sm"
-            disabled={!editable}
-            onClick={() => editor.open(node.id)}
-          >
-            {msg.addRotation}
-          </Button>
-        ))}
+                {defaults && (
+                  <Button
+                    name="restorePump"
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!editable}
+                    onClick={() => save(defaults)}
+                  >
+                    {msg.rotationFeedback[rotorLabels(node.type, saved.target, part).restore]}
+                  </Button>
+                )}
+                <Button
+                  name="deleteRotation"
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={!editable}
+                  onClick={() => save(null)}
+                >
+                  {msg.deleteRotation}
+                </Button>
+              </div>
+            </PanelCard>
+          ) : (
+            <Button
+              name="addRotation"
+              type="button"
+              size="sm"
+              disabled={!editable}
+              onClick={() => editor.open(node.id)}
+            >
+              {msg.addRotation}
+            </Button>
+          )}
+        </>
+      )}
       {supportsStyleRules(node.type) && (
         <StylePanel
           key={JSON.stringify([

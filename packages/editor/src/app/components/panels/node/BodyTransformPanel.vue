@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { allowsIllustration } from "@ek-aiot/2d-editor-core";
+import { allowsIllustration, type CanvasPurpose } from "@ek-aiot/2d-editor-core";
 
 import { shallowRef, computed, inject, onBeforeUnmount, ref } from "vue";
 import {
@@ -13,16 +13,24 @@ import {
   transformForm,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
-import { rotationEditorKey } from "../../../rotationEditor";
+import { motionNavigationKey, rotationEditorKey } from "../../../rotationEditor";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import { Button } from "../../../../components/ui/button";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
+import { getCanvasPurposeOption } from "../../../utils/canvasPurpose";
 const props = defineProps<{ node: NodeInstance; editable: boolean }>();
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
 const editor = inject(rotationEditorKey)!;
+const nav = inject(motionNavigationKey, null);
+const purpose = computed<CanvasPurpose>(() => store.canvas.motion?.purpose ?? "monitoring");
+const illustrationBlocked = computed(() => !allowsIllustration(purpose.value));
+const illustrationNoticeText = computed(() => {
+  const label = getCanvasPurposeOption(purpose.value, runtime.messages.canvasSettings).label;
+  return msg.value.illustrationBlockedNotice.replace("{purpose}", label);
+});
 const effects = computed(() => transformEffects(props.node.motion?.transform));
 const index = ref(0);
 function selectEffect(event: Event) {
@@ -196,6 +204,23 @@ function save(remove = false) {
           >{{ msg.resetRotation }}</Button
         >
       </div>
+    </div>
+    <div
+      v-if="illustrationBlocked"
+      class="ek-motion-notice-bar"
+      role="status"
+      data-testid="illustration-blocked-notice"
+      data-notice-scope="transform"
+    >
+      <span>{{ illustrationNoticeText }}</span>
+      <button
+        type="button"
+        class="ek-motion-notice-action"
+        data-testid="goto-canvas-purpose"
+        @click="nav?.openCanvasSettings?.()"
+      >
+        {{ msg.goToCanvasSettings }}
+      </button>
     </div>
     <div class="flex flex-wrap gap-2">
       <Button

@@ -118,6 +118,7 @@ import { TooltipProvider } from "../components/ui/tooltip";
 import { provideShellPortalContainer } from "../components/ui/portal";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import EditorToolbar from "./components/EditorToolbar.vue";
+import CanvasPurposeBadge from "./components/CanvasPurposeBadge.vue";
 import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
 import MaterialPanel from "./components/MaterialPanel.vue";
@@ -878,12 +879,22 @@ function selectMeasurement(target: SelectedBindingTarget): void {
 }
 
 const motionRequest = ref<import("@ek-aiot/2d-editor-core").MotionRequest>();
+const canvasSettingsRequest = ref(0);
 const canOpenMotion = computed(
   () =>
     editable.value &&
     resolvedLayout.value === EditorLayout.FULL &&
     props.panels?.properties !== false,
 );
+const canOpenCanvasSettings = computed(
+  () => resolvedLayout.value === EditorLayout.FULL && props.panels?.properties !== false,
+);
+function openCanvasSettings(): void {
+  if (!canOpenCanvasSettings.value) return;
+  showPropertiesWorkspace();
+  requestPanels({ properties: true, ...(narrowShell ? { resources: false } : {}) });
+  canvasSettingsRequest.value += 1;
+}
 const motionMenu = ref<HTMLButtonElement>();
 watch(motionMenu, (button, _, cleanup) => {
   if (button)
@@ -965,6 +976,8 @@ provide(motionNavigationKey, {
   },
   open: openMotion,
   request: motionRequest,
+  canvasSettingsRequest,
+  openCanvasSettings,
   inspect: inspectRule,
 });
 watch(
@@ -1181,6 +1194,11 @@ defineExpose({
             @project="importedMaterials.setProject"
             @open-data-sources="toggleDataSources"
           >
+            <CanvasPurposeBadge
+              :editable="editable"
+              :can-open-settings="canOpenCanvasSettings"
+              @open-settings="openCanvasSettings"
+            />
             <button
               type="button"
               class="shrink-0 rounded border px-2 py-1 text-xs"

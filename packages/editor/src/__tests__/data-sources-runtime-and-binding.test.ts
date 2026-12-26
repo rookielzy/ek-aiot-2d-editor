@@ -402,7 +402,7 @@ describe("Device binding and realtime data", () => {
       offline = true;
       button(container, "Style").click();
       await flushAsync();
-      button(container, "Data").click();
+      button(container, "Motion").click();
       await flushAsync();
       const manual = container.querySelector<HTMLInputElement>(
         '[role="group"][aria-label="Forward Values"] input',
@@ -510,7 +510,12 @@ describe("Device binding and realtime data", () => {
       same.dispatchEvent(new Event("change", { bubbles: true }));
       await flushAsync();
       expect(geometry()).toMatchObject({ flowReverseValues: [true] });
-      button(container, "Motion").click();
+      button(container, "Data").click();
+      await flushAsync();
+      expect(
+        container.querySelector('[data-testid="pipe-data-summary-card"]')?.textContent,
+      ).toContain("Plant A / Pump");
+      container.querySelector<HTMLButtonElement>('[data-testid="pipe-goto-motion"]')!.click();
       await flushAsync();
       const reverse = container.querySelectorAll<HTMLElement>('[aria-label="Reverse Values"]');
       expect(reverse).toHaveLength(1);
@@ -518,8 +523,6 @@ describe("Device binding and realtime data", () => {
       const mode = container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!;
       mode.value = "value";
       mode.dispatchEvent(new Event("change", { bubbles: true }));
-      await flushAsync();
-      button(container, "Data").click();
       await flushAsync();
       const speedMode = () =>
         container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!.value;
@@ -1474,7 +1477,11 @@ describe("Display-mode realtime sync, Stage bridge, dataService facet, and copy 
       );
       ui.store.setSelectedNodeIds(["pipe-1"]);
       await nextTick();
-      expect(button(ui.container, "Data").getAttribute("aria-selected")).toBe("true");
+      expect(
+        ui.container
+          .querySelector('.ek-node-tabs [role="tab"][aria-selected="true"]')
+          ?.textContent?.trim(),
+      ).toBe("Motion");
       expect(ui.container.querySelector(".ek-device-card")).toBeNull();
       const replacementDoc = createReadyDocument();
       ui.store.resetDocument(replacementDoc, "test");

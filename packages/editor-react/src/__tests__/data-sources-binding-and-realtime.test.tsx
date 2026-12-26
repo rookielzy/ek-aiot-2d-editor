@@ -483,7 +483,9 @@ describe("Device binding and realtime data", () => {
         button(container, "Style").click();
       });
       await act(async () => {
-        button(container, "Data").click();
+        container
+          .querySelector<HTMLButtonElement>('.ek-node-tabs [role="tab"]:last-of-type')!
+          .click();
       });
       const manual = container.querySelector<HTMLInputElement>(
         '[role="group"][aria-label="Forward Values"] input',
@@ -597,7 +599,14 @@ describe("Device binding and realtime data", () => {
       });
       expect(geometry()).toMatchObject({ flowReverseValues: [true] });
       await act(async () => {
-        button(container, "Motion").click();
+        button(container, "Data").click();
+      });
+      await flush();
+      expect(
+        container.querySelector('[data-testid="pipe-data-summary-card"]')?.textContent,
+      ).toContain("Plant A / Pump");
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-testid="pipe-goto-motion"]')!.click();
       });
       await flush();
       const reverse = container.querySelectorAll<HTMLElement>('[aria-label="Reverse Values"]');
@@ -608,10 +617,6 @@ describe("Device binding and realtime data", () => {
         mode.value = "value";
         mode.dispatchEvent(new Event("change", { bubbles: true }));
       });
-      await act(async () => {
-        button(container, "Data").click();
-      });
-      await flush();
       const speedMode = () =>
         container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!.value;
       expect(speedMode()).toBe("value");
@@ -1683,7 +1688,11 @@ describe("Device binding and realtime data", () => {
     await act(async () => {
       controller.actions.setSelectedNodeIds(["p1"]);
     });
-    expect(button(container, "数据").getAttribute("aria-selected")).toBe("true");
+    expect(
+      container
+        .querySelector('.ek-node-tabs [role="tab"][aria-selected="true"]')
+        ?.textContent?.trim(),
+    ).toBe("动效");
     expect(container.querySelector(".ek-device-card")).toBeNull();
 
     await act(async () => root.unmount());

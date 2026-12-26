@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { MotionNavigation } from "./RotationDrawer";
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useEditorSnapshot } from "../hooks/useEditorController";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import type { ReactEditorMessages } from "../i18n/messages";
@@ -40,25 +40,65 @@ export function RightSidebar({
   const selectionKey = JSON.stringify(snapshot.selectedNodeIds);
   const hasSelection = snapshot.selectedNodeIds.length > 0;
   const [activeTab, setActiveTab] = useState(hasSelection ? "selection" : "canvas");
+  const [pendingFocusPurposeNonce, setPendingFocusPurposeNonce] = useState(0);
   useEffect(() => {
     setActiveTab(hasSelection ? "selection" : "canvas");
   }, [selectionKey, hasSelection]);
-  const request = useContext(MotionNavigation)?.request;
+  const nav = useContext(MotionNavigation);
+  const request = nav?.request;
+  const canvasSettingsRequest = nav?.canvasSettingsRequest ?? 0;
+
+  const focusCanvasPurpose = useCallback(() => {
+    setActiveTab("canvas");
+    setPendingFocusPurposeNonce((nonce) => nonce + 1);
+  }, []);
+
+  const clearPendingFocusPurpose = useCallback(() => {
+    setPendingFocusPurposeNonce(0);
+  }, []);
+
   useEffect(() => {
     if (selectedBinding || request) setActiveTab("selection");
   }, [selectedBinding, request]);
-  return (
+  useEffect(() => {
+    if (canvasSettingsRequest > 0) {
+      focusCanvasPurpose();
+    }
+  }, [canvasSettingsRequest, focusCanvasPurpose]);
+
+  const fallbackNav = useMemo(
+    () =>
+      nav?.openCanvasSettings
+        ? null
+        : {
+            english: nav?.english,
+            request: nav?.request,
+            publisher: nav?.publisher,
+            inspect: nav?.inspect,
+            open: nav?.open ?? (() => undefined),
+            openCanvasSettings: focusCanvasPurpose,
+          },
+    [nav, focusCanvasPurpose],
+  );
+
+  const body = (
     <aside className="ek-properties-sidebar" aria-label={messages.sidebar.title}>
       <Tabs value={activeTab} onValueChange={setActiveTab} className="ek-properties-tabs">
         <TabsList aria-label={messages.sidebar.title}>
-          <TabsTrigger value="canvas">{messages.canvasSettings.title}</TabsTrigger>
-          <TabsTrigger value="selection">{messages.sidebar.title}</TabsTrigger>
+          <TabsTrigger value="canvas" onClick={() => setActiveTab("canvas")}>
+            {messages.canvasSettings.title}
+          </TabsTrigger>
+          <TabsTrigger value="selection" onClick={() => setActiveTab("selection")}>
+            {messages.sidebar.title}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="canvas" className="ek-properties-content">
           <CanvasSettingsPanel
             editable={editable}
             messages={messages}
             underlayControls={underlayControls}
+            focusPurposeNonce={pendingFocusPurposeNonce}
+            onFocusPurposeHandled={clearPendingFocusPurpose}
           />
         </TabsContent>
         <TabsContent
@@ -86,5 +126,11 @@ export function RightSidebar({
         </div>
       ) : null}
     </aside>
+  );
+
+  return fallbackNav ? (
+    <MotionNavigation.Provider value={fallbackNav}>{body}</MotionNavigation.Provider>
+  ) : (
+    body
   );
 }

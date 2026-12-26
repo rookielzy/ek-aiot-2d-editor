@@ -171,6 +171,8 @@ export interface ReactEditorMessages {
     feedbackSample: string;
     feedbackMissing: string;
     rotationHint: string;
+    illustrationBlockedNotice: string;
+    goToCanvasSettings: string;
     rotationIllustration: string;
     previewRotation: string;
     pauseRotation: string;
@@ -209,6 +211,18 @@ export interface ReactEditorMessages {
   };
   canvasSettings: {
     title: string;
+    motionPolicyTitle: string;
+    canvasPurposeLabel: string;
+    purposeMonitoring: string;
+    purposeProcess: string;
+    purposeTraining: string;
+    purposeMixed: string;
+    purposeMonitoringDesc: string;
+    purposeProcessDesc: string;
+    purposeTrainingDesc: string;
+    purposeMixedDesc: string;
+    purposeOpenInSettings: string;
+    purposeToolbarAria: string;
     sizeMode: string;
     fit: string;
     fixed: string;
@@ -434,6 +448,24 @@ export interface ReactEditorMessages {
     speedMode: string;
     speedLabel: string;
     maxSpeedLabel: string;
+    summaryTitle: string;
+    summaryDirection: string;
+    summarySpeed: string;
+    summaryStatusFlowOff: string;
+    summaryStatusLive: string;
+    summaryStatusIllustrative: string;
+    summaryStatusIssue: string;
+    summaryStatusPending: string;
+    summaryBound: string;
+    summaryUnbound: string;
+    summarySignedDirection: string;
+    summaryFixedSpeed: string;
+    summaryPreservedInFixed: string;
+    summarySourceMissing: string;
+    summaryFieldMissing: string;
+    summarySpeedNonNumeric: string;
+    summaryEmptyHint: string;
+    goToMotionFlow: string;
   };
   visualConnectionPromotion: {
     title: string;
@@ -696,6 +728,8 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     monitoring: "生产监控",
     processDisplay: "工艺展示",
     rotationHint: "生产监控需要设备反馈。工艺展示与混合场景允许示意播放。固定转速为示意值。",
+    illustrationBlockedNotice: "当前画布用途（{purpose}）禁止示意动效自动播放。",
+    goToCanvasSettings: "前往画布设置",
     rotationFeedback: ROTATION_FEEDBACK_LABELS.zh,
     rotationDriver: "驱动方式",
     autonomous: "自主播放",
@@ -744,6 +778,18 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
   },
   canvasSettings: {
     title: "画布设置",
+    motionPolicyTitle: "画布用途 / 动效策略",
+    canvasPurposeLabel: "画布用途",
+    purposeMonitoring: "生产监控",
+    purposeProcess: "工艺展示",
+    purposeTraining: "培训演示",
+    purposeMixed: "混合场景",
+    purposeMonitoringDesc: "仅依赖设备实时反馈播放，禁止无绑定示意动效。",
+    purposeProcessDesc: "允许明确标注的示意与自主播放，适合工艺流程展示。",
+    purposeTrainingDesc: "面向模拟工况与教学演示，禁止无依据的自主示意播放。",
+    purposeMixedDesc: "按对象区分真实反馈与示意动效，可同时使用两类表现。",
+    purposeOpenInSettings: "在画布设置中查看…",
+    purposeToolbarAria: "画布用途",
     sizeMode: "尺寸模式",
     fit: "自适应",
     fixed: "固定",
@@ -970,6 +1016,24 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     speedMode: "速度模式",
     speedLabel: "速度（px/s）",
     maxSpeedLabel: "最大速度（px/s）",
+    summaryTitle: "管道数据绑定",
+    summaryDirection: "方向绑定",
+    summarySpeed: "速度绑定",
+    summaryStatusFlowOff: "未启用流动",
+    summaryStatusLive: "数据驱动",
+    summaryStatusIllustrative: "示意流动",
+    summaryStatusIssue: "来源异常",
+    summaryStatusPending: "待配置",
+    summaryBound: "已绑定",
+    summaryUnbound: "未绑定",
+    summarySignedDirection: "跟随有符号流量",
+    summaryFixedSpeed: "固定速度 · {speed} px/s",
+    summaryPreservedInFixed: "（固定速度模式下保留）",
+    summarySourceMissing: "数据源缺失",
+    summaryFieldMissing: "字段缺失",
+    summarySpeedNonNumeric: "非数值字段",
+    summaryEmptyHint: "管道流向、速度数据绑定与流动样式均在「动效」标签页配置。",
+    goToMotionFlow: "前往动效配置流动 →",
   },
   visualConnectionPromotion: {
     title: "升级连接",
@@ -1107,7 +1171,24 @@ export const ZH_CN_REACT_EDITOR_MESSAGES: ReactEditorMessages = DEFAULT_REACT_ED
 
 export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
   ...DEFAULT_REACT_EDITOR_MESSAGES,
-  canvasSettings: { ...DEFAULT_REACT_EDITOR_MESSAGES.canvasSettings, title: "Canvas settings" },
+  canvasSettings: {
+    ...DEFAULT_REACT_EDITOR_MESSAGES.canvasSettings,
+    title: "Canvas settings",
+    motionPolicyTitle: "Canvas Purpose / Motion Policy",
+    canvasPurposeLabel: "Canvas purpose",
+    purposeMonitoring: "Production monitoring",
+    purposeProcess: "Process presentation",
+    purposeTraining: "Training",
+    purposeMixed: "Mixed",
+    purposeMonitoringDesc:
+      "Plays from live device telemetry only; autonomous illustrative motion is disabled.",
+    purposeProcessDesc: "Allows labeled illustrative and autonomous playback for process displays.",
+    purposeTrainingDesc:
+      "Supports simulation scenarios for training; ungrounded illustrative autoplay is disabled.",
+    purposeMixedDesc: "Distinguishes live feedback and illustrative motion per object.",
+    purposeOpenInSettings: "Open in Canvas Settings…",
+    purposeToolbarAria: "Canvas purpose",
+  },
   feedback: {
     ...DEFAULT_REACT_EDITOR_MESSAGES.feedback,
     exportPngSuccess: "PNG exported. The current frame may contain live readings.",
@@ -1185,6 +1266,9 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     processDisplay: "Process presentation",
     rotationHint:
       "Monitoring requires device feedback. Autoplay is available in process and mixed scenes. Fixed speed is illustrative.",
+    illustrationBlockedNotice:
+      "Current canvas purpose ({purpose}) disables illustrative motion playback.",
+    goToCanvasSettings: "Canvas settings",
     rotationFeedback: ROTATION_FEEDBACK_LABELS.en,
     rotationDriver: "Driver",
     autonomous: "Autoplay",
@@ -1352,6 +1436,25 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     speedMode: "Speed Mode",
     speedLabel: "Speed (px/s)",
     maxSpeedLabel: "Max Speed (px/s)",
+    summaryTitle: "Pipe Data Bindings",
+    summaryDirection: "Direction binding",
+    summarySpeed: "Speed binding",
+    summaryStatusFlowOff: "Flow off",
+    summaryStatusLive: "Live driven",
+    summaryStatusIllustrative: "Illustrative",
+    summaryStatusIssue: "Source issue",
+    summaryStatusPending: "Pending",
+    summaryBound: "Bound",
+    summaryUnbound: "Unbound",
+    summarySignedDirection: "Driven by signed flow",
+    summaryFixedSpeed: "Fixed speed · {speed} px/s",
+    summaryPreservedInFixed: "(preserved in fixed mode)",
+    summarySourceMissing: "Source unavailable",
+    summaryFieldMissing: "Field missing",
+    summarySpeedNonNumeric: "Non-numeric field",
+    summaryEmptyHint:
+      "Configure pipe flow direction, speed bindings, and flow styles in the Motion tab.",
+    goToMotionFlow: "Configure flow in Motion →",
   },
   connectionRoute: {
     title: "Connection Route",
