@@ -24,7 +24,10 @@ import { Button } from "../../../../components/ui/button";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 
-const props = defineProps<{ node: NodeInstance; editable: boolean }>();
+const props = withDefaults(
+  defineProps<{ node: NodeInstance; editable: boolean; rotationOnly?: boolean }>(),
+  { rotationOnly: false },
+);
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
@@ -191,7 +194,7 @@ function save(rule: RotationRule | null) {
     >
   </template>
   <StylePanel
-    v-if="supportsStyleRules(node.type)"
+    v-if="!rotationOnly && supportsStyleRules(node.type)"
     :key="
       JSON.stringify([node.id, editable, node.motion?.styles, store.dataSources.bindings[node.id]])
     "
@@ -199,6 +202,7 @@ function save(rule: RotationRule | null) {
     :editable="editable"
   />
   <BodyTransformPanel
+    v-if="!rotationOnly"
     :key="JSON.stringify([node.id, editable, node.motion?.transform, store.canvas.motion?.purpose])"
     :node="node"
     :editable="editable"

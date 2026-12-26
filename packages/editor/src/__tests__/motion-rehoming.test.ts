@@ -311,14 +311,20 @@ describe("Vue Ticket 03 — Canvas Purpose Rehoming & Toolbar Badge", () => {
 
     const ui = await mountShell({ doc });
     try {
-      // Select rect -> switch to Motion tab
+      // Select rect -> switch to Motion tab (empty state: no legacy purpose select or form wall)
       ui.store.setSelectedNodeIds(["r1"]);
       await flushUi();
       findTab(ui.shell, "动效")!.click();
       await flushUi();
 
-      // Purpose select must NOT exist in RotationPanel
+      // Purpose select must NOT exist in Motion tab
       expect(ui.shell.querySelector('select[name="purpose"]')).toBeNull();
+
+      // Add illustrative rotation via Command Picker -> drills into rotation detail
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-add-trigger"]')!.click();
+      await flushUi();
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-choice-rotation"]')!.click();
+      await flushUi();
 
       // Under default "monitoring" purpose, blocked-illustration notice + shortcut button is shown
       const notice = ui.shell.querySelector<HTMLElement>(
@@ -355,10 +361,10 @@ describe("Vue Ticket 03 — Canvas Purpose Rehoming & Toolbar Badge", () => {
       expect(ui.shell.querySelector('select[name="purpose"]')).toBeNull();
       expect(ui.shell.querySelector('[data-testid="illustration-blocked-notice"]')).toBeNull();
 
-      // Adding local emphasis triggers the blocked-illustration notice on emphasis panel
-      const emphasisSelect = ui.shell.querySelector<HTMLSelectElement>('select[name="emphasis"]')!;
-      emphasisSelect.value = "glow";
-      emphasisSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      // Adding local emphasis via Command Picker triggers the blocked-illustration notice on emphasis detail
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-add-trigger"]')!.click();
+      await flushUi();
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-choice-emphasis"]')!.click();
       await flushUi();
       expect(ui.shell.querySelector('[data-notice-scope="emphasis"]')).not.toBeNull();
     } finally {
@@ -626,10 +632,13 @@ describe("Vue Ticket 03 — Pipe & Connection Route Data vs Motion Tab Division"
       await flushUi();
       expect(findTab(ui.shell, "样式")?.getAttribute("aria-selected")).toBe("true");
 
-      // Configured pipe defaults to Motion tab
+      // Configured pipe defaults to Motion tab with flow rule card; drilling in opens PipeDataPanel
       ui.store.setSelectedNodeIds(["pipe-flow"]);
       await flushUi();
       expect(findTab(ui.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
+      expect(ui.shell.querySelector('[data-testid="motion-rule-card-flow"]')).not.toBeNull();
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
+      await flushUi();
       expect(ui.shell.querySelector('input[name="flowEnabled"]')).not.toBeNull();
 
       // Switch to Data tab: must NOT render full PipeDataPanel, must render compact summary card
@@ -659,7 +668,7 @@ describe("Vue Ticket 03 — Pipe & Connection Route Data vs Motion Tab Division"
       goMotion.click();
       await flushUi();
       expect(findTab(ui.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
-      expect(ui.shell.querySelector('input[name="flowEnabled"]')).not.toBeNull();
+      expect(ui.shell.querySelector('[data-testid="motion-rule-card-flow"]')).not.toBeNull();
 
       // Jump button still navigates in read-only mode, while flow controls stay disabled in Motion tab
       ui.state.readOnly = true;
@@ -673,6 +682,8 @@ describe("Vue Ticket 03 — Pipe & Connection Route Data vs Motion Tab Division"
       roGoMotion.click();
       await flushUi();
       expect(findTab(ui.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
+      ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
+      await flushUi();
       expect(ui.shell.querySelector<HTMLInputElement>('input[name="flowEnabled"]')!.disabled).toBe(
         true,
       );
@@ -705,7 +716,11 @@ describe("Vue Ticket 03 — Pipe & Connection Route Data vs Motion Tab Division"
       await flushUi();
       expect(findTab(uiPlain.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
 
-      // Enabling flow in Motion tab writes directly to geometryData.flowEnabled (ADR-0086)
+      // Add flow via Command Picker, then enable flow in Motion detail -> writes geometryData.flowEnabled (ADR-0086)
+      uiPlain.shell.querySelector<HTMLButtonElement>('[data-testid="motion-add-trigger"]')!.click();
+      await flushUi();
+      uiPlain.shell.querySelector<HTMLButtonElement>('[data-testid="motion-choice-flow"]')!.click();
+      await flushUi();
       const toggle = uiPlain.shell.querySelector<HTMLInputElement>('input[name="flowEnabled"]')!;
       toggle.click();
       await flushUi();

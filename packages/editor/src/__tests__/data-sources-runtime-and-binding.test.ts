@@ -386,6 +386,8 @@ describe("Device binding and realtime data", () => {
     try {
       ui.store.setSelectedNodeIds(["pipe"]);
       await flushAsync();
+      container.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
+      await flushAsync();
 
       const geometry = () => ui.store.exportDocument().nodes[0]!.geometryData;
 
@@ -403,6 +405,8 @@ describe("Device binding and realtime data", () => {
       button(container, "Style").click();
       await flushAsync();
       button(container, "Motion").click();
+      await flushAsync();
+      container.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
       await flushAsync();
       const manual = container.querySelector<HTMLInputElement>(
         '[role="group"][aria-label="Forward Values"] input',
@@ -452,6 +456,8 @@ describe("Device binding and realtime data", () => {
     const { container } = ui;
     try {
       ui.store.setSelectedNodeIds(["pipe"]);
+      await flushAsync();
+      container.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
       await flushAsync();
 
       const geometry = () => ui.store.exportDocument().nodes[0]!.geometryData;
@@ -516,6 +522,8 @@ describe("Device binding and realtime data", () => {
         container.querySelector('[data-testid="pipe-data-summary-card"]')?.textContent,
       ).toContain("Plant A / Pump");
       container.querySelector<HTMLButtonElement>('[data-testid="pipe-goto-motion"]')!.click();
+      await flushAsync();
+      container.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
       await flushAsync();
       const reverse = container.querySelectorAll<HTMLElement>('[aria-label="Reverse Values"]');
       expect(reverse).toHaveLength(1);

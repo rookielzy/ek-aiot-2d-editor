@@ -243,22 +243,25 @@ it.each([true, false])(
     const click = async (el: HTMLElement) => {
       el.click();
       await nextTick();
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      await nextTick();
     };
     const tab = (title: string) =>
       [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
         (t) => t.textContent?.trim() === title,
       )!;
     await click(tab("动效"));
-    const toggle = () =>
-      container.querySelector<HTMLInputElement>(
-        "[role=tabpanel]:not([hidden]) input[type=checkbox]",
-      )!;
-    expect(toggle().disabled).toBe(!editable);
+    const addBtn = container.querySelector<HTMLButtonElement>("[name=addMotion]")!;
+    expect(addBtn.disabled).toBe(!editable);
     if (editable) {
-      await click(container.querySelector<HTMLElement>("[name=addMotion]")!);
+      await click(addBtn);
       expect(container.querySelector("[name=motion-trace]")).toBeTruthy();
       await click(container.querySelector<HTMLElement>("[name=motion-flow]")!);
-      await click(toggle());
+      const toggle = () =>
+        container.querySelector<HTMLInputElement>(
+          "[role=tabpanel]:not([hidden]) input[name=flowEnabled]",
+        )!;
+      if (!toggle().checked) await click(toggle());
       const speed = container.querySelector<HTMLInputElement>(
         "[role=tabpanel]:not([hidden]) input[type=number]",
       )!;
@@ -273,7 +276,12 @@ it.each([true, false])(
       style.value = "glow";
       style.dispatchEvent(new Event("change", { bubbles: true }));
       await nextTick();
-      await click(container.querySelector<HTMLElement>("[name=pathTrace]")!);
+
+      // Return to list and add trace via Command Picker
+      await click(container.querySelector<HTMLElement>('[data-testid="motion-detail-back"]')!);
+      await click(container.querySelector<HTMLElement>("[name=addMotion]")!);
+      await click(container.querySelector<HTMLElement>("[name=motion-trace]")!);
+
       await click(tab("数据"));
       expect(
         container.querySelector('[data-testid="pipe-data-summary-card"]')?.textContent,
@@ -284,6 +292,7 @@ it.each([true, false])(
         ),
       ).toBeNull();
       await click(container.querySelector<HTMLElement>('[data-testid="pipe-goto-motion"]')!);
+      await click(container.querySelector<HTMLElement>('[data-testid="motion-rule-open-flow"]')!);
       expect(toggle().checked).toBe(true);
     }
     const saved = store.exportDocument();
@@ -308,36 +317,98 @@ it.each([true, false])("edits local emphasis (editable %s)", async (editable) =>
   const click = async (el: HTMLElement) => {
     el.click();
     await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await nextTick();
   };
   const tab = (title: string) =>
     [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
       (t) => t.textContent?.trim() === title,
     )!;
   await click(tab("动效"));
-  const select = container.querySelector<HTMLSelectElement>("[name=emphasis]")!;
-  expect(select.disabled).toBe(!editable);
-  const change = () => {
+  const addBtn = container.querySelector<HTMLButtonElement>("[name=addMotion]")!;
+  expect(addBtn.disabled).toBe(!editable);
+  if (editable) {
+    await click(addBtn);
+    await click(container.querySelector<HTMLElement>("[name=motion-emphasis]")!);
+    const select = container.querySelector<HTMLSelectElement>("[name=emphasis]")!;
+    expect(select.disabled).toBe(false);
     select.value = "blink";
     select.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-  change();
-  await nextTick();
+    await nextTick();
+  }
   expect(store.exportDocument().nodes[0]?.motion?.emphasis?.kind).toBe(
     editable ? "blink" : undefined,
   );
 });
 
-import { fanImages, verifyBitmap } from "../../../editor-core/src/__tests__/bitmapFixture";
-it("authors a bitmap fan", async () => {
+import { fanImages } from "../../../editor-core/src/__tests__/bitmapFixture";
+it("authors a bitmap fan via the secondary material resources dialog", async () => {
   const { container, store } = mountEditor({
     document: buildDocument([{ ...buildNode("node-a", "Fan"), type: "fan" }]),
   });
   store.setMaterials(fanImages);
   await nextTick();
-  await verifyBitmap(container, async (el) => {
+  const click = async (el: HTMLElement) => {
     el.click();
     await nextTick();
-  });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await nextTick();
+  };
+  const control = (name: string) =>
+    container.querySelector<HTMLButtonElement | HTMLSelectElement>("[name=" + name + "]")!;
+
+  await click(
+    [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
+      (el) => el.textContent?.trim() === "动效",
+    )!,
+  );
+  // MotionPicker no longer contains bitmap/version editors
+  await click(control("addMotion"));
+  expect(control("motion-marker")).toBeTruthy();
+  expect(control("motion-bitmapRotation")).toBeNull();
+  expect(control("bitmapOpen")).toBeNull();
+  expect(control("versionOpen")).toBeNull();
+  // Close popover and open discreet secondary material resources dialog
+  await click(control("addMotion"));
+  await click(
+    container.querySelector<HTMLElement>('[data-testid="motion-material-assets-trigger"]')!,
+  );
+  expect(container.textContent).toContain("GIF / 动态 WebP 仅显示静态封面");
+  await click(control("versionOpen"));
+  expect((control("versionPublish") as HTMLButtonElement).disabled).toBe(true);
+  await click(control("versionCancel"));
+  await click(control("bitmapOpen"));
+  expect((control("bitmapApply") as HTMLButtonElement).disabled).toBe(true);
+  await click(control("bitmapCancel"));
+  expect(control("bitmapApply")).toBeNull();
+  await click(control("bitmapOpen"));
+  for (const [role, type] of Object.entries({ base: "back", blade: "wheel", cover: "front" })) {
+    const select = control("bitmap-" + role) as HTMLSelectElement;
+    select.value = type;
+    select.dispatchEvent(new Event("change"));
+  }
+  const blade = control("bitmap-blade") as HTMLSelectElement;
+  blade.value = "fan";
+  blade.dispatchEvent(new Event("change"));
+  expect((control("bitmapApply") as HTMLButtonElement).disabled).toBe(true);
+  blade.value = "wheel";
+  blade.dispatchEvent(new Event("change"));
+  await click(control("bitmapUp-cover"));
+  await click(control("bitmapApply"));
+  await click(control("frameOpen"));
+  expect((control("frameApply") as HTMLButtonElement).disabled).toBe(true);
+  for (const type of ["front", "back"]) {
+    (control("frameSource") as HTMLSelectElement).value = type;
+    await click(control("frameAdd"));
+  }
+  await click(control("frameApply"));
+  // Close dialog and verify bitmapRotation now appears in MotionPicker
+  container
+    .querySelector<HTMLElement>('[data-testid="motion-material-assets-dialog"]')!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await nextTick();
+  await click(control("addMotion"));
+  expect(control("motion-bitmapRotation")).toBeTruthy();
   expect(store.nodes[0]?.frameAsset).toMatchObject({ types: ["front", "back"], end: 1 });
   expect(store.nodes[0]?.bitmapLayers?.map((l) => l.type)).toEqual(["back", "front", "wheel"]);
 });

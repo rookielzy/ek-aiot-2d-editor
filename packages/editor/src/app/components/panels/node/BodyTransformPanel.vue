@@ -19,13 +19,13 @@ import { Button } from "../../../../components/ui/button";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import IllustrationBlockedNotice from "./IllustrationBlockedNotice.vue";
-const props = defineProps<{ node: NodeInstance; editable: boolean }>();
+const props = defineProps<{ node: NodeInstance; editable: boolean; initialIndex?: number }>();
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
 const editor = inject(rotationEditorKey)!;
 const effects = computed(() => transformEffects(props.node.motion?.transform));
-const index = ref(0);
+const index = ref(props.initialIndex ?? 0);
 function selectEffect(event: Event) {
   stop();
   index.value = Number((event.target as HTMLSelectElement).value);
@@ -33,8 +33,9 @@ function selectEffect(event: Event) {
   values.value = transformFields(effect);
   enabled.value = effect?.enabled ?? true;
 }
-const values = ref(transformFields(props.node.motion?.transform));
-const enabled = ref(props.node.motion?.transform?.enabled ?? true);
+const initialEffect = effects.value[index.value];
+const values = ref(transformFields(initialEffect));
+const enabled = ref(initialEffect?.enabled ?? true);
 const form = computed(() => transformForm(values.value, msg.value.rotationFeedback, enabled.value));
 function stop() {
   editor.previewTransform(props.node.id, null);
@@ -86,7 +87,7 @@ function save(remove = false) {
         msg.continueRotation
       }}</Button>
     </div>
-    <label v-if="effects.length" :class="ui.fieldLabel"
+    <label v-if="effects.length && props.initialIndex === undefined" :class="ui.fieldLabel"
       >{{ msg.rotationFeedback.effectList }}
       <select
         name="transformIndex"

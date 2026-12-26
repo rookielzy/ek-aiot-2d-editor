@@ -119,6 +119,7 @@ import { provideShellPortalContainer } from "../components/ui/portal";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import EditorToolbar from "./components/EditorToolbar.vue";
 import CanvasPurposeBadge from "./components/CanvasPurposeBadge.vue";
+import CanvasMotionContextMenu from "./components/CanvasMotionContextMenu.vue";
 import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
 import MaterialPanel from "./components/MaterialPanel.vue";
@@ -129,8 +130,12 @@ import {
   createRotationEditor,
 } from "@ek-aiot/2d-editor-core";
 import RotationDrawer from "./components/RotationDrawer.vue";
-import { attachMotionMenu, motionAvailable } from "@ek-aiot/2d-editor-core";
-import { motionNavigationKey, rotationEditorKey } from "./rotationEditor";
+import { motionAvailable, projectNodeMotionSummary } from "@ek-aiot/2d-editor-core";
+import {
+  motionNavigationKey,
+  rotationEditorKey,
+  type IsolatedMotionPreviewState,
+} from "./rotationEditor";
 import { canvasSettingsNavigationKey } from "./canvasSettingsNavigation";
 import UnderlayPageDialog from "./components/panels/UnderlayPageDialog.vue";
 import { useDataSourcesService } from "./composables/useDataSourcesService";
@@ -239,13 +244,27 @@ const emit = defineEmits<{
 }>();
 
 const stageHandle = ref<StageHandle | null>(null);
+const isolatedPreview = shallowRef<IsolatedMotionPreviewState | null>(null);
 const rotationEditor = createRotationEditor((preview, action) => {
   if (preview) {
+    isolatedPreview.value = null;
     rows.value = null;
     timelineOpen.value = false;
   }
   stageHandle.value?.setMotionPreview(preview, action);
 });
+function setIsolatedPreview(next: IsolatedMotionPreviewState | null): void {
+  if (next) {
+    if (!editable.value) return;
+    rows.value = null;
+    timelineOpen.value = false;
+    isolatedPreview.value = next;
+    stageHandle.value?.setMotionPreview(next.preview);
+  } else if (isolatedPreview.value) {
+    isolatedPreview.value = null;
+    stageHandle.value?.setMotionPreview(null);
+  }
+}
 provide(rotationEditorKey, rotationEditor);
 const leftPanelView = ref<"resources" | "data">("resources");
 const dataModalOpen = ref(false);
@@ -281,6 +300,14 @@ const rotationInvalidated = ref(false);
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
 const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
   rotationInvalidated.value = rotationEditor.documentChanged(event);
+  if (
+    isolatedPreview.value &&
+    (event.kind === "lifecycle" ||
+      event.commandType === "document.replace" ||
+      !event.document.nodes.some((item) => item.id === isolatedPreview.value?.nodeId))
+  ) {
+    setIsolatedPreview(null);
+  }
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
     selectedBinding.value = null;
     connectionPortEditTarget.value = null;
@@ -605,11 +632,16 @@ const canSimulate = computed(
     hasSimulationContent(store.document),
 );
 function applyRows(next: SimulationRow[] | null) {
-  if (next) player.stopClock();
-  else player.close();
+  if (next) {
+    setIsolatedPreview(null);
+    player.stopClock();
+  } else player.close();
   rows.value = next;
   if (next) stageHandle.value?.setMotionSimulation(simulationFrame(store.document, next));
 }
+watch(timelineOpen, (isOpen) => {
+  if (isOpen) setIsolatedPreview(null);
+});
 function readSimulationRows() {
   return simulationRows(
     {
@@ -880,6 +912,7 @@ function selectMeasurement(target: SelectedBindingTarget): void {
 }
 
 const motionRequest = ref<import("@ek-aiot/2d-editor-core").MotionRequest>();
+const targetMotionRuleId = ref<string | undefined>(undefined);
 const canvasSettingsRequest = ref(0);
 const canOpenMotion = computed(
   () =>
@@ -896,22 +929,66 @@ function openCanvasSettings(): void {
   requestPanels({ properties: true, ...(narrowShell ? { resources: false } : {}) });
   canvasSettingsRequest.value += 1;
 }
-const motionMenu = ref<HTMLButtonElement>();
-watch(motionMenu, (button, _, cleanup) => {
-  if (button)
-    cleanup(
-      attachMotionMenu(
-        button,
-        (id) => {
-          const node = store.nodes.find((item) => item.id === id);
-          return (
-            !!node && motionAvailable(node.type, store.materials) && !rotationEditor.getSnapshot()
-          );
-        },
-        openMotion,
-      ),
-    );
+const canvasMainRef = ref<HTMLElement>();
+const canvasContextMenu = ref<{ open: boolean; nodeId: string; x: number; y: number }>({
+  open: false,
+  nodeId: "",
+  x: 0,
+  y: 0,
 });
+const canvasContextNode = computed(() =>
+  canvasContextMenu.value.nodeId
+    ? (store.nodes.find((item) => item.id === canvasContextMenu.value.nodeId) ?? null)
+    : null,
+);
+const canvasContextHasMotion = computed(() => {
+  const node = canvasContextNode.value;
+  if (!node) return false;
+  void store.documentRevision;
+  return projectNodeMotionSummary(node, {
+    document: store.document,
+    materials: store.materials,
+    locale: props.locale,
+  }).hasMotion;
+});
+watch(canvasMainRef, (canvasEl, _, cleanup) => {
+  if (!canvasEl) return;
+  const onNodeContext = (event: Event) => {
+    if (!(event instanceof CustomEvent)) return;
+    if (!canOpenMotion.value || rotationEditor.getSnapshot()) return;
+    const detail = event.detail as { nodeId?: string; x?: number; y?: number } | null;
+    const nodeId = detail?.nodeId;
+    if (!nodeId) return;
+    const node = store.nodes.find((item) => item.id === nodeId);
+    if (!node || !motionAvailable(node.type, store.materials)) return;
+    const box = canvasEl.getBoundingClientRect();
+    const x = Math.max(0, Math.min((detail.x ?? box.left) - box.left, Math.max(0, box.width)));
+    const y = Math.max(0, Math.min((detail.y ?? box.top) - box.top, Math.max(0, box.height)));
+    canvasContextMenu.value = { open: true, nodeId, x, y };
+  };
+  canvasEl.addEventListener("ek-node-context", onNodeContext);
+  cleanup(() => {
+    canvasEl.removeEventListener("ek-node-context", onNodeContext);
+  });
+});
+watch([canOpenMotion, () => store.documentRevision], () => {
+  if (!canvasContextMenu.value.open) return;
+  const node = store.nodes.find((item) => item.id === canvasContextMenu.value.nodeId);
+  if (!canOpenMotion.value || !node || !motionAvailable(node.type, store.materials)) {
+    canvasContextMenu.value = { ...canvasContextMenu.value, open: false };
+  }
+});
+watch(editable, (isEditable) => {
+  if (!isEditable) setIsolatedPreview(null);
+});
+watch(
+  () => store.selectedNodeIds,
+  (ids) => {
+    if (isolatedPreview.value && (ids.length !== 1 || ids[0] !== isolatedPreview.value.nodeId)) {
+      setIsolatedPreview(null);
+    }
+  },
+);
 function openMotion(nodeId: string, propertyId?: string, locate = false) {
   if (!canOpenMotion.value || rotationEditor.getSnapshot()) return;
   store.setSelectedNodeIds([nodeId]);
@@ -981,7 +1058,11 @@ provide(motionNavigationKey, {
   },
   open: openMotion,
   request: motionRequest,
+  targetRuleId: targetMotionRuleId,
   inspect: inspectRule,
+  inspectMotion: (id) => stageHandle.value?.inspectMotion?.(id),
+  isolatedPreview,
+  setIsolatedPreview,
 });
 watch(
   [
@@ -1023,7 +1104,11 @@ function locateInput(field: string) {
 }
 function locateRule(index?: number) {
   const id = inspectId.value;
+  const node = store.nodes.find((item) => item.id === id);
+  const styleRule = index !== undefined ? node?.motion?.styles?.[index] : undefined;
   inspectRule("");
+  targetMotionRuleId.value =
+    index === undefined ? "rotation" : styleRule ? `styles:${styleRule.id}` : undefined;
   openMotion(id, undefined, true);
   void nextTick(() =>
     shellRoot.value
@@ -1120,6 +1205,7 @@ useGlobalHotkeys({
     !dataModalOpen.value &&
     !mobileAgentOpen.value &&
     !underlayPageDialogOpen.value &&
+    !canvasContextMenu.value.open &&
     !shellRoot.value?.querySelector("dialog[open]") &&
     (hotkeyScope?.enabled() ?? false),
 });
@@ -1153,6 +1239,7 @@ watch([() => props.mode, () => props.layout], ([mode]) => {
 
 onBeforeUnmount(() => {
   shellMounted = false;
+  setIsolatedPreview(null);
   unsubscribeCopiedBoundDevices();
   unsubscribeUnderlayImport();
   underlayImportSession.dispose();
@@ -1313,17 +1400,18 @@ defineExpose({
               />
             </div>
           </section>
-          <main class="ek-shell-canvas">
-            <button
+          <main ref="canvasMainRef" class="ek-shell-canvas">
+            <CanvasMotionContextMenu
               v-if="canOpenMotion"
-              ref="motionMenu"
-              type="button"
-              popover="auto"
-              class="ek-motion-menu"
-              name="contextMotion"
-            >
-              {{ resolvedMessages.sidebar.rotationFeedback.addMotion }}…
-            </button>
+              :open="canvasContextMenu.open"
+              :x="canvasContextMenu.x"
+              :y="canvasContextMenu.y"
+              :node-name="canvasContextNode?.name ?? ''"
+              :has-motion="canvasContextHasMotion"
+              @update:open="canvasContextMenu = { ...canvasContextMenu, open: $event }"
+              @add-motion="openMotion(canvasContextMenu.nodeId, undefined, false)"
+              @view-motion="openMotion(canvasContextMenu.nodeId, undefined, true)"
+            />
             <section
               v-if="diagnosticNodes.length"
               class="absolute right-3 top-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"

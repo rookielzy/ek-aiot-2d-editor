@@ -2,19 +2,23 @@ import { mockMotionEvents } from "../../../editor-core/src/__tests__/mockMotionE
 import {
   stubCanvas,
   motionPlaybackCases,
+  playbackDocument,
   eventDocument,
   verifyPipePlayback,
   verifyMotionManager,
   feedbackFixture,
-  verifyIndependent,
-  verifyConditionGroups,
-  verifyMultipleDevices,
-  verifyFeedback,
-  verifyCustomEffect,
-  verifyMechanical,
-  verifyRangeFill,
-  presetCases,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
+import {
+  vuePresetCases,
+  verifyVueConditionGroups,
+  verifyVueCustomEffect,
+  verifyVueFeedback,
+  verifyVueIndependent,
+  verifyVueMechanical,
+  verifyVueMultipleDevices,
+  verifyVueRangeFill,
+  verifyVueRotationAndPlayback,
+} from "./vueMotionAuthoringFixture";
 import { createUuid } from "@ek-aiot/uuid";
 import {
   documentImportFixture,
@@ -1574,7 +1578,7 @@ it.each(importVersions)(
   },
 );
 
-it.each(presetCases)("authors and previews a %s preset", async (type, verify) => {
+it.each(vuePresetCases)("authors and previews a %s preset", async (type, verify) => {
   stubCanvas();
   createStageMock.mockImplementationOnce(createStage);
   const { initialDocument, executor } = feedbackFixture(createDocument());
@@ -1598,13 +1602,13 @@ it.each(presetCases)("authors and previews a %s preset", async (type, verify) =>
   }
 });
 it.each([
-  ["independent", verifyIndependent],
-  ["condition groups", verifyConditionGroups],
-  ["multiple devices", verifyMultipleDevices],
-  ["feedback", verifyFeedback],
-  ["custom", verifyCustomEffect],
-  ["mechanical", verifyMechanical],
-  ["range fill", verifyRangeFill],
+  ["independent", verifyVueIndependent],
+  ["condition groups", verifyVueConditionGroups],
+  ["multiple devices", verifyVueMultipleDevices],
+  ["feedback", verifyVueFeedback],
+  ["custom", verifyVueCustomEffect],
+  ["mechanical", verifyVueMechanical],
+  ["range fill", verifyVueRangeFill],
 ] as const)(
   "authors current-device %s and switches from simulation to live data",
   async (_name, verify) => {
@@ -1640,7 +1644,12 @@ it.each([
   },
 );
 
-it.each(motionPlaybackCases)("%s", async (_, verify, makeDocument) => {
+const vueMotionPlaybackCases = [
+  ["authors and plays an illustrative rotation", verifyVueRotationAndPlayback, playbackDocument],
+  ...motionPlaybackCases.slice(1),
+] as const;
+
+it.each(vueMotionPlaybackCases)("%s", async (_, verify, makeDocument) => {
   stubCanvas();
   createStageMock.mockImplementationOnce(createStage);
   const ui = await mountDatasetShell();

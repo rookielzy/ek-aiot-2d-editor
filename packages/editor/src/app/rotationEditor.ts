@@ -1,10 +1,29 @@
-import type { InjectionKey } from "vue";
-import type { RotationEditor } from "@ek-aiot/2d-editor-core";
+import type { InjectionKey, Ref, ShallowRef } from "vue";
+import type {
+  MaterialPublisher,
+  MotionPreview,
+  MotionReport,
+  MotionRequest,
+  RotationEditor,
+} from "@ek-aiot/2d-editor-core";
 
-export const motionNavigationKey: InjectionKey<{
-  request: import("vue").Ref<import("@ek-aiot/2d-editor-core").MotionRequest | undefined>;
-  publisher?: import("@ek-aiot/2d-editor-core").MaterialPublisher;
+export interface IsolatedMotionPreviewState {
+  readonly nodeId: string;
+  readonly ruleId: string;
+  readonly preview: MotionPreview;
+}
+
+export interface MotionNavigationContext {
+  request: Ref<MotionRequest | undefined>;
+  targetRuleId?: Ref<string | undefined>;
+  publisher?: MaterialPublisher;
   inspect?: (id: string) => void;
-  open: (id: string, propertyId?: string) => void;
-}> = Symbol("motionNavigation");
+  inspectMotion?: (id: string) => MotionReport | undefined;
+  open: (id: string, propertyId?: string, locate?: boolean) => void;
+  isolatedPreview?: ShallowRef<IsolatedMotionPreviewState | null>;
+  setIsolatedPreview?: (next: IsolatedMotionPreviewState | null) => void;
+}
+
+export const motionNavigationKey: InjectionKey<MotionNavigationContext> =
+  Symbol("motionNavigation");
 export const rotationEditorKey: InjectionKey<RotationEditor> = Symbol("rotationEditor");

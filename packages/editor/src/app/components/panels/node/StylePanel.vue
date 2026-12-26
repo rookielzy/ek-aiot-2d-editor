@@ -19,7 +19,7 @@ import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import { Button } from "../../../../components/ui/button";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
-const props = defineProps<{ node: NodeInstance; editable: boolean }>();
+const props = defineProps<{ node: NodeInstance; editable: boolean; focusedRuleId?: string }>();
 const store = useEditorScopedStore();
 const runtime = useEditorUiRuntime();
 const msg = computed(() => runtime.messages.sidebar);
@@ -74,147 +74,161 @@ function save() {
 </script>
 <template>
   <fieldset :disabled="!editable" :class="[ui.card, 'min-w-0 space-y-2']" @keydown.esc.stop="stop">
-    <legend>{{ form.stateTitle ?? l.styles }}</legend>
+    <legend v-if="!focusedRuleId">{{ form.stateTitle ?? l.styles }}</legend>
     <Button
-      v-if="form.stateTitle"
+      v-if="form.stateTitle && !focusedRuleId"
       name="restoreStates"
       size="sm"
       variant="outline"
       @click="update(form.restoreStates())"
       >{{ l.restoreStates }}</Button
     >
-    <p v-if="rows.length" class="text-xs">
+    <p v-if="rows.length && !focusedRuleId" class="text-xs">
       {{ l.styleHelp }} {{ !bound && rows.some((r) => !r.device) ? l.unboundStyle : "" }}
     </p>
-    <section
-      v-for="(row, i) in rows"
-      :key="row.id"
-      class="min-w-0 space-y-2 rounded border p-2"
-      @dragover.prevent
-      @drop.prevent="
-        update(moveStyle(rows, drag, i));
-        drag = -1;
-      "
-    >
-      <div
-        :draggable="editable"
-        class="cursor-grab break-all font-medium"
-        @dragstart="
-          drag = i;
-          $event.dataTransfer?.setData('text/plain', row.id);
+    <template v-for="(row, i) in rows" :key="row.id">
+      <section
+        v-if="!focusedRuleId || row.id === focusedRuleId"
+        class="min-w-0 space-y-2 rounded border p-2"
+        @dragover.prevent
+        @drop.prevent="
+          update(moveStyle(rows, drag, i));
+          drag = -1;
         "
-        @dragend="drag = -1"
       >
-        ⠿ {{ i + 1 }} · {{ row.name }} ({{ row.priority }})
-      </div>
-      <div class="flex flex-wrap gap-1">
-        <Button
-          size="sm"
-          variant="outline"
-          :name="'style-up-' + i"
-          :disabled="!i"
-          @click="update(moveStyle(rows, i, i - 1))"
-          >{{ l.up }}</Button
-        >
-        <Button
-          size="sm"
-          variant="outline"
-          :disabled="i === rows.length - 1"
-          @click="update(moveStyle(rows, i, i + 1))"
-          >{{ l.down }}</Button
-        >
-        <Button size="sm" variant="outline" @click="update(rows.filter((r) => r !== row))">{{
-          l.remove
-        }}</Button>
-      </div>
-      <details open>
-        <summary class="cursor-pointer text-xs">{{ l.condition }} · {{ row.propertyId }}</summary>
-        <PolicyFields
-          :prefix="'style-' + i"
-          :rows="stylePolicy(row, l).rows"
-          :labels="l"
-          :change="
-            (entry, choice, text) =>
-              update(
-                rows.map((item, index) =>
-                  index === i
-                    ? { ...item, policies: updatePolicy(item.policies, entry, choice, text) }
-                    : item,
-                ),
-              )
+        <div
+          v-if="!focusedRuleId"
+          :draggable="editable"
+          class="cursor-grab break-all font-medium"
+          @dragstart="
+            drag = i;
+            $event.dataTransfer?.setData('text/plain', row.id);
           "
-        />
-        <MotionFieldPicker
-          :title="l.independentCondition"
-          motion-slot="style"
-          :editable="editable"
-          :binding="row.device ? { ...row.device, propertyId: row.propertyId } : undefined"
-          @change="update(form.source(i, $event))"
-        />
-        <div class="grid grid-cols-2 gap-2">
-          <div v-for="{ key, choices, color } in form.fields[i]" :key="key" class="min-w-0 text-xs">
-            <input
-              v-if="color && key !== 'second'"
-              type="checkbox"
-              :aria-label="l.styleEnabled + ' ' + l[key]"
-              :checked="!!row[key]"
-              @change="
+          @dragend="drag = -1"
+        >
+          ⠿ {{ i + 1 }} · {{ row.name }} ({{ row.priority }})
+        </div>
+        <div v-if="!focusedRuleId" class="flex flex-wrap gap-1">
+          <Button
+            size="sm"
+            variant="outline"
+            :name="'style-up-' + i"
+            :disabled="!i"
+            @click="update(moveStyle(rows, i, i - 1))"
+            >{{ l.up }}</Button
+          >
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="i === rows.length - 1"
+            @click="update(moveStyle(rows, i, i + 1))"
+            >{{ l.down }}</Button
+          >
+          <Button size="sm" variant="outline" @click="update(rows.filter((r) => r !== row))">{{
+            l.remove
+          }}</Button>
+        </div>
+        <details open>
+          <summary class="cursor-pointer text-xs">{{ l.condition }} · {{ row.propertyId }}</summary>
+          <PolicyFields
+            :prefix="'style-' + i"
+            :rows="stylePolicy(row, l).rows"
+            :labels="l"
+            :change="
+              (entry, choice, text) =>
                 update(
-                  editStyle(
-                    rows,
-                    i,
-                    key,
-                    ($event.target as HTMLInputElement).checked ? '#16a34a' : '',
+                  rows.map((item, index) =>
+                    index === i
+                      ? { ...item, policies: updatePolicy(item.policies, entry, choice, text) }
+                      : item,
                   ),
                 )
-              "
-            />
-            <label
-              >{{ l[key] }}
-              <select
-                v-if="choices"
-                :class="ui.select"
-                :name="'style-' + key + '-' + i"
-                :value="row[key]"
-                @change="
-                  update(editStyle(rows, i, key, ($event.target as HTMLSelectElement).value))
-                "
-              >
-                <option v-for="option in choices" :key="option" :value="option">
-                  {{ l[option] }}
-                </option>
-              </select>
+            "
+          />
+          <MotionFieldPicker
+            :title="l.independentCondition"
+            motion-slot="style"
+            :editable="editable"
+            :binding="row.device ? { ...row.device, propertyId: row.propertyId } : undefined"
+            @change="update(form.source(i, $event))"
+          />
+          <div class="grid grid-cols-2 gap-2">
+            <div
+              v-for="{ key, choices, color } in form.fields[i]"
+              :key="key"
+              class="min-w-0 text-xs"
+            >
               <input
-                v-else-if="!color || row[key]"
-                :class="ui.input"
-                :type="color ? 'color' : 'text'"
-                :name="'style-' + key + '-' + i"
-                :value="row[key]"
-                @input="update(editStyle(rows, i, key, ($event.target as HTMLInputElement).value))"
+                v-if="color && key !== 'second'"
+                type="checkbox"
+                :aria-label="l.styleEnabled + ' ' + l[key]"
+                :checked="!!row[key]"
+                @change="
+                  update(
+                    editStyle(
+                      rows,
+                      i,
+                      key,
+                      ($event.target as HTMLInputElement).checked ? '#16a34a' : '',
+                    ),
+                  )
+                "
               />
-            </label>
+              <label
+                >{{ l[key] }}
+                <select
+                  v-if="choices"
+                  :class="ui.select"
+                  :name="'style-' + key + '-' + i"
+                  :value="row[key]"
+                  @change="
+                    update(editStyle(rows, i, key, ($event.target as HTMLSelectElement).value))
+                  "
+                >
+                  <option v-for="option in choices" :key="option" :value="option">
+                    {{ l[option] }}
+                  </option>
+                </select>
+                <input
+                  v-else-if="!color || row[key]"
+                  :class="ui.input"
+                  :type="color ? 'color' : 'text'"
+                  :name="'style-' + key + '-' + i"
+                  :value="row[key]"
+                  @input="
+                    update(editStyle(rows, i, key, ($event.target as HTMLInputElement).value))
+                  "
+                />
+              </label>
+            </div>
           </div>
-        </div>
-      </details>
-      <p data-style-decisions="" class="break-words text-xs">
-        {{ l.simulated }} · {{ form.reasons[i] }}
-      </p>
-      <Button
-        size="sm"
-        variant="outline"
-        :disabled="!form.valid"
-        :name="'soloStyle-' + i"
-        @click="play(i)"
-        >{{ l.solo }}</Button
-      >
-    </section>
+        </details>
+        <p data-style-decisions="" class="break-words text-xs">
+          {{ l.simulated }} · {{ form.reasons[i] }}
+        </p>
+        <Button
+          v-if="!focusedRuleId"
+          size="sm"
+          variant="outline"
+          :disabled="!form.valid"
+          :name="'soloStyle-' + i"
+          @click="play(i)"
+          >{{ l.solo }}</Button
+        >
+      </section>
+    </template>
     <p v-if="!form.valid" role="alert">{{ l.invalidStyles }}</p>
     <div class="flex flex-wrap gap-1">
-      <Button name="addStyle" size="sm" variant="outline" @click="update(form.add())">{{
-        l.addStyle
-      }}</Button>
       <Button
-        v-if="rows.length"
+        v-if="!focusedRuleId"
+        name="addStyle"
+        size="sm"
+        variant="outline"
+        @click="update(form.add())"
+        >{{ l.addStyle }}</Button
+      >
+      <Button
+        v-if="rows.length && !focusedRuleId"
         name="previewStyles"
         size="sm"
         variant="outline"

@@ -1712,3 +1712,418 @@ button.ek-manager-control:enabled:hover,
   @apply m-0 text-[11px] leading-relaxed;
   color: var(--ek-text-muted);
 }
+
+/* ============================================================================
+ * Node Motion Panel Shell, Command Picker, Rule Cards & 4-Section Detail View
+ * ============================================================================ */
+
+:where(.ek-motion-panel) {
+  @apply flex flex-col gap-2.5 min-w-0 text-xs;
+}
+
+:where(.ek-motion-empty) {
+  @apply flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-motion-empty-icon) {
+  @apply inline-flex size-9 items-center justify-center rounded-full;
+  background: var(--ek-accent-soft);
+  color: var(--ek-accent);
+}
+:where(.ek-motion-empty-title) {
+  @apply text-xs font-semibold;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-empty-desc) {
+  @apply m-0 text-[11px] leading-relaxed;
+  color: var(--ek-text-muted);
+}
+
+:where(.ek-motion-list-header) {
+  @apply flex items-center justify-between gap-2 min-w-0;
+}
+:where(.ek-motion-list-heading) {
+  @apply flex items-center gap-1.5 min-w-0 text-[11px] font-semibold;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-list-actions) {
+  @apply flex items-center gap-1 shrink-0;
+}
+
+:where(.ek-motion-diag-bar) {
+  @apply flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[11px];
+}
+:where(.ek-motion-diag-bar--error) {
+  border-color: var(--ek-ui-badge-error-border);
+  background: var(--ek-ui-badge-error-bg);
+  color: var(--ek-ui-badge-error-fg);
+}
+:where(.ek-motion-diag-bar--warning) {
+  border-color: var(--ek-ui-badge-pending-border);
+  background: var(--ek-ui-badge-pending-bg);
+  color: var(--ek-ui-badge-pending-fg);
+}
+:where(.ek-motion-diag-bar-main) {
+  @apply flex min-w-0 flex-1 items-center gap-1.5 font-medium;
+}
+:where(.ek-motion-diag-bar-text) {
+  @apply truncate;
+}
+:where(.ek-motion-diag-bar-btn) {
+  @apply inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer;
+  border: 1px solid currentColor;
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-diag-bar-btn:hover:not(:disabled)) {
+  background: var(--ek-accent-soft);
+  border-color: var(--ek-accent);
+  color: var(--ek-accent);
+}
+
+:where(.ek-motion-rule-list) {
+  @apply flex flex-col gap-2 min-w-0;
+}
+
+:where(.ek-motion-card) {
+  @apply flex flex-col gap-1.5 rounded-lg border p-2 min-w-0 transition-colors;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-motion-card:hover) {
+  border-color: color-mix(in srgb, var(--ek-accent) 45%, var(--ek-panel-border));
+}
+:where(.ek-motion-card[data-previewing="true"]) {
+  border-color: var(--ek-accent);
+  background: color-mix(in srgb, var(--ek-accent-soft) 45%, var(--ek-panel-surface));
+}
+:where(.ek-motion-card-top) {
+  @apply flex items-start gap-2 min-w-0;
+}
+:where(.ek-motion-card-main) {
+  @apply flex min-w-0 flex-1 items-start gap-2 rounded p-0.5 text-left cursor-pointer bg-transparent;
+}
+:where(.ek-motion-card-main:hover .ek-motion-card-title) {
+  color: var(--ek-accent);
+}
+:where(.ek-motion-card-icon) {
+  @apply inline-flex size-7 shrink-0 items-center justify-center rounded-md;
+  background: var(--ek-shell-bg);
+  color: var(--ek-text-primary);
+  border: 1px solid var(--ek-panel-border);
+}
+:where(.ek-motion-card-copy) {
+  @apply flex min-w-0 flex-1 flex-col gap-0.5;
+}
+:where(.ek-motion-card-title-row) {
+  @apply flex items-center gap-1.5 min-w-0;
+}
+:where(.ek-motion-card-title) {
+  @apply truncate text-xs font-medium leading-tight;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-card-summary) {
+  @apply flex items-center gap-1.5 truncate text-[11px] leading-snug tabular-nums;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-card-footer) {
+  @apply flex items-center justify-between gap-2 pt-1;
+  border-top: 1px solid color-mix(in srgb, var(--ek-panel-border) 65%, transparent);
+}
+:where(.ek-motion-card-controls) {
+  @apply flex items-center gap-1 shrink-0;
+}
+
+:where(.ek-motion-icon-btn) {
+  @apply inline-flex size-6 shrink-0 items-center justify-center rounded border border-transparent bg-transparent cursor-pointer transition-colors;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-icon-btn:hover:not(:disabled)) {
+  background: var(--ek-ui-surface-hover);
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-icon-btn[data-active="true"]) {
+  border-color: var(--ek-accent);
+  background: var(--ek-accent-soft);
+  color: var(--ek-accent);
+}
+:where(.ek-motion-icon-btn--danger:hover:not(:disabled)) {
+  background: var(--ek-ui-badge-error-bg);
+  color: var(--ek-danger);
+}
+:where(.ek-motion-icon-btn:disabled) {
+  @apply cursor-not-allowed opacity-40;
+}
+
+:where(.ek-motion-color-dot) {
+  @apply inline-block size-2.5 shrink-0 rounded-full;
+  border: 1px solid color-mix(in srgb, var(--ek-text-primary) 22%, transparent);
+}
+
+/* Style Rules Priority Group Card */
+:where(.ek-motion-style-group) {
+  @apply flex flex-col gap-1.5 rounded-lg border p-2 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-motion-style-group-head) {
+  @apply flex items-center justify-between gap-2 min-w-0 pb-1;
+  border-bottom: 1px solid color-mix(in srgb, var(--ek-panel-border) 70%, transparent);
+}
+:where(.ek-motion-style-group-title) {
+  @apply flex items-center gap-1.5 min-w-0 text-xs font-semibold tabular-nums;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-style-priority-hint) {
+  @apply shrink-0 text-[10px] font-medium;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-style-rows) {
+  @apply flex flex-col gap-1 min-w-0;
+}
+:where(.ek-motion-style-row) {
+  @apply flex items-center gap-1 rounded-md border px-1.5 py-1 min-w-0 transition-colors;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-motion-style-row:hover) {
+  border-color: color-mix(in srgb, var(--ek-accent) 45%, var(--ek-panel-border));
+}
+:where(.ek-motion-style-row[data-drag-over="true"]) {
+  border-color: var(--ek-accent);
+  background: var(--ek-accent-soft);
+}
+:where(.ek-motion-style-row[data-previewing="true"]) {
+  border-color: var(--ek-accent);
+  background: color-mix(in srgb, var(--ek-accent-soft) 50%, var(--ek-panel-bg));
+}
+:where(.ek-motion-style-drag-handle) {
+  @apply inline-flex size-5 shrink-0 items-center justify-center rounded cursor-grab select-none;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-style-drag-handle[data-disabled="true"]) {
+  @apply cursor-default opacity-35;
+}
+:where(.ek-motion-style-row-main) {
+  @apply flex min-w-0 flex-1 flex-col gap-0.5 text-left cursor-pointer bg-transparent px-0.5;
+}
+:where(.ek-motion-style-row-head) {
+  @apply flex items-center gap-1.5 min-w-0;
+}
+:where(.ek-motion-style-row-name) {
+  @apply truncate text-xs font-medium leading-tight;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-style-row-cond) {
+  @apply truncate text-[11px] tabular-nums;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-style-row-actions) {
+  @apply flex items-center gap-0.5 shrink-0;
+}
+
+/* Command Motion Picker Popover */
+:where(.ek-motion-picker-popover) {
+  @apply p-0;
+  width: 17.5rem;
+}
+:where(.ek-motion-picker-item-icon) {
+  @apply inline-flex size-6 shrink-0 items-center justify-center rounded;
+  background: var(--ek-shell-bg);
+  color: var(--ek-accent);
+}
+:where(.ek-motion-picker-item-label) {
+  @apply min-w-0 flex-1 truncate;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(.ek-ui-command-item:is(:hover, [data-highlighted="true"]) [data-motion-anim="spin"]) {
+    animation: ek-demo-spin 1.6s linear infinite;
+  }
+  :where(.ek-ui-command-item:is(:hover, [data-highlighted="true"]) [data-motion-anim="slide"]) {
+    animation: ek-demo-slide 0.9s ease-in-out infinite alternate;
+  }
+  :where(.ek-ui-command-item:is(:hover, [data-highlighted="true"]) [data-motion-anim="pulse"]) {
+    animation: ek-demo-pulse 0.9s ease-in-out infinite alternate;
+  }
+  :where(.ek-ui-command-item:is(:hover, [data-highlighted="true"]) [data-motion-anim="fade"]) {
+    animation: ek-demo-fade 0.9s ease-in-out infinite alternate;
+  }
+}
+
+/* Secondary Material Resources Entry */
+:where(.ek-motion-assets-footer) {
+  @apply flex items-center justify-between pt-2;
+  border-top: 1px solid color-mix(in srgb, var(--ek-panel-border) 70%, transparent);
+}
+:where(.ek-motion-assets-trigger) {
+  @apply inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer bg-transparent;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-assets-trigger:hover:not(:disabled)) {
+  background: var(--ek-ui-surface-hover);
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-assets-trigger:disabled) {
+  @apply cursor-not-allowed opacity-45;
+}
+
+/* 4-Section Motion Rule Detail Shell */
+:where(.ek-motion-detail) {
+  @apply flex flex-col gap-2.5 min-w-0 text-xs outline-none;
+}
+:where(.ek-motion-detail-header) {
+  @apply sticky top-0 z-10 flex flex-col gap-1.5 pb-2;
+  background: var(--ek-panel-bg);
+  border-bottom: 1px solid var(--ek-panel-border);
+}
+:where(.ek-motion-detail-back-row) {
+  @apply flex items-center justify-between gap-2 min-w-0;
+}
+:where(.ek-motion-detail-back) {
+  @apply inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium cursor-pointer bg-transparent;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-detail-back:hover) {
+  background: var(--ek-ui-surface-hover);
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-detail-title-row) {
+  @apply flex items-center justify-between gap-2 min-w-0;
+}
+:where(.ek-motion-detail-identity) {
+  @apply flex min-w-0 flex-1 items-center gap-1.5;
+}
+:where(.ek-motion-detail-title) {
+  @apply truncate text-xs font-semibold;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-detail-actions) {
+  @apply flex items-center gap-1.5 shrink-0;
+}
+
+:where(.ek-motion-unbound-bar) {
+  @apply flex flex-col gap-1.5 rounded-md border px-2.5 py-2 text-[11px] leading-snug;
+  border-color: var(--ek-ui-badge-pending-border);
+  background: var(--ek-ui-badge-pending-bg);
+  color: var(--ek-ui-badge-pending-fg);
+}
+:where(.ek-motion-unbound-title) {
+  @apply flex items-center gap-1.5 font-semibold;
+}
+:where(.ek-motion-unbound-body) {
+  @apply m-0 leading-relaxed;
+}
+:where(.ek-motion-unbound-actions) {
+  @apply flex flex-wrap items-center gap-1.5 pt-0.5;
+}
+:where(.ek-motion-unbound-btn) {
+  @apply inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer;
+  border: 1px solid var(--ek-ui-badge-pending-border);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-unbound-btn:hover:not(:disabled)) {
+  border-color: var(--ek-accent);
+  background: var(--ek-accent-soft);
+  color: var(--ek-accent);
+}
+:where(.ek-motion-unbound-btn:disabled) {
+  @apply cursor-not-allowed opacity-50;
+}
+
+:where(.ek-motion-detail-body) {
+  @apply flex flex-col gap-2.5 min-w-0;
+}
+:where(.ek-motion-detail-advanced) {
+  @apply rounded-md border;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-motion-detail-advanced-trigger) {
+  @apply flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-medium;
+}
+:where(.ek-motion-detail-advanced-chevron) {
+  @apply size-3.5 shrink-0 transition-transform;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-detail-advanced-trigger[data-state="open"] .ek-motion-detail-advanced-chevron) {
+  transform: rotate(90deg);
+}
+:where(.ek-motion-detail-advanced-body) {
+  @apply flex flex-col gap-2 border-t px-2.5 py-2;
+  border-color: var(--ek-panel-border);
+}
+
+/* Sticky Isolated Preview Bar */
+:where(.ek-motion-preview-bar) {
+  @apply sticky bottom-0 z-10 flex flex-col gap-1.5 rounded-lg border p-2;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+  box-shadow: 0 -4px 12px rgb(15 23 42 / 6%);
+}
+:where(.ek-motion-preview-bar[data-active="true"]) {
+  border-color: var(--ek-accent);
+  background: color-mix(in srgb, var(--ek-accent-soft) 35%, var(--ek-panel-bg));
+}
+:where(.ek-motion-preview-status) {
+  @apply flex items-center gap-1.5 text-[11px] font-medium;
+  color: var(--ek-accent);
+}
+:where(.ek-motion-preview-status-dot) {
+  @apply inline-block size-2 shrink-0 rounded-full;
+  background: var(--ek-accent);
+}
+:where(.ek-motion-preview-controls) {
+  @apply flex items-center justify-between gap-1.5 min-w-0;
+}
+:where(.ek-motion-rate-group) {
+  @apply inline-flex items-center rounded-md p-0.5 tabular-nums;
+  border: 1px solid var(--ek-panel-border);
+  background: var(--ek-shell-bg);
+}
+:where(.ek-motion-rate-btn) {
+  @apply inline-flex h-6 items-center justify-center rounded px-1.5 text-[11px] font-medium tabular-nums cursor-pointer bg-transparent;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-rate-btn[aria-pressed="true"]) {
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 10%);
+}
+:where(.ek-motion-rate-btn:disabled) {
+  @apply cursor-not-allowed opacity-50;
+}
+:where(.ek-motion-preview-sample) {
+  @apply flex items-center gap-1.5 min-w-0;
+}
+:where(.ek-motion-preview-sample-label) {
+  @apply shrink-0 text-[11px];
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-preview-hint) {
+  @apply text-[11px];
+  color: var(--ek-text-muted);
+}
+
+/* Canvas Context Motion Menu (shadcn Popover) */
+:where(.ek-canvas-context-anchor) {
+  @apply pointer-events-none absolute size-px;
+}
+:where(.ek-canvas-context-menu) {
+  @apply flex flex-col gap-0.5 p-1;
+  min-width: 11.5rem;
+}
+:where(.ek-canvas-context-item) {
+  @apply flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs font-medium cursor-pointer bg-transparent outline-none;
+  color: var(--ek-text-primary);
+}
+:where(.ek-canvas-context-item:hover),
+:where(.ek-canvas-context-item:focus-visible) {
+  background: var(--ek-accent-soft);
+  color: var(--ek-text-primary);
+}
+:where(.ek-canvas-context-target) {
+  @apply ml-auto max-w-24 truncate text-[11px] font-normal;
+  color: var(--ek-text-muted);
+}

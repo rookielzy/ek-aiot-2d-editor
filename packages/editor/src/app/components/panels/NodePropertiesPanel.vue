@@ -1,38 +1,30 @@
 <script setup lang="ts">
-import EmphasisPanel from "./node/EmphasisPanel.vue";
-import PathEffectPanel from "./node/PathEffectPanel.vue";
-import RangeFillPanel from "./node/RangeFillPanel.vue";
-import MechanicalPanel from "./node/MechanicalPanel.vue";
+import { computed, inject, nextTick, ref, watch } from "vue";
 import {
+  getNodeDeviceBinding,
   hasConfiguredPipeFlow,
-  mechanicalKinds,
-  fillKinds,
   supportsBodyTransform,
-  supportsTrace,
+  type MotionRequest,
+  type SelectedBindingTarget,
 } from "@ek-aiot/2d-editor-core";
-import { motionNavigationKey } from "../../rotationEditor";
-import { mountCustomEffectForm } from "@ek-aiot/2d-editor-core";
-import { watchEffect, nextTick, inject, computed, ref, watch } from "vue";
 
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../components/ui/tabs";
 import { useEditorScopedStore } from "../../../stores/editorStoreContext";
 import type { MaterialRenderType, NodeInstance } from "../../../types/schema";
 import { fallbackRenderTypeForNodeType, requiresMaterialDefinition } from "../../../utils/render";
+import { useControlDraftSession } from "../../composables/useControlDraftSession";
 import { editorUiClassNames as ui } from "../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../editorUiRuntimeContext";
-import { useControlDraftSession } from "../../composables/useControlDraftSession";
-import { getNodeDeviceBinding, type SelectedBindingTarget } from "@ek-aiot/2d-editor-core";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../../components/ui/tabs";
-import ConnectionPortsPanel from "./node/ConnectionPortsPanel.vue";
-import MotionPicker from "./MotionPicker.vue";
-import RotationPanel from "./node/RotationPanel.vue";
+import { motionNavigationKey } from "../../rotationEditor";
 import MultiSelectionPanel from "./MultiSelectionPanel.vue";
+import NodeMotionPanel from "./motion/NodeMotionPanel.vue";
+import ConnectionPortsPanel from "./node/ConnectionPortsPanel.vue";
+import ConnectionRoutePanel from "./node/ConnectionRoutePanel.vue";
 import NodeAppearancePanel from "./node/NodeAppearancePanel.vue";
 import NodeBusinessPanel from "./node/NodeBusinessPanel.vue";
 import NodeGeometryPanel from "./node/NodeGeometryPanel.vue";
-import PipeDataPanel from "./node/PipeDataPanel.vue";
 import PipeDataSummaryCard from "./node/PipeDataSummaryCard.vue";
 import PipeStylePanel from "./node/PipeStylePanel.vue";
-import ConnectionRoutePanel from "./node/ConnectionRoutePanel.vue";
 import VisualConnectionPromotionPanel from "./node/VisualConnectionPromotionPanel.vue";
 
 const props = defineProps<{
@@ -123,8 +115,13 @@ function bindDevice() {
   activeTab.value = "data";
   void nextTick(() => bindingRef.value?.focus());
 }
+
 const nav = inject(motionNavigationKey, null);
-const shortcut = ref<import("@ek-aiot/2d-editor-core").MotionRequest>();
+const shortcut = ref<MotionRequest>();
+function consumeMotionShortcut(): void {
+  shortcut.value = undefined;
+  if (nav) nav.request.value = undefined;
+}
 watch(
   () => nav?.request.value,
   (request) => {
@@ -134,8 +131,14 @@ watch(
   { immediate: true },
 );
 watch(activeTab, (tab) => {
-  if (tab !== "motion") shortcut.value = undefined;
+  if (tab !== "motion") {
+    shortcut.value = undefined;
+    if (nav?.isolatedPreview?.value?.nodeId === selectedNode.value?.id) {
+      nav?.setIsolatedPreview?.(null);
+    }
+  }
 });
+
 const isRoute = computed(() => selectedNode.value?.type === "connection_route");
 const supportsFlow = computed(() => isRoute.value || selectedRenderType.value === "pipe_path");
 const showMotionTab = computed(
@@ -155,25 +158,6 @@ const selectedMaterialWarning = computed(() => {
   if (material) return null;
 
   return { type: node.type };
-});
-
-const customRoot = ref<HTMLElement>();
-watchEffect((cleanup) => {
-  const root = customRoot.value,
-    node = selectedNode.value;
-  if (root && node)
-    cleanup(
-      mountCustomEffectForm(
-        root,
-        node.type,
-        node.motion?.custom,
-        sidebarMessages.value.rotationFeedback,
-        props.editable,
-        (rule) => {
-          if (props.editable) store.setCustomEffect(node.id, rule);
-        },
-      ),
-    );
 });
 </script>
 
@@ -229,73 +213,14 @@ watchEffect((cleanup) => {
           :hidden="activeTab !== 'motion'"
           class="ek-property-stack"
         >
-          <button
-            v-if="selectedNode.motion?.rotation || selectedNode.motion?.styles?.length"
-            type="button"
-            class="text-blue-700"
-            name="inspectRule"
-            @click="nav?.inspect?.(selectedNode.id)"
-          >
-            {{ sidebarMessages.rotationFeedback.inspectRules }}
-          </button>
-          <MotionPicker
-            v-if="editable && activeTab === 'motion'"
-            :key="'picker-' + selectedNode.id"
+          <NodeMotionPanel
+            v-if="activeTab === 'motion'"
+            :key="selectedNode.id"
+            :node="selectedNode"
+            :editable="editable"
             :request="shortcut"
-            :node="selectedNode"
             @bind="bindDevice"
-          />
-          <PipeDataPanel
-            v-if="activeTab === 'motion' && supportsFlow"
-            :key="selectedNode.id"
-            :node="selectedNode"
-            :editable="editable"
-          />
-          <RotationPanel
-            v-else-if="activeTab === 'motion'"
-            :key="selectedNode.id"
-            :node="selectedNode"
-            :editable="editable"
-          />
-          <div v-if="activeTab === 'motion'" ref="customRoot" />
-          <MechanicalPanel
-            v-if="activeTab === 'motion' && mechanicalKinds(selectedNode.type).length"
-            :key="
-              JSON.stringify([
-                'mechanical',
-                selectedNode.id,
-                selectedNode.type,
-                selectedNode.motion?.mechanical,
-                editable,
-              ])
-            "
-            :node="selectedNode"
-            :editable="editable"
-          />
-          <RangeFillPanel
-            v-if="activeTab === 'motion' && fillKinds(selectedNode.type).length"
-            :key="
-              JSON.stringify([
-                selectedNode.id,
-                selectedNode.type,
-                selectedNode.motion?.rangeFill,
-                editable,
-              ])
-            "
-            :node="selectedNode"
-            :editable="editable"
-          />
-          <EmphasisPanel
-            v-if="activeTab === 'motion' && supportsBodyTransform(selectedNode.type)"
-            :node="selectedNode"
-            :editable="editable"
-          />
-          <PathEffectPanel
-            v-if="activeTab === 'motion' && supportsTrace(selectedNode.type)"
-            :key="'trace-' + selectedNode.id"
-            :node="selectedNode"
-            :editable="editable"
-            trace
+            @request-consumed="consumeMotionShortcut"
           />
         </TabsContent>
         <TabsContent
