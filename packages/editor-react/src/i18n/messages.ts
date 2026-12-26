@@ -1,4 +1,8 @@
-import { MOTION_MANAGER_LABELS, ROTATION_FEEDBACK_LABELS } from "@ek-aiot/2d-editor-core";
+import {
+  MOTION_MANAGER_LABELS,
+  ROTATION_FEEDBACK_LABELS,
+  type MotionEventRule,
+} from "@ek-aiot/2d-editor-core";
 import {
   EN_US_DATA_BINDING_MESSAGES,
   EN_US_DATA_SOURCES_MESSAGES,
@@ -208,6 +212,168 @@ export interface ReactEditorMessages {
     missingMaterialBody: string;
     missingMaterialHint: string;
     missingMaterialTypePrefix: string;
+  };
+  motionPanel: {
+    emptyTitle: string;
+    emptyDescription: string;
+    addMotionAction: string;
+    rulesHeading: string;
+    statusLive: string;
+    statusSimulated: string;
+    statusSimulatedContext: string;
+    statusPending: string;
+    statusError: string;
+    statusDisabled: string;
+    configuredBadge: string;
+    enableRule: string;
+    previewRule: string;
+    stopPreview: string;
+    deleteRule: string;
+    openRuleDetail: string;
+    topPriorityHint: string;
+    addStyleRule: string;
+    dragToReorder: string;
+    moveUp: string;
+    moveDown: string;
+    soloPreview: string;
+    stopSoloPreview: string;
+    diagnosticsErrorTitle: string;
+    diagnosticsPendingTitle: string;
+    diagnosticsBlockedTitle: string;
+    inspectDiagnostics: string;
+    openCanvasPurpose: string;
+    searchPlaceholder: string;
+    noMatchingMotion: string;
+    backToList: string;
+    unboundGuidanceTitle: string;
+    unboundGuidanceBody: string;
+    goBindDevice: string;
+    useIndependentSource: string;
+    advancedSettings: string;
+    independentSourceLabel: string;
+    independentSourceHint: string;
+    previewPlay: string;
+    previewStop: string;
+    previewActiveNotice: string;
+    previewRateLabel: string;
+    previewSampleLabel: string;
+    previewSamplePlaceholder: string;
+    previewUnavailable: string;
+    previewBlockedByPurpose: string;
+    materialAssetsTrigger: string;
+    materialAssetsTitle: string;
+    materialAssetsDescription: string;
+    contextMenuLabel: string;
+    contextAddMotion: string;
+    travelModeDemo: string;
+    travelModeMeasured: string;
+    travelPathLabel: string;
+    travelFieldLabel: string;
+    travelDurationLabel: string;
+    travelModeLabel: string;
+    travelOffsetLabel: string;
+    travelEndLabel: string;
+    travelFollowLabel: string;
+    travelLoopLabel: string;
+    travelMaxLabel: string;
+    travelConnectionLabel: string;
+    travelDeviceLabel: string;
+    travelMissingPath: string;
+    travelNoPathsHint: string;
+    travelHint: string;
+    eventTriggerLabel: string;
+    eventEffectLabel: string;
+    eventSourceLabel: string;
+    eventGroupInteraction: string;
+    eventGroupScene: string;
+    eventGroupLifecycle: string;
+    eventGroupHost: string;
+    eventNameLabel: string;
+    eventColorLabel: string;
+    eventDurationLabel: string;
+    eventCountLabel: string;
+    eventRetriggerLabel: string;
+    eventLimitLabel: string;
+    eventEffectNone: string;
+    eventEffectTransition: string;
+    eventEffectSweep: string;
+    eventDelayLabel: string;
+    eventFadeLabel: string;
+    eventSlideXLabel: string;
+    eventSlideYLabel: string;
+    eventScaleLabel: string;
+    eventAngleLabel: string;
+    eventWidthLabel: string;
+    eventIntensityLabel: string;
+    eventIntervalLabel: string;
+    eventTargetLabel: string;
+    eventMaskLabel: string;
+    eventSourceSelf: string;
+    eventSourceRuleLabel: string;
+    eventSourceMissing: string;
+    eventRetriggerRestart: string;
+    eventRetriggerSmooth: string;
+    eventRetriggerIgnore: string;
+    eventRetriggerMerge: string;
+    eventRetriggerQueue: string;
+    eventRetriggerParallel: string;
+    eventTargetBody: string;
+    eventTargetWhole: string;
+    eventTargetText: string;
+    eventTargetIcon: string;
+    eventNames: Record<MotionEventRule["event"], string>;
+    openMotionManagerHint: string;
+    driverSectionLabel: string;
+    driverFeedback: string;
+    driverNumeric: string;
+    driverConditions: string;
+    driverAuto: string;
+    rotationCoreSection: string;
+    conditionDialogTitle: string;
+    conditionDialogDesc: string;
+    editConditionsAction: string;
+    mappingDialogTitle: string;
+    mappingDialogDesc: string;
+    editMappingAction: string;
+    mappingAddRow: string;
+    mappingRemoveRow: string;
+    mappingInputCol: string;
+    mappingStartCol: string;
+    mappingEndCol: string;
+    mappingOutputCol: string;
+    mappingRawTableLabel: string;
+    mappingPreviewTitle: string;
+    syncActiveNotice: string;
+    syncPendingNotice: string;
+    closeDialog: string;
+    pivotSectionTitle: string;
+    timingSectionTitle: string;
+    directionSectionTitle: string;
+    customNoneOption: string;
+    customBindField: string;
+    customStaticValue: string;
+    customNoExtensionsHint: string;
+    styleVisualSection: string;
+    styleFillLabel: string;
+    styleStrokeLabel: string;
+    styleLampLabel: string;
+    styleRestorePreset: string;
+    fillLiquidMasks: string;
+    fillMeterTextSection: string;
+    mechanicalMotionSection: string;
+    transformCoreSection: string;
+    transformAdvancedSection: string;
+    previewPause: string;
+    previewResume: string;
+    previewReset: string;
+    previewScopeLabel: string;
+    previewTrigger: string;
+    previewStopAction: string;
+    previewFeedbackSample: string;
+    previewLimitSample: string;
+    previewNumericSample: string;
+    previewDirectionSample: string;
+    selectPlaceholder: string;
   };
   canvasSettings: {
     title: string;
@@ -780,6 +946,186 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     missingMaterialHint: "请在宿主 materials 中补齐该 type，或切回 append。",
     missingMaterialTypePrefix: "type",
   },
+  motionPanel: {
+    emptyTitle: "尚未配置动效",
+    emptyDescription: "按需添加旋转、状态样式、液位、强调或流动效果。",
+    addMotionAction: "添加动效",
+    rulesHeading: "已配置动效",
+    statusLive: "实时",
+    statusSimulated: "示意",
+    statusSimulatedContext: "模拟",
+    statusPending: "待配置",
+    statusError: "异常",
+    statusDisabled: "已停用",
+    configuredBadge: "已配置",
+    enableRule: "启用规则",
+    previewRule: "孤立试播",
+    stopPreview: "停止试播",
+    deleteRule: "删除规则",
+    openRuleDetail: "编辑规则详情",
+    topPriorityHint: "上方优先",
+    addStyleRule: "新增状态规则",
+    dragToReorder: "拖拽调整优先级",
+    moveUp: "上移优先级",
+    moveDown: "下移优先级",
+    soloPreview: "独奏试播",
+    stopSoloPreview: "停止独奏",
+    diagnosticsErrorTitle: "{count} 项动效异常",
+    diagnosticsPendingTitle: "{count} 项动效待配置",
+    diagnosticsBlockedTitle: "当前画布用途禁止示意播放",
+    inspectDiagnostics: "查看诊断",
+    openCanvasPurpose: "切换用途",
+    searchPlaceholder: "搜索动效或预设（支持中英文）…",
+    noMatchingMotion: "未找到匹配的动效",
+    backToList: "返回动效列表",
+    unboundGuidanceTitle: "节点尚未绑定设备",
+    unboundGuidanceBody: "数据驱动动效需绑定设备，或为本规则指定独立数据源。",
+    goBindDevice: "去绑定设备",
+    useIndependentSource: "改用独立数据源",
+    advancedSettings: "高级设置",
+    independentSourceLabel: "独立跨设备数据源",
+    independentSourceHint: "可不绑定当前节点，直接选择任意连接中的设备与字段驱动本规则。",
+    previewPlay: "试播",
+    previewStop: "停止",
+    previewActiveNotice: "孤立试播中，不修改文档",
+    previewRateLabel: "试播倍速",
+    previewSampleLabel: "临时样本值",
+    previewSamplePlaceholder: "如 true / 42",
+    previewUnavailable: "当前规则暂不支持孤立试播",
+    previewBlockedByPurpose: "当前画布用途禁止示意试播",
+    materialAssetsTrigger: "部件与物料资源…",
+    materialAssetsTitle: "部件与物料资源",
+    materialAssetsDescription: "管理当前图元的 SVG 部件、位图分层、帧序列与物料版本。",
+    contextMenuLabel: "对象动效菜单",
+    contextAddMotion: "添加动效…",
+    travelModeDemo: "示意行程",
+    travelModeMeasured: "实测里程",
+    travelPathLabel: "参照路径",
+    travelFieldLabel: "里程字段",
+    travelDurationLabel: "行程时长",
+    travelModeLabel: "驱动方式",
+    travelOffsetLabel: "法向偏移",
+    travelEndLabel: "终点比例",
+    travelFollowLabel: "跟随路径朝向",
+    travelLoopLabel: "循环往返",
+    travelMaxLabel: "终点里程值",
+    travelConnectionLabel: "数据连接",
+    travelDeviceLabel: "设备 ID",
+    travelMissingPath: "缺少原参照路径",
+    travelNoPathsHint: "画布中尚无可用管道或连接路径。",
+    travelHint: "实测仅跟随里程；示意仅在工艺展示或混合画布播放。",
+    eventTriggerLabel: "触发事件",
+    eventEffectLabel: "视觉效果",
+    eventSourceLabel: "事件来源",
+    eventGroupInteraction: "交互触发",
+    eventGroupScene: "场景进退场",
+    eventGroupLifecycle: "动效生命周期",
+    eventGroupHost: "宿主事件",
+    eventNameLabel: "宿主事件名",
+    eventColorLabel: "提示颜色",
+    eventDurationLabel: "持续时长",
+    eventCountLabel: "播放次数",
+    eventRetriggerLabel: "重复触发策略",
+    eventLimitLabel: "并发上限",
+    eventEffectNone: "高亮反馈",
+    eventEffectTransition: "进退场过渡",
+    eventEffectSweep: "扫光效果",
+    eventDelayLabel: "延迟启动",
+    eventFadeLabel: "淡入淡出",
+    eventSlideXLabel: "水平位移",
+    eventSlideYLabel: "垂直位移",
+    eventScaleLabel: "初始缩放",
+    eventAngleLabel: "扫光角度",
+    eventWidthLabel: "光带宽度",
+    eventIntensityLabel: "光带强度",
+    eventIntervalLabel: "循环间隔",
+    eventTargetLabel: "作用目标",
+    eventMaskLabel: "遮罩边距 (%)",
+    eventSourceSelf: "当前对象自身",
+    eventSourceRuleLabel: "来源规则 ID",
+    eventSourceMissing: "引用的来源对象不存在",
+    eventRetriggerRestart: "重新开始",
+    eventRetriggerSmooth: "平滑衔接",
+    eventRetriggerIgnore: "忽略新触发",
+    eventRetriggerMerge: "合并触发",
+    eventRetriggerQueue: "排队播放",
+    eventRetriggerParallel: "并行播放",
+    eventTargetBody: "图元主体",
+    eventTargetWhole: "整体（含文字）",
+    eventTargetText: "仅文字",
+    eventTargetIcon: "仅图标",
+    eventNames: {
+      click: "单击",
+      dblclick: "双击",
+      enter: "移入",
+      leave: "移出",
+      press: "按下",
+      release: "松开",
+      longpress: "长按",
+      focus: "聚焦",
+      blur: "失焦",
+      confirm: "确认",
+      "scene-enter": "场景进场",
+      "scene-exit": "场景退场",
+      start: "开始时",
+      cycle: "循环时",
+      complete: "完成时",
+      stop: "停止时",
+      host: "宿主事件",
+    },
+    openMotionManagerHint: "可在顶部「动效管理」中进行跨对象高级编排。",
+    driverSectionLabel: "驱动方式",
+    driverFeedback: "设备反馈",
+    driverNumeric: "数值跟随",
+    driverConditions: "复合条件",
+    driverAuto: "示意自主",
+    rotationCoreSection: "转速与方向",
+    conditionDialogTitle: "复合条件树与表达式",
+    conditionDialogDesc: "配置嵌套逻辑组、跨设备字段、安全计算表达式与时序触发器。",
+    editConditionsAction: "编辑复合条件与触发器…",
+    mappingDialogTitle: "映射曲线与分段编辑",
+    mappingDialogDesc: "以结构化表格或曲线预览编辑输入到转速/角度的映射关系。",
+    editMappingAction: "编辑映射表 / 曲线…",
+    mappingAddRow: "新增分段点",
+    mappingRemoveRow: "删除此行",
+    mappingInputCol: "输入值",
+    mappingStartCol: "起始输入",
+    mappingEndCol: "结束输入",
+    mappingOutputCol: "输出值",
+    mappingRawTableLabel: "映射表原始表达式",
+    mappingPreviewTitle: "传输曲线预览",
+    syncActiveNotice: "更改已实时同步到文档（支持 Ctrl+Z 撤销）",
+    syncPendingNotice: "存在未完成或无效项，修正后将自动同步",
+    closeDialog: "完成",
+    pivotSectionTitle: "轴心坐标与目标部件",
+    timingSectionTitle: "周期、缓动与停止方式",
+    directionSectionTitle: "动态方向映射",
+    customNoneOption: "未选择",
+    customBindField: "绑定字段",
+    customStaticValue: "固定数值",
+    customNoExtensionsHint: "当前图元类型暂无已注册的自定义动效扩展。",
+    styleVisualSection: "视觉变化",
+    styleFillLabel: "填充色",
+    styleStrokeLabel: "描边色",
+    styleLampLabel: "状态灯颜色",
+    styleRestorePreset: "恢复预设状态集",
+    fillLiquidMasks: "液位遮罩与可见部件",
+    fillMeterTextSection: "关联测点滚数样式",
+    mechanicalMotionSection: "运动参数",
+    transformCoreSection: "核心效果参数",
+    transformAdvancedSection: "合成与作用目标",
+    previewPause: "暂停",
+    previewResume: "继续",
+    previewReset: "复位",
+    previewScopeLabel: "试播范围",
+    previewTrigger: "触发",
+    previewStopAction: "停止测试",
+    previewFeedbackSample: "反馈样本",
+    previewLimitSample: "限位样本",
+    previewNumericSample: "数值样本",
+    previewDirectionSample: "方向样本",
+    selectPlaceholder: "请选择…",
+  },
   canvasSettings: {
     title: "画布设置",
     motionPolicyTitle: "画布用途 / 动效策略",
@@ -1323,6 +1669,191 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     deleteRotation: "Delete rotation",
     editRotation: "Edit rotation",
   },
+  motionPanel: {
+    emptyTitle: "No motion configured",
+    emptyDescription: "Add rotation, state styles, level fill, emphasis, or pipe flow on demand.",
+    addMotionAction: "Add motion",
+    rulesHeading: "Configured motion",
+    statusLive: "Live",
+    statusSimulated: "Illustrative",
+    statusSimulatedContext: "Simulated",
+    statusPending: "Pending",
+    statusError: "Error",
+    statusDisabled: "Disabled",
+    configuredBadge: "Configured",
+    enableRule: "Enable rule",
+    previewRule: "Isolated preview",
+    stopPreview: "Stop preview",
+    deleteRule: "Delete rule",
+    openRuleDetail: "Edit rule details",
+    topPriorityHint: "Top wins",
+    addStyleRule: "Add state rule",
+    dragToReorder: "Drag to reorder priority",
+    moveUp: "Move up",
+    moveDown: "Move down",
+    soloPreview: "Solo preview",
+    stopSoloPreview: "Stop solo preview",
+    diagnosticsErrorTitle: "{count} motion error(s)",
+    diagnosticsPendingTitle: "{count} rule(s) pending setup",
+    diagnosticsBlockedTitle: "Illustrative playback blocked by canvas purpose",
+    inspectDiagnostics: "Diagnostics",
+    openCanvasPurpose: "Canvas purpose",
+    searchPlaceholder: "Search motion or presets…",
+    noMatchingMotion: "No matching motion",
+    backToList: "Back to motion list",
+    unboundGuidanceTitle: "No device bound to node",
+    unboundGuidanceBody:
+      "Data-driven rules need a device binding on this node or an independent source.",
+    goBindDevice: "Bind device",
+    useIndependentSource: "Use independent source",
+    advancedSettings: "Advanced settings",
+    independentSourceLabel: "Independent cross-device source",
+    independentSourceHint:
+      "Select any connection, device, and field to drive this rule without binding the node.",
+    previewPlay: "Preview",
+    previewStop: "Stop",
+    previewActiveNotice: "Isolated preview active · document unchanged",
+    previewRateLabel: "Preview speed",
+    previewSampleLabel: "Temporary sample",
+    previewSamplePlaceholder: "e.g. true / 42",
+    previewUnavailable: "Isolated preview is unavailable for this rule",
+    previewBlockedByPurpose: "Illustrative preview is blocked by canvas purpose",
+    materialAssetsTrigger: "Parts & material resources…",
+    materialAssetsTitle: "Parts & material resources",
+    materialAssetsDescription:
+      "Manage SVG parts, bitmap layers, frame sequences, and material versions for this node.",
+    contextMenuLabel: "Object motion menu",
+    contextAddMotion: "Add motion…",
+    travelModeDemo: "Illustrative trip",
+    travelModeMeasured: "Measured mileage",
+    travelPathLabel: "Reference path",
+    travelFieldLabel: "Mileage field",
+    travelDurationLabel: "Duration",
+    travelModeLabel: "Drive mode",
+    travelOffsetLabel: "Normal offset",
+    travelEndLabel: "Endpoint",
+    travelFollowLabel: "Follow path direction",
+    travelLoopLabel: "Loop playback",
+    travelMaxLabel: "Endpoint mileage",
+    travelConnectionLabel: "Connection",
+    travelDeviceLabel: "Device ID",
+    travelMissingPath: "Missing reference path",
+    travelNoPathsHint: "No pipe or connection route exists on this canvas yet.",
+    travelHint: "Measured travel follows mileage only; demos play on process or mixed canvases.",
+    eventTriggerLabel: "Trigger event",
+    eventEffectLabel: "Visual effect",
+    eventSourceLabel: "Event source",
+    eventGroupInteraction: "Interaction",
+    eventGroupScene: "Scene transitions",
+    eventGroupLifecycle: "Motion lifecycle",
+    eventGroupHost: "Host events",
+    eventNameLabel: "Host event name",
+    eventColorLabel: "Highlight color",
+    eventDurationLabel: "Duration",
+    eventCountLabel: "Repeat count",
+    eventRetriggerLabel: "Retrigger policy",
+    eventLimitLabel: "Concurrency limit",
+    eventEffectNone: "Highlight feedback",
+    eventEffectTransition: "Entrance/exit transition",
+    eventEffectSweep: "Light sweep",
+    eventDelayLabel: "Start delay",
+    eventFadeLabel: "Fade opacity",
+    eventSlideXLabel: "Slide X",
+    eventSlideYLabel: "Slide Y",
+    eventScaleLabel: "Initial scale",
+    eventAngleLabel: "Sweep angle",
+    eventWidthLabel: "Band width",
+    eventIntensityLabel: "Intensity",
+    eventIntervalLabel: "Repeat interval",
+    eventTargetLabel: "Target",
+    eventMaskLabel: "Mask insets (%)",
+    eventSourceSelf: "This node (self)",
+    eventSourceRuleLabel: "Source rule ID",
+    eventSourceMissing: "Referenced source node no longer exists",
+    eventRetriggerRestart: "Restart",
+    eventRetriggerSmooth: "Smooth",
+    eventRetriggerIgnore: "Ignore",
+    eventRetriggerMerge: "Merge",
+    eventRetriggerQueue: "Queue",
+    eventRetriggerParallel: "Parallel",
+    eventTargetBody: "Body",
+    eventTargetWhole: "Whole node",
+    eventTargetText: "Text only",
+    eventTargetIcon: "Icon only",
+    eventNames: {
+      click: "Click",
+      dblclick: "Double click",
+      enter: "Pointer enter",
+      leave: "Pointer leave",
+      press: "Press",
+      release: "Release",
+      longpress: "Long press",
+      focus: "Focus",
+      blur: "Blur",
+      confirm: "Confirm",
+      "scene-enter": "Scene entrance",
+      "scene-exit": "Scene exit",
+      start: "On start",
+      cycle: "On cycle",
+      complete: "On complete",
+      stop: "On stop",
+      host: "Host event",
+    },
+    openMotionManagerHint: "Use Motion Manager in the top toolbar for cross-object choreography.",
+    driverSectionLabel: "Driver mode",
+    driverFeedback: "Device feedback",
+    driverNumeric: "Value follow",
+    driverConditions: "Conditions",
+    driverAuto: "Illustrative",
+    rotationCoreSection: "Speed & direction",
+    conditionDialogTitle: "Condition Tree & Expressions",
+    conditionDialogDesc:
+      "Build nested logic groups, cross-device fields, safe expressions, and temporal triggers.",
+    editConditionsAction: "Edit conditions & trigger…",
+    mappingDialogTitle: "Mapping Table & Curve Editor",
+    mappingDialogDesc:
+      "Edit input-to-speed/angle mappings with structured rows and a live curve preview.",
+    editMappingAction: "Edit mapping / curve…",
+    mappingAddRow: "Add row",
+    mappingRemoveRow: "Remove row",
+    mappingInputCol: "Input",
+    mappingStartCol: "From",
+    mappingEndCol: "To",
+    mappingOutputCol: "Output",
+    mappingRawTableLabel: "Raw mapping expression",
+    mappingPreviewTitle: "Transfer curve preview",
+    syncActiveNotice: "Changes auto-commit immediately (undoable with Ctrl+Z)",
+    syncPendingNotice: "Incomplete or invalid fields — will sync once fixed",
+    closeDialog: "Done",
+    pivotSectionTitle: "Pivot & target part",
+    timingSectionTitle: "Timing, easing & stop mode",
+    directionSectionTitle: "Dynamic direction input",
+    customNoneOption: "None",
+    customBindField: "Bind field",
+    customStaticValue: "Static value",
+    customNoExtensionsHint: "No custom motion extensions are registered for this node type.",
+    styleVisualSection: "Visual changes",
+    styleFillLabel: "Fill color",
+    styleStrokeLabel: "Stroke color",
+    styleLampLabel: "Indicator lamp",
+    styleRestorePreset: "Restore preset states",
+    fillLiquidMasks: "Liquid masks & parts",
+    fillMeterTextSection: "Measurement point roll style",
+    mechanicalMotionSection: "Motion parameters",
+    transformCoreSection: "Effect parameters",
+    transformAdvancedSection: "Composition & target",
+    previewPause: "Pause",
+    previewResume: "Resume",
+    previewReset: "Reset",
+    previewScopeLabel: "Scope",
+    previewTrigger: "Trigger",
+    previewStopAction: "Test stop",
+    previewFeedbackSample: "Feedback sample",
+    previewLimitSample: "Limit sample",
+    previewNumericSample: "Numeric sample",
+    previewDirectionSample: "Direction sample",
+    selectPlaceholder: "Select…",
+  },
   materials: {
     ...DEFAULT_REACT_EDITOR_MESSAGES.materials,
     title: "Materials",
@@ -1576,6 +2107,14 @@ export function resolveReactEditorMessages(
       ...base.sidebar,
       ...override.sidebar,
       rotationFeedback: { ...base.sidebar.rotationFeedback, ...override.sidebar?.rotationFeedback },
+    },
+    motionPanel: {
+      ...base.motionPanel,
+      ...override.motionPanel,
+      eventNames: {
+        ...base.motionPanel.eventNames,
+        ...override.motionPanel?.eventNames,
+      },
     },
     canvasSettings: {
       ...base.canvasSettings,

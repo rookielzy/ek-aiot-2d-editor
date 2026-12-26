@@ -21,7 +21,6 @@ export { evaluateCondition, type MotionCondition, type ConditionLeaf } from "./r
 export { parseMappingTable } from "./runtime/parameterMapping";
 export { convertSpeed, type TimingValues } from "./runtime/rotationTimingForm";
 export {
-  attachMotionMenu,
   createDefaultMotionRule,
   motionAvailable,
   motionChoices,
@@ -791,7 +790,6 @@ export {
   effectKey,
   resolveEffect,
 } from "./runtime/customEffect";
-export { mountCustomEffectForm } from "./runtime/customEffectForm";
 
 export type { SvgPart, SvgPartChange } from "./materials/svgPart";
 export {

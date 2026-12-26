@@ -1,4 +1,4 @@
-import { MotionNavigation } from "../../RotationDrawer";
+import { MotionNavigation } from "../../../motionNavigation";
 import { supportsStyleRules } from "@ek-aiot/2d-editor-core";
 import { useContext, useState, useEffect } from "react";
 import {

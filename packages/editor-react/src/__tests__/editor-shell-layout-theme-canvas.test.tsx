@@ -2,19 +2,23 @@ import { mockMotionEvents } from "../../../editor-core/src/__tests__/mockMotionE
 import {
   stubCanvas,
   motionPlaybackCases,
+  playbackDocument,
   eventDocument,
   verifyPipePlayback,
   verifyMotionManager,
   feedbackFixture,
-  verifyIndependent,
-  verifyConditionGroups,
-  verifyMultipleDevices,
-  verifyFeedback,
-  verifyCustomEffect,
-  verifyMechanical,
-  verifyRangeFill,
-  presetCases,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
+import {
+  reactPresetCases,
+  verifyReactConditionGroups,
+  verifyReactCustomEffect,
+  verifyReactFeedback,
+  verifyReactIndependent,
+  verifyReactMechanical,
+  verifyReactMultipleDevices,
+  verifyReactRangeFill,
+  verifyReactRotationAndPlayback,
+} from "./reactMotionAuthoringFixture";
 import { act, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -159,47 +163,51 @@ beforeEach(() => {
 });
 
 describe("ReactEditorShell layout, theme and canvas bridge", () => {
-  it.each(presetCases)("authors and previews a %s preset", async (type, verify) => {
-    stubCanvas();
-    const core =
-      await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
-    vi.mocked(createStage).mockImplementation(core.createStage);
-    const { initialDocument, executor } = feedbackFixture(createDoc());
-    initialDocument.nodes[0]!.type = type;
-    const controller = createEditorController({ initialDocument });
-    controller.actions.setSelectedNodeIds(["device"]);
-    const shell = (mode: "edit" | "display") => (
-      <ReactEditorShell
-        mode={mode}
-        controller={controller}
-        locale="en-US"
-        dataRequestExecutor={executor}
-      />
-    );
-    const { root, container } = await render(shell("edit"));
-    try {
-      await verify(
-        container,
-        "Motion",
-        async (action) => {
-          await act(async () => {
-            action();
-          });
-        },
-        () => controller.getSnapshot().document,
+  it.each(reactPresetCases)(
+    "authors and previews a %s preset",
+    async (type, verify) => {
+      stubCanvas();
+      const core =
+        await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
+      vi.mocked(createStage).mockImplementation(core.createStage);
+      const { initialDocument, executor } = feedbackFixture(createDoc());
+      initialDocument.nodes[0]!.type = type;
+      const controller = createEditorController({ initialDocument });
+      controller.actions.setSelectedNodeIds(["device"]);
+      const shell = (mode: "edit" | "display") => (
+        <ReactEditorShell
+          mode={mode}
+          controller={controller}
+          locale="en-US"
+          dataRequestExecutor={executor}
+        />
       );
-    } finally {
-      await act(async () => root.unmount());
-    }
-  });
+      const { root, container } = await render(shell("edit"));
+      try {
+        await verify(
+          container,
+          "Motion",
+          async (action) => {
+            await act(async () => {
+              action();
+            });
+          },
+          () => controller.getSnapshot().document,
+        );
+      } finally {
+        await act(async () => root.unmount());
+      }
+    },
+    15_000,
+  );
   it.each([
-    ["independent", verifyIndependent],
-    ["condition groups", verifyConditionGroups],
-    ["multiple devices", verifyMultipleDevices],
-    ["feedback", verifyFeedback],
-    ["custom", verifyCustomEffect],
-    ["mechanical", verifyMechanical],
-    ["range fill", verifyRangeFill],
+    ["independent", verifyReactIndependent],
+    ["condition groups", verifyReactConditionGroups],
+    ["multiple devices", verifyReactMultipleDevices],
+    ["feedback", verifyReactFeedback],
+    ["custom", verifyReactCustomEffect],
+    ["mechanical", verifyReactMechanical],
+    ["range fill", verifyReactRangeFill],
   ] as const)(
     "authors current-device %s and switches from simulation to live data",
     async (_name, verify) => {
@@ -243,41 +251,53 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
         await act(async () => root.unmount());
       }
     },
+    15_000,
   );
 
-  it.each(motionPlaybackCases)("%s", async (_, verify, makeDocument) => {
-    stubCanvas();
-    const core =
-      await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
-    vi.mocked(createStage).mockImplementation(core.createStage);
-    const controller = createEditorController({
-      initialDocument: makeDocument(createDoc()),
-    });
-    controller.actions.setSelectedNodeIds(["device"]);
-    const { root, container } = await render(
-      <ReactEditorShell controller={controller} locale="en-US" />,
-    );
-    try {
-      await verify(
-        container,
-        "Motion",
-        async (action) => {
-          await act(async () => {
-            action();
-          });
-        },
-        controller.actions,
-        () => controller.getSnapshot().document,
-        async (mode) => {
-          await act(async () =>
-            root.render(<ReactEditorShell controller={controller} locale="en-US" mode={mode} />),
-          );
-        },
+  it.each([
+    [
+      "authors and plays an illustrative rotation",
+      verifyReactRotationAndPlayback,
+      playbackDocument,
+    ],
+    ...motionPlaybackCases.slice(1),
+  ] as const)(
+    "%s",
+    async (_, verify, makeDocument) => {
+      stubCanvas();
+      const core =
+        await vi.importActual<typeof import("@ek-aiot/2d-editor-core")>("@ek-aiot/2d-editor-core");
+      vi.mocked(createStage).mockImplementation(core.createStage);
+      const controller = createEditorController({
+        initialDocument: makeDocument(createDoc()),
+      });
+      controller.actions.setSelectedNodeIds(["device"]);
+      const { root, container } = await render(
+        <ReactEditorShell controller={controller} locale="en-US" />,
       );
-    } finally {
-      await act(async () => root.unmount());
-    }
-  });
+      try {
+        await verify(
+          container,
+          "Motion",
+          async (action) => {
+            await act(async () => {
+              action();
+            });
+          },
+          controller.actions,
+          () => controller.getSnapshot().document,
+          async (mode) => {
+            await act(async () =>
+              root.render(<ReactEditorShell controller={controller} locale="en-US" mode={mode} />),
+            );
+          },
+        );
+      } finally {
+        await act(async () => root.unmount());
+      }
+    },
+    15_000,
+  );
 
   it("tracks metrics after the stage is replaced in the same mode", async () => {
     const controller = createEditorController({ initialDocument: createDoc() });

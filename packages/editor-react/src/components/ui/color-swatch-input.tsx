@@ -52,6 +52,7 @@ export interface ColorSwatchInputProps {
   paletteTitle?: string;
   placeholder?: string;
   className?: string;
+  "data-testid"?: string;
 }
 
 export const ColorSwatchInput = React.forwardRef<HTMLInputElement, ColorSwatchInputProps>(
@@ -69,6 +70,7 @@ export const ColorSwatchInput = React.forwardRef<HTMLInputElement, ColorSwatchIn
       paletteTitle = "工业状态色板",
       placeholder = "#000000",
       className,
+      "data-testid": dataTestId,
     },
     ref,
   ) => {
@@ -155,6 +157,7 @@ export const ColorSwatchInput = React.forwardRef<HTMLInputElement, ColorSwatchIn
 
     return (
       <div
+        data-testid={dataTestId}
         data-disabled={disabled ? "true" : undefined}
         className={cn(
           "ek-ui-color-input-root",

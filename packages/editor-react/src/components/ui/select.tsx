@@ -87,8 +87,14 @@ SelectLabel.displayName = SelectPrimitive.Label.displayName;
 const SelectItem = React.forwardRef<
   React.ComponentRef<typeof SelectPrimitive.Item>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item>
->(({ className, children, ...props }, ref) => (
-  <SelectPrimitive.Item ref={ref} className={cn("ek-ui-select-item", className)} {...props}>
+>(({ className, children, value, ...props }, ref) => (
+  <SelectPrimitive.Item
+    ref={ref}
+    value={value}
+    data-value={typeof value === "string" ? value : undefined}
+    className={cn("ek-ui-select-item", className)}
+    {...props}
+  >
     <span className="ek-ui-select-item-indicator">
       <SelectPrimitive.ItemIndicator>
         <Check className="size-3.5" aria-hidden="true" />

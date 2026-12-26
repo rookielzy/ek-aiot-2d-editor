@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { CanvasSettingsNavigationContext } from "./canvasSettingsNavigation";
-import { MotionNavigation } from "./RotationDrawer";
+import { MotionNavigation } from "../motionNavigation";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useEditorSnapshot } from "../hooks/useEditorController";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";

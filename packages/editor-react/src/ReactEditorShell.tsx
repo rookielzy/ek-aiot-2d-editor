@@ -58,7 +58,6 @@ import {
   EditorMode,
   collectBoundDataConnectionIds,
   createDefaultConnectionPortCatalog,
-  createRotationEditor,
   createShellHotkeyScope,
   createUnderlayImportSession,
   findBoundNodeIdsByDevice,
@@ -115,12 +114,10 @@ import { CanvasSettingsNavigationContext } from "./components/canvasSettingsNavi
 import { EditorToolbar } from "./components/EditorToolbar";
 import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
-import { attachMotionMenu, motionAvailable } from "@ek-aiot/2d-editor-core";
-import {
-  MotionNavigation,
-  RotationDrawer,
-  RotationEditorContext,
-} from "./components/RotationDrawer";
+import { motionAvailable } from "@ek-aiot/2d-editor-core";
+import { CanvasMotionContextMenu } from "./components/CanvasMotionContextMenu";
+import { MotionNavigation } from "./motionNavigation";
+import { useMotionIsolatedPreview } from "./hooks/useMotionIsolatedPreview";
 import { ShellTool } from "./components/ShellTool";
 import { DataSourcesPanel } from "./components/dataSources/DataSourcesPanel";
 import type { CanvasUnderlayPanelControls } from "./components/panels/CanvasSettingsPanel";
@@ -358,15 +355,25 @@ function ReactEditorShellContent({
   useEffect(() => {
     if (shellMode !== EditorMode.EDIT) return metricsStage?.observeMotionMetrics?.(setMetrics);
   }, [metricsStage, shellMode]);
-  const [rotationEditor] = useState(() =>
-    createRotationEditor((preview, action) => {
-      if (preview) {
-        setRows(null);
-        setTimelineOpen(false);
-      }
+  const previewController = useMotionIsolatedPreview({
+    isEditable: () => editableRef.current,
+    applyStagePreview: (preview, action) => {
       stageRef.current?.setMotionPreview(preview, action);
-    }),
-  );
+    },
+    onPreviewStart: () => {
+      setRows(null);
+      setTimelineOpen(false);
+    },
+  });
+  const {
+    isolatedPreview,
+    setIsolatedPreview,
+    controlIsolatedPreview,
+    setQuickRotationPreview,
+    clearAll: clearIsolatedPreview,
+    handleDocumentChange: handlePreviewDocumentChange,
+    handleSelectionChange: handlePreviewSelectionChange,
+  } = previewController;
   const shellRoot = useRef<HTMLDivElement>(null);
   const [shellPortalContainer, setShellPortalContainer] = useState<HTMLDivElement | null>(null);
   const setShellRootRef = useCallback((node: HTMLDivElement | null) => {
@@ -541,7 +548,22 @@ function ReactEditorShellContent({
   const underlayPageDialogOpen = underlayImportSnapshot.pendingPageSelection !== null;
 
   const [copyNoticeDevices, setCopyNoticeDevices] = useState<readonly string[]>([]);
-  const [rotationInvalidated, setRotationInvalidated] = useState(false);
+  const canvasMainRef = useRef<HTMLElement | null>(null);
+  const [canvasContextMenu, setCanvasContextMenu] = useState<{
+    open: boolean;
+    nodeId: string;
+    x: number;
+    y: number;
+  }>({ open: false, nodeId: "", x: 0, y: 0 });
+  const [diagnosticsRevision, setDiagnosticsRevision] = useState(0);
+  const [targetMotionRuleId, setTargetMotionRuleId] = useState<string | undefined>(undefined);
+  const [targetMotionFocusField, setTargetMotionFocusField] = useState<string | undefined>(
+    undefined,
+  );
+  const clearTargetNavigation = useCallback(() => {
+    setTargetMotionRuleId(undefined);
+    setTargetMotionFocusField(undefined);
+  }, []);
   const prevBindingNodeIdsRef = useRef<Set<string>>(
     new Set(Object.keys(controller.getSnapshot().document.dataSources.bindings)),
   );
@@ -581,6 +603,7 @@ function ReactEditorShellContent({
       !dataModalOpen &&
       !mobileAgentOpen &&
       !underlayPageDialogOpen &&
+      !canvasContextMenu.open &&
       (hotkeyScope.current?.enabled() ?? false),
   });
 
@@ -1034,6 +1057,7 @@ function ReactEditorShellContent({
       bindings: snapshot.document.dataSources.bindings,
       canRead: canReadMotionValue,
     });
+    setDiagnosticsRevision((rev) => rev + 1);
     const key = JSON.stringify(readings);
     if (key !== previousReadings.current) {
       previousReadings.current = key;
@@ -1062,10 +1086,15 @@ function ReactEditorShellContent({
 
   useEffect(() => {
     if (!editable) {
+      clearIsolatedPreview();
       setConnectionPortEditTarget(null);
       underlayImportSessionRef.current?.cancelInFlight();
     }
-  }, [editable]);
+  }, [editable, clearIsolatedPreview]);
+
+  useEffect(() => {
+    handlePreviewSelectionChange(snapshot.selectedNodeIds);
+  }, [snapshot.selectedNodeIds, handlePreviewSelectionChange]);
 
   useEffect(() => {
     setSelectedBinding(null);
@@ -1074,7 +1103,7 @@ function ReactEditorShellContent({
       Object.keys(controller.getSnapshot().document.dataSources.bindings),
     );
     return controller.subscribeDocumentChanges((event) => {
-      setRotationInvalidated(rotationEditor.documentChanged(event));
+      handlePreviewDocumentChange(event);
       if (event.kind === "lifecycle" || event.commandType === "document.replace") {
         project.reset();
         setSelectedBinding(null);
@@ -1102,7 +1131,7 @@ function ReactEditorShellContent({
       }
       prevBindingNodeIdsRef.current = new Set(Object.keys(event.document.dataSources.bindings));
     });
-  }, [controller, rotationEditor, project]);
+  }, [controller, handlePreviewDocumentChange, project]);
 
   useEffect(() => {
     if (agentWorkspaceEnabled) return;
@@ -1147,51 +1176,87 @@ function ReactEditorShellContent({
     }
     if (stageRef.current) return observeMotion(stageRef.current, inspectId, english, setView);
   }, [inspectId, english, diagnosticNodes, canReadMotionValue]);
+  const openMotion = useCallback(
+    (nodeId: string, propertyId?: string, locate = false) => {
+      if (!canOpenMotion) return;
+      controller.actions.setSelectedNodeIds([nodeId]);
+      setSelectedBinding(null);
+      showRightWorkspace("properties");
+      requestPanels({ properties: true, ...(narrowShell.current ? { resources: false } : {}) });
+      setMotionRequest({ nodeId, propertyId, locate });
+    },
+    [canOpenMotion, controller.actions, requestPanels],
+  );
+  const clearMotionRequest = useCallback(() => {
+    setMotionRequest(undefined);
+  }, []);
   function locateInput(field: string) {
-    if (!canOpenMotion || rotationEditor.getSnapshot()) return;
-    const rule = diagnosticNodes.find((n) => n.id === inspectId)?.motion?.rotation;
+    if (!canOpenMotion) return;
+    const id = inspectId;
+    const rule = diagnosticNodes.find((n) => n.id === id)?.motion?.rotation;
     if (!rule) return;
     setInspectId("");
-    openMotion(inspectId, undefined, true);
-    rotationEditor.open(inspectId, rule, undefined, undefined, field);
+    setTargetMotionRuleId("rotation");
+    setTargetMotionFocusField(field);
+    openMotion(id, undefined, true);
   }
   function locateRule(index?: number) {
+    const id = inspectId;
+    const node = snapshot.document.nodes.find((item) => item.id === id);
+    const styleRule = index !== undefined ? node?.motion?.styles?.[index] : undefined;
     setInspectId("");
-    openMotion(inspectId, undefined, true);
-    queueMicrotask(() =>
-      shellRoot.current
-        ?.querySelector<HTMLElement>(
-          index === undefined ? "[name=editRotation]" : "[name=style-name-" + index + "]",
-        )
-        ?.focus(),
+    setTargetMotionRuleId(
+      index === undefined ? "rotation" : styleRule ? `styles:${styleRule.id}` : undefined,
     );
+    setTargetMotionFocusField(index === undefined ? undefined : `style-name-${index}`);
+    openMotion(id, undefined, true);
   }
   const manager = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     manager.current?.close?.();
   }, [editable]);
-  const motionMenu = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (!motionMenu.current) return;
-    return attachMotionMenu(
-      motionMenu.current,
-      (id) => {
-        const node = snapshot.document.nodes.find((item) => item.id === id);
-        return (
-          !!node && motionAvailable(node.type, snapshot.materials) && !rotationEditor.getSnapshot()
-        );
-      },
-      openMotion,
-    );
-  }, [canOpenMotion, snapshot.document.nodes, snapshot.materials, rotationEditor, openMotion]);
-  function openMotion(nodeId: string, propertyId?: string, locate = false) {
-    if (!canOpenMotion || rotationEditor.getSnapshot()) return;
-    controller.actions.setSelectedNodeIds([nodeId]);
-    setSelectedBinding(null);
-    showRightWorkspace("properties");
-    requestPanels({ properties: true, ...(narrowShell.current ? { resources: false } : {}) });
-    setMotionRequest({ nodeId, propertyId, locate });
-  }
+
+  const canvasContextNode = canvasContextMenu.nodeId
+    ? (snapshot.document.nodes.find((item) => item.id === canvasContextMenu.nodeId) ?? null)
+    : null;
+
+  useEffect(() => {
+    const canvasEl = canvasMainRef.current;
+    if (!canvasEl) return;
+    const onNodeContext = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      if (!canOpenMotion) return;
+      const detail = event.detail as { nodeId?: string; x?: number; y?: number } | null;
+      const nodeId = detail?.nodeId;
+      if (!nodeId) return;
+      const currentSnap = controller.getSnapshot();
+      const node = currentSnap.document.nodes.find((item) => item.id === nodeId);
+      if (!node || !motionAvailable(node.type, currentSnap.materials)) return;
+      const box = canvasEl.getBoundingClientRect();
+      const x = Math.max(0, Math.min((detail.x ?? box.left) - box.left, Math.max(0, box.width)));
+      const y = Math.max(0, Math.min((detail.y ?? box.top) - box.top, Math.max(0, box.height)));
+      setCanvasContextMenu({ open: true, nodeId, x, y });
+    };
+    canvasEl.addEventListener("ek-node-context", onNodeContext);
+    return () => {
+      canvasEl.removeEventListener("ek-node-context", onNodeContext);
+    };
+  }, [canOpenMotion, controller]);
+
+  useEffect(() => {
+    if (!canvasContextMenu.open) return;
+    const node = snapshot.document.nodes.find((item) => item.id === canvasContextMenu.nodeId);
+    if (!canOpenMotion || !node || !motionAvailable(node.type, snapshot.materials)) {
+      setCanvasContextMenu((prev) => (prev.open ? { ...prev, open: false } : prev));
+    }
+  }, [
+    canOpenMotion,
+    canvasContextMenu.open,
+    canvasContextMenu.nodeId,
+    snapshot.document.nodes,
+    snapshot.materials,
+  ]);
+
   useEffect(() => {
     if (!canOpenMotion || motionRequest?.nodeId !== snapshot.singleSelectedNode?.id)
       setMotionRequest(undefined);
@@ -1282,7 +1347,7 @@ function ReactEditorShellContent({
                               };
                             },
                             trace: stageRef.current?.setProcessTrace,
-                            editable: () => editableRef.current && !rotationEditor.getSnapshot(),
+                            editable: () => editableRef.current,
                             devices: (id, signal) =>
                               dataService.readDeviceEndpoint?.(id, "deviceList", signal),
                             locale: locale ?? "zh-CN",
@@ -1427,18 +1492,18 @@ function ReactEditorShellContent({
                     ) : null}
                   </section>
                 ) : null}
-                <main className="ek-shell-canvas">
-                  {canOpenMotion && (
-                    <button
-                      ref={motionMenu}
-                      type="button"
-                      popover="auto"
-                      className="ek-motion-menu"
-                      name="contextMotion"
-                    >
-                      {messages.sidebar.rotationFeedback.addMotion}…
-                    </button>
-                  )}
+                <main ref={canvasMainRef} className="ek-shell-canvas">
+                  {canOpenMotion ? (
+                    <CanvasMotionContextMenu
+                      open={canvasContextMenu.open}
+                      x={canvasContextMenu.x}
+                      y={canvasContextMenu.y}
+                      nodeName={canvasContextNode?.name ?? ""}
+                      messages={messages}
+                      onOpenChange={(open) => setCanvasContextMenu((prev) => ({ ...prev, open }))}
+                      onAddMotion={() => openMotion(canvasContextMenu.nodeId, undefined, false)}
+                    />
+                  ) : null}
                   {!!diagnosticNodes.length && (
                     <section
                       className="absolute right-3 top-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
@@ -1961,18 +2026,6 @@ function ReactEditorShellContent({
                       </div>
                     </details>
                   )}
-                  {editable && rotationInvalidated && (
-                    <div className="ek-editor-react__copy-notice" role="alert">
-                      {messages.sidebar.invalidRotation}
-                      <button
-                        type="button"
-                        aria-label={messages.sidebar.cancelRotation}
-                        onClick={() => setRotationInvalidated(false)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  )}
                   {copyNoticeDevices.length > 0 && editable ? (
                     <div className="ek-editor-react__copy-notice" role="status">
                       <span>
@@ -2055,112 +2108,115 @@ function ReactEditorShellContent({
                           return true;
                         },
                       },
+                      locale: locale ?? "zh-CN",
                       english,
                       open: openMotion,
                       request: motionRequest,
+                      clearRequest: clearMotionRequest,
+                      targetRuleId: targetMotionRuleId,
+                      targetFocusField: targetMotionFocusField,
+                      clearTargetNavigation,
+                      diagnosticsRevision,
                       inspect: setInspectId,
+                      inspectMotion: (id) => stageRef.current?.inspectMotion?.(id),
+                      isolatedPreview,
+                      setIsolatedPreview,
+                      controlIsolatedPreview,
+                      setQuickRotationPreview,
                     }}
                   >
-                    <RotationEditorContext.Provider value={rotationEditor}>
-                      {fullLayout ? (
-                        <section
-                          className="ek-shell-panel ek-shell-panel--right"
-                          hidden={!propertiesOpen}
-                          data-shell-panel="properties"
-                          aria-label={messages.shell.properties}
-                        >
-                          <header className="ek-shell-panel-heading">
-                            {messages.shell.properties}
-                            <ShellTool
-                              label={messages.shell.collapse}
-                              icon="close"
-                              onClick={() => closePanel("properties")}
-                            />
-                          </header>
-                          <div className="ek-shell-panel-body">
-                            {fullLayout ? (
-                              agentWorkspaceEnabled && agentConfig ? (
-                                <Tabs
-                                  value={activeRightWorkspace}
-                                  onValueChange={(value) =>
-                                    showRightWorkspace(value as "properties" | "agent")
-                                  }
-                                  className="ek-shell-panel-body"
+                    {fullLayout ? (
+                      <section
+                        className="ek-shell-panel ek-shell-panel--right"
+                        hidden={!propertiesOpen}
+                        data-shell-panel="properties"
+                        aria-label={messages.shell.properties}
+                      >
+                        <header className="ek-shell-panel-heading">
+                          {messages.shell.properties}
+                          <ShellTool
+                            label={messages.shell.collapse}
+                            icon="close"
+                            onClick={() => closePanel("properties")}
+                          />
+                        </header>
+                        <div className="ek-shell-panel-body">
+                          {fullLayout ? (
+                            agentWorkspaceEnabled && agentConfig ? (
+                              <Tabs
+                                value={activeRightWorkspace}
+                                onValueChange={(value) =>
+                                  showRightWorkspace(value as "properties" | "agent")
+                                }
+                                className="ek-shell-panel-body"
+                              >
+                                <TabsList aria-label={messages.agentWorkspace.title}>
+                                  <TabsTrigger value="properties" data-testid="properties-tab">
+                                    {messages.agentWorkspace.properties}
+                                  </TabsTrigger>
+                                  <TabsTrigger value="agent" data-testid="agent-tab">
+                                    {messages.agentWorkspace.agent}
+                                  </TabsTrigger>
+                                </TabsList>
+                                <TabsContent
+                                  value="properties"
+                                  forceMount
+                                  hidden={activeRightWorkspace !== "properties"}
                                 >
-                                  <TabsList aria-label={messages.agentWorkspace.title}>
-                                    <TabsTrigger value="properties" data-testid="properties-tab">
-                                      {messages.agentWorkspace.properties}
-                                    </TabsTrigger>
-                                    <TabsTrigger value="agent" data-testid="agent-tab">
-                                      {messages.agentWorkspace.agent}
-                                    </TabsTrigger>
-                                  </TabsList>
-                                  <TabsContent
-                                    value="properties"
-                                    forceMount
-                                    hidden={activeRightWorkspace !== "properties"}
-                                  >
-                                    <RightSidebar
-                                      selectedBinding={selectedBinding}
-                                      extension={propertyExtension}
-                                      editable={editable}
-                                      messages={messages}
-                                      connectionPortCatalog={connectionPortCatalog}
-                                      connectionPortEditTarget={connectionPortEditTarget}
-                                      onConnectionPortEditTargetChange={setConnectionPortEditTarget}
-                                      underlayControls={underlayControls}
-                                    />
-                                  </TabsContent>
-                                  <TabsContent
-                                    value="agent"
-                                    forceMount
-                                    hidden={activeRightWorkspace !== "agent"}
-                                  >
-                                    <ReactAgentRuntime
-                                      config={agentConfig}
-                                      controller={controller}
-                                      highlight={agentHighlight}
-                                      motion={agentMotionSource}
-                                      canWrite={() =>
-                                        editableRef.current &&
-                                        Boolean(shellRoot.current?.isConnected)
-                                      }
-                                      messages={messages.agentWorkspace}
-                                      mobileOpen={mobileAgentOpen}
-                                      onMobileClose={closeMobileAgent}
-                                      onRestoreFocus={() =>
-                                        restoreShellFocus(
-                                          mobileAgentTrigger.current,
-                                          shellRoot.current,
-                                        )
-                                      }
-                                      theme={resolvedTheme}
-                                      cssVars={cssVars}
-                                    />
-                                  </TabsContent>
-                                </Tabs>
-                              ) : (
-                                <RightSidebar
-                                  selectedBinding={selectedBinding}
-                                  extension={propertyExtension}
-                                  editable={editable}
-                                  messages={messages}
-                                  connectionPortCatalog={connectionPortCatalog}
-                                  connectionPortEditTarget={connectionPortEditTarget}
-                                  onConnectionPortEditTargetChange={setConnectionPortEditTarget}
-                                  underlayControls={underlayControls}
-                                />
-                              )
-                            ) : null}
-                          </div>
-                        </section>
-                      ) : null}
-                      <RotationDrawer
-                        editable={editable}
-                        panelOpen={propertiesOpen && fullLayout}
-                        messages={messages}
-                      />
-                    </RotationEditorContext.Provider>
+                                  <RightSidebar
+                                    selectedBinding={selectedBinding}
+                                    extension={propertyExtension}
+                                    editable={editable}
+                                    messages={messages}
+                                    connectionPortCatalog={connectionPortCatalog}
+                                    connectionPortEditTarget={connectionPortEditTarget}
+                                    onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                                    underlayControls={underlayControls}
+                                  />
+                                </TabsContent>
+                                <TabsContent
+                                  value="agent"
+                                  forceMount
+                                  hidden={activeRightWorkspace !== "agent"}
+                                >
+                                  <ReactAgentRuntime
+                                    config={agentConfig}
+                                    controller={controller}
+                                    highlight={agentHighlight}
+                                    motion={agentMotionSource}
+                                    canWrite={() =>
+                                      editableRef.current && Boolean(shellRoot.current?.isConnected)
+                                    }
+                                    messages={messages.agentWorkspace}
+                                    mobileOpen={mobileAgentOpen}
+                                    onMobileClose={closeMobileAgent}
+                                    onRestoreFocus={() =>
+                                      restoreShellFocus(
+                                        mobileAgentTrigger.current,
+                                        shellRoot.current,
+                                      )
+                                    }
+                                    theme={resolvedTheme}
+                                    cssVars={cssVars}
+                                  />
+                                </TabsContent>
+                              </Tabs>
+                            ) : (
+                              <RightSidebar
+                                selectedBinding={selectedBinding}
+                                extension={propertyExtension}
+                                editable={editable}
+                                messages={messages}
+                                connectionPortCatalog={connectionPortCatalog}
+                                connectionPortEditTarget={connectionPortEditTarget}
+                                onConnectionPortEditTargetChange={setConnectionPortEditTarget}
+                                underlayControls={underlayControls}
+                              />
+                            )
+                          ) : null}
+                        </div>
+                      </section>
+                    ) : null}
                   </MotionNavigation.Provider>
                 </CanvasSettingsNavigationContext.Provider>
               </div>

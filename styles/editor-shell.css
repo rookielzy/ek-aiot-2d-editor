@@ -125,57 +125,6 @@
   @apply right-0;
   border-left: 1px solid var(--ek-panel-border);
 }
-.ek-editor-react .ek-rotation-drawer {
-  @apply absolute right-0 top-0 bottom-0 flex flex-col min-h-0 overflow-auto text-sm;
-  width: min(22rem, calc(100% - 3.5rem));
-  background: var(--ek-panel-bg);
-  border-left: 1px solid var(--ek-panel-border);
-  box-shadow: 0 8px 24px #0002;
-  z-index: 25;
-}
-.ek-editor-react .ek-shell-workarea:has(.ek-rotation-drawer) .ek-shell-panel--right {
-  visibility: hidden;
-}
-.ek-editor-react .ek-rotation-fields {
-  @apply grid grid-cols-2 content-start gap-3 p-3 flex-1;
-}
-.ek-editor-react .ek-rotation-drawer > header > span {
-  @apply truncate;
-}
-.ek-editor-react .ek-rotation-drawer > header > label {
-  @apply flex flex-none items-center gap-1;
-}
-.ek-editor-react .ek-rotation-fields > label {
-  @apply flex flex-col justify-end gap-1 min-w-0;
-}
-.ek-editor-react .ek-rotation-fields > :not(label) {
-  @apply col-span-2;
-}
-.ek-editor-react .ek-rotation-actions {
-  @apply flex flex-none flex-wrap gap-2 items-center p-3;
-  border-top: 1px solid var(--ek-panel-border);
-}
-.ek-editor-react .ek-rotation-actions > select {
-  @apply w-auto min-w-0;
-}
-.ek-editor-react .ek-rotation-actions > :first-child:not(button) {
-  @apply w-full;
-}
-.ek-editor-react .ek-rotation-actions > select[name="previewScope"] {
-  flex: 1 0 calc(100% - 6rem);
-}
-.ek-editor-react .ek-rotation-actions > select + select {
-  @apply w-20;
-}
-.ek-editor-react .ek-rotation-actions > button[type="submit"] {
-  @apply ml-auto;
-}
-@container ek-shell (max-width: 40rem) {
-  .ek-editor-react .ek-rotation-drawer {
-    @apply top-auto;
-    max-height: 65%;
-  }
-}
 .ek-shell-panel-heading {
   @apply flex flex-none items-center justify-between min-h-11 py-1 px-3 text-xs font-semibold;
   border-bottom: 1px solid var(--ek-panel-border);
@@ -858,98 +807,14 @@
 .ek-motion-layer > :first-child {
   @apply min-w-0 flex-1;
 }
-.ek-motion-layer > :last-child:not(:only-child),
-.ek-motion-picker button,
-.ek-motion-menu {
+.ek-motion-layer > :last-child:not(:only-child) {
   @apply rounded px-2 py-1.5 text-xs font-medium;
   color: var(--ek-text-primary);
   background: var(--ek-accent-soft);
 }
-.ek-motion-menu {
-  @apply fixed inset-auto z-30 m-0 border shadow-md;
-  background: var(--ek-panel-bg);
-  border-color: var(--ek-panel-border);
-}
-.ek-motion-picker,
-.ek-motion-picker > div {
-  @apply grid min-w-0 gap-1.5 text-xs;
-}
-.ek-motion-picker button {
-  @apply flex items-center gap-2 text-left;
-  overflow-wrap: anywhere;
-}
-.ek-motion-picker button:hover,
-.ek-motion-layer > button:focus-visible,
-.ek-motion-picker :focus-visible {
+.ek-motion-layer > button:focus-visible {
   outline: 2px solid var(--ek-accent);
   outline-offset: -2px;
-}
-.ek-motion-picker input {
-  @apply min-w-0 w-full rounded border p-2;
-  background: var(--ek-panel-bg);
-  border-color: var(--ek-panel-border);
-}
-.ek-motion-picker small {
-  @apply text-xs;
-  color: var(--ek-text-muted);
-}
-.ek-motion-picker i {
-  @apply block h-3 w-3 flex-none rounded-sm border-2;
-  border-color: currentColor;
-}
-.ek-motion-picker
-  i:is(
-    [data-motion="pump"],
-    [data-motion="rotation"],
-    [data-motion="turn"],
-    [data-motion="indicator"]
-  ) {
-  @apply rounded-full;
-  border-right-color: transparent;
-}
-.ek-motion-picker i:is([data-motion="move"], [data-motion="flow"]) {
-  background: currentColor;
-  clip-path: polygon(0 40%, 55% 40%, 55% 5%, 100% 50%, 55% 95%, 55% 60%, 0 60%);
-}
-.ek-motion-picker i:is([data-motion="breathe"], [data-motion="pulse"]) {
-  @apply rounded-full;
-  box-shadow: 0 0 0 2px var(--ek-panel-bg);
-}
-.ek-motion-picker i:is([data-motion="styles"], [data-motion="opacity"]) {
-  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
-}
-.ek-motion-picker i[data-motion="blank"] {
-  border-style: dashed;
-}
-.ek-motion-advanced {
-  @apply min-w-0 text-xs;
-  overflow-wrap: anywhere;
-}
-.ek-motion-advanced summary {
-  @apply cursor-pointer py-2;
-}
-.ek-motion-advanced > label {
-  @apply flex min-w-0 flex-col gap-1 py-1;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .ek-motion-picker button:is(:hover, :focus-visible) i {
-    animation: ek-demo-spin 1.5s linear infinite;
-  }
-  .ek-motion-picker
-    button:is(:hover, :focus-visible)
-    i:is([data-motion="move"], [data-motion="flow"]) {
-    animation: ek-demo-slide 0.9s ease-in-out infinite alternate;
-  }
-  .ek-motion-picker
-    button:is(:hover, :focus-visible)
-    i:is([data-motion="breathe"], [data-motion="pulse"], [data-motion="scale"]) {
-    animation: ek-demo-pulse 0.9s ease-in-out infinite alternate;
-  }
-  .ek-motion-picker
-    button:is(:hover, :focus-visible)
-    i:is([data-motion="styles"], [data-motion="opacity"], [data-motion="blank"]) {
-    animation: ek-demo-fade 0.9s ease-in-out infinite alternate;
-  }
 }
 @keyframes ek-demo-spin {
   to {

@@ -61,6 +61,8 @@ describe("public api exports", () => {
       "resolveBuiltInMaterial",
       "MATERIALS",
       "createMaterialDndPayload",
+      "mountCustomEffectForm",
+      "attachMotionMenu",
     ];
 
     const api = core as Record<string, unknown>;

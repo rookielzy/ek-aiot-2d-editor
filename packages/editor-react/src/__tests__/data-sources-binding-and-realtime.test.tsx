@@ -465,14 +465,40 @@ describe("Device binding and realtime data", () => {
       );
       await flush();
 
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!
+          .click();
+      });
+      await flush();
+
       const geometry = () => controller.exportDocument().nodes[0]!.geometryData;
 
-      const mode = container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!;
-      for (const value of ["fixed", "value"]) {
+      async function selectShadcnOption(scope: HTMLElement, ariaLabel: string, value: string) {
+        const trigger = scope.querySelector<HTMLButtonElement>(
+          `button[role="combobox"][aria-label="${ariaLabel}"]`,
+        )!;
         await act(async () => {
-          mode.value = value;
-          mode.dispatchEvent(new Event("change", { bubbles: true }));
+          trigger.focus();
+          trigger.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
         });
+        await flush();
+        const option = container.querySelector<HTMLElement>(
+          `[data-ek-ui-overlay="select"] [role="option"][data-value="${value}"]`,
+        )!;
+        await act(async () => {
+          option.focus();
+          option.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
+        });
+        await flush();
+      }
+
+      for (const value of ["fixed", "value"]) {
+        await selectShadcnOption(container, "Speed Mode", value);
         expect(geometry()).toMatchObject({
           flowSpeedBinding: { connectionId: "conn-a", deviceId: "meter", propertyId: "flow" },
         });
@@ -482,11 +508,17 @@ describe("Device binding and realtime data", () => {
       await act(async () => {
         button(container, "Style").click();
       });
+      await flush();
+      await act(async () => {
+        button(container, "Motion").click();
+      });
+      await flush();
       await act(async () => {
         container
-          .querySelector<HTMLButtonElement>('.ek-node-tabs [role="tab"]:last-of-type')!
+          .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!
           .click();
       });
+      await flush();
       const manual = container.querySelector<HTMLInputElement>(
         '[role="group"][aria-label="Forward Values"] input',
       )!;
@@ -533,24 +565,63 @@ describe("Device binding and realtime data", () => {
       );
       await flush();
 
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!
+          .click();
+      });
+      await flush();
+
       const geometry = () => controller.exportDocument().nodes[0]!.geometryData;
+      async function openSelect(scope: HTMLElement, ariaLabel: string) {
+        const trigger = scope.querySelector<HTMLButtonElement>(
+          `button[role="combobox"][aria-label="${ariaLabel}"]`,
+        )!;
+        await act(async () => {
+          trigger.focus();
+          trigger.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
+        });
+        await flush();
+        return container.querySelector<HTMLElement>('[data-ek-ui-overlay="select"]')!;
+      }
+      async function chooseSelectOption(scope: HTMLElement, ariaLabel: string, value: string) {
+        const overlay = await openSelect(scope, ariaLabel);
+        const opt = overlay.querySelector<HTMLElement>(`[role="option"][data-value="${value}"]`)!;
+        await act(async () => {
+          opt.focus();
+          opt.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
+        });
+        await flush();
+      }
       async function pick(index: number, key: string) {
-        expect(container.querySelector('select[aria-label="Data source"]')).toBeNull();
+        expect(
+          container.querySelector('button[role="combobox"][aria-label="Data source"]'),
+        ).toBeNull();
         const picker = container.querySelector<HTMLElement>(
           '.ek-node-tabs [aria-label="Search by device name or ID"]',
         )!;
         await act(async () => {
           picker.click();
         });
+        await flush();
         await act(async () => {
           container.querySelectorAll<HTMLElement>('.ek-node-tabs [role="option"]')[index]!.click();
         });
-        const field = container.querySelector<HTMLSelectElement>('select[aria-label="Data item"]')!;
-        expect(field.textContent).toContain("Flow · 42 L/s · Number");
+        await flush();
+        const overlay = await openSelect(container, "Data item");
+        expect(overlay.textContent).toContain("Flow · 42 L/s · Number");
+        const opt = overlay.querySelector<HTMLElement>(`[role="option"][data-value="${key}"]`)!;
         await act(async () => {
-          field.value = key;
-          field.dispatchEvent(new Event("change", { bubbles: true }));
+          opt.focus();
+          opt.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
         });
+        await flush();
       }
       await pick(0, "runningStatus");
       expect(geometry()).toMatchObject({
@@ -564,6 +635,7 @@ describe("Device binding and realtime data", () => {
         await act(async () => {
           button(row, label).click();
         });
+        await flush();
       }
       await toggle("Reverse", "Running");
       await toggle("Forward", "Running");
@@ -572,18 +644,14 @@ describe("Device binding and realtime data", () => {
       await act(async () => {
         controller.actions.undo();
       });
+      await flush();
       expect(geometry()).toMatchObject({ flowReverseValues: [1] });
       expect(geometry()).not.toHaveProperty("flowActiveValues");
       await act(async () => {
         button(container, "Change").click();
       });
-      const replacement = container.querySelector<HTMLSelectElement>(
-        'select[aria-label="Data item"]',
-      )!;
-      await act(async () => {
-        replacement.value = "on";
-        replacement.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      await flush();
+      await chooseSelectOption(container, "Data item", "on");
       await toggle("Forward", "Yes (true)");
       await toggle("Reverse", "Yes (true)");
       expect(geometry()).toMatchObject({ flowReverseValues: [true] });
@@ -592,11 +660,8 @@ describe("Device binding and realtime data", () => {
       await act(async () => {
         button(container, "Change").click();
       });
-      const same = container.querySelector<HTMLSelectElement>('select[aria-label="Data item"]')!;
-      await act(async () => {
-        same.value = "on";
-        same.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      await flush();
+      await chooseSelectOption(container, "Data item", "on");
       expect(geometry()).toMatchObject({ flowReverseValues: [true] });
       await act(async () => {
         button(container, "Data").click();
@@ -609,24 +674,30 @@ describe("Device binding and realtime data", () => {
         container.querySelector<HTMLButtonElement>('[data-testid="pipe-goto-motion"]')!.click();
       });
       await flush();
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!
+          .click();
+      });
+      await flush();
       const reverse = container.querySelectorAll<HTMLElement>('[aria-label="Reverse Values"]');
       expect(reverse).toHaveLength(1);
       expect(button(reverse[0]!, "Yes (true)").getAttribute("aria-pressed")).toBe("true");
-      const mode = container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!;
-      await act(async () => {
-        mode.value = "value";
-        mode.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      const speedMode = () =>
-        container.querySelector<HTMLSelectElement>('select[aria-label="Speed Mode"]')!.value;
-      expect(speedMode()).toBe("value");
+      await chooseSelectOption(container, "Speed Mode", "value");
+      const speedModeText = () =>
+        container
+          .querySelector<HTMLButtonElement>('button[role="combobox"][aria-label="Speed Mode"]')!
+          .textContent?.trim();
+      expect(speedModeText()).toContain("Follow data item");
       await act(async () => {
         controller.actions.undo();
       });
-      expect(speedMode()).toBe("fixed");
+      await flush();
+      expect(speedModeText()).toContain("Fixed speed");
       await act(async () => {
         controller.actions.redo();
       });
+      await flush();
       expect(controller.exportDocument().nodes[0]!.motion).toBeUndefined();
       await pick(1, "flow");
       expect(geometry()).toMatchObject({
@@ -635,15 +706,7 @@ describe("Device binding and realtime data", () => {
         flowSpeedBinding: { connectionId: "conn-a", deviceId: "meter", propertyId: "flow" },
       });
       expect(container.textContent).toContain("Plant A / Meter / Flow");
-      const selectMode = async (value: string) => {
-        const select = container.querySelector<HTMLSelectElement>(
-          'select[aria-label="Speed Mode"]',
-        )!;
-        select.value = value;
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      };
-      await act(() => selectMode("signed"));
-      await flush();
+      await chooseSelectOption(container, "Speed Mode", "signed");
       expect(geometry()).toMatchObject({
         flowSpeedMode: "signed",
         flowBinding: { deviceId: "pump" },
@@ -658,12 +721,13 @@ describe("Device binding and realtime data", () => {
         input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       };
       await act(async () => enterThreshold());
-      expect(geometry()).toMatchObject({ signedFlow: { start: 2, stop: 0, fullScale: 100 } });
-      await act(() => selectMode("value"));
       await flush();
+      expect(geometry()).toMatchObject({ signedFlow: { start: 2, stop: 0, fullScale: 100 } });
+      await chooseSelectOption(container, "Speed Mode", "value");
       await act(async () => {
         button(container, "Data sources").click();
       });
+      await flush();
       const panel = container.querySelector<HTMLElement>('[data-panel-view="data"]')!;
       const remove = panel.querySelector<HTMLButtonElement>('button[aria-label="Delete Plant A"]')!;
       expect(remove.disabled).toBe(true);
@@ -675,6 +739,7 @@ describe("Device binding and realtime data", () => {
       await act(async () => {
         button(container, "Clear").click();
       });
+      await flush();
       expect(panel.textContent).toContain("0 device bindings · 1 pipe binding");
       expect(panel.textContent).not.toContain("Direction · pump · on");
       expect(geometry()).not.toHaveProperty("flowBinding");
@@ -682,10 +747,12 @@ describe("Device binding and realtime data", () => {
       await act(async () => {
         button(container, "Clear").click();
       });
+      await flush();
       expect(remove.disabled).toBe(false);
       await act(async () => {
         controller.actions.undo();
       });
+      await flush();
       await act(async () => {
         controller.actions.createDataConnection({
           connection: readyConnection("conn-b", "Plant B", "https://b.test"),
@@ -696,12 +763,14 @@ describe("Device binding and realtime data", () => {
           request: null,
         });
       });
+      await flush();
       const speed = container.querySelector<HTMLElement>('[aria-label="Speed Mapping"]')!;
       expect(speed.textContent).toContain("Source unavailable");
       await act(async () => {
         button(speed, "Change").click();
       });
-      expect(speed.querySelector('select[aria-label="Data item"]')).toBeNull();
+      await flush();
+      expect(speed.querySelector('button[role="combobox"][aria-label="Data item"]')).toBeNull();
       expect(geometry()).toMatchObject({ flowSpeedBinding: { connectionId: "conn-a" } });
       const search = speed.querySelector<HTMLElement>(
         '[aria-label="Search by device name or ID"]',
@@ -709,14 +778,12 @@ describe("Device binding and realtime data", () => {
       await act(async () => {
         search.click();
       });
+      await flush();
       await act(async () => {
         speed.querySelector<HTMLElement>('[role="option"]')!.click();
       });
-      const nextField = speed.querySelector<HTMLSelectElement>('select[aria-label="Data item"]')!;
-      await act(async () => {
-        nextField.value = "on";
-        nextField.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      await flush();
+      await chooseSelectOption(speed, "Data item", "on");
       expect(geometry()).toMatchObject({
         flowSpeedBinding: { connectionId: "conn-b", deviceId: "pump", propertyId: "on" },
       });

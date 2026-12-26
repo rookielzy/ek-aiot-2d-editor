@@ -1,13 +1,12 @@
-import { RotationEditorContext } from "../components/RotationDrawer";
 import {
   CanvasSizeMode,
-  createRotationEditor,
   EditorSchemaVersion,
   createDefaultCanvasConfig,
   createEmptyDataSources,
   type EditorDocument,
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
+import { chooseShadcnSelectOption, settleUi } from "./shadcnTestHelpers";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -463,8 +462,15 @@ describe("panel control draft lifecycle", () => {
         <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
       </EditorControllerProvider>,
     );
-    const forward = findInput(container, "正向值");
-    const reverse = findInput(container, "反向值");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
+    });
+    const forward = container.querySelector<HTMLInputElement>(
+      '[role="group"][aria-label="正向值"] input',
+    )!;
+    const reverse = container.querySelector<HTMLInputElement>(
+      '[role="group"][aria-label="反向值"] input',
+    )!;
 
     await act(async () => {
       setNativeValue(reverse, "false, 0");
@@ -580,32 +586,28 @@ it.each([true, false])(
     });
     const { container } = await render(
       <EditorControllerProvider controller={controller}>
-        <RotationEditorContext.Provider value={createRotationEditor(() => {})}>
-          <NodePropertiesPanel editable={editable} messages={DEFAULT_REACT_EDITOR_MESSAGES} />
-        </RotationEditorContext.Provider>
+        <NodePropertiesPanel editable={editable} messages={DEFAULT_REACT_EDITOR_MESSAGES} />
       </EditorControllerProvider>,
     );
     const click = async (el: HTMLElement) => {
       await act(async () => el.click());
+      await settleUi(15);
     };
     const tab = (title: string) =>
       [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
         (t) => t.textContent?.trim() === title,
       )!;
     await click(tab("动效"));
-    const toggle = () =>
-      container.querySelector<HTMLInputElement>(
-        "[role=tabpanel]:not([hidden]) input[type=checkbox]",
-      )!;
-    expect(toggle().disabled).toBe(!editable);
+    const addBtn = container.querySelector<HTMLButtonElement>("[name=addMotion]")!;
+    expect(addBtn.disabled).toBe(!editable);
     if (editable) {
-      await click(container.querySelector<HTMLElement>("[name=addMotion]")!);
+      await click(addBtn);
       expect(container.querySelector("[name=motion-trace]")).toBeTruthy();
       await click(container.querySelector<HTMLElement>("[name=motion-flow]")!);
-      await click(toggle());
-      const speed = container.querySelector<HTMLInputElement>(
-        "[role=tabpanel]:not([hidden]) input[type=number]",
-      )!;
+      const toggle = () =>
+        container.querySelector<HTMLButtonElement>('[data-testid="motion-detail-toggle"]')!;
+      if (toggle().getAttribute("aria-checked") !== "true") await click(toggle());
+      const speed = container.querySelector<HTMLInputElement>('[data-testid="flow-speed-input"]')!;
       await act(async () => speed.focus());
       await act(async () => {
         setNativeValue(speed, "65");
@@ -615,23 +617,27 @@ it.each([true, false])(
         speed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       });
 
-      const style = container.querySelector<HTMLSelectElement>("[name=flowStyle]")!;
-      await act(async () => {
-        style.value = "glow";
-        style.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      await click(container.querySelector<HTMLElement>("[name=pathTrace]")!);
+      const styleTrigger = container.querySelector<HTMLButtonElement>(
+        '[data-testid="flow-style-select"]',
+      )!;
+      await chooseShadcnSelectOption(container, styleTrigger, "glow");
+
+      await click(container.querySelector<HTMLElement>('[data-testid="motion-detail-back"]')!);
+      await click(container.querySelector<HTMLElement>("[name=addMotion]")!);
+      await click(container.querySelector<HTMLElement>("[name=motion-trace]")!);
+
       await click(tab("数据"));
       expect(
         container.querySelector('[data-testid="pipe-data-summary-card"]')?.textContent,
       ).toContain("示意流动");
       expect(
         container.querySelector(
-          "[role=tabpanel]:not([hidden]) input[type=checkbox][name=flowEnabled]",
+          '[role=tabpanel]:not([hidden]) [data-testid="pipe-flow-style-section"]',
         ),
       ).toBeNull();
       await click(container.querySelector<HTMLElement>('[data-testid="pipe-goto-motion"]')!);
-      expect(toggle().checked).toBe(true);
+      await click(container.querySelector<HTMLElement>('[data-testid="motion-rule-open-flow"]')!);
+      expect(toggle().getAttribute("aria-checked")).toBe("true");
     }
     const saved = controller.exportDocument();
     const route = saved.nodes.find((n) => n.id === "route");
@@ -653,47 +659,113 @@ it.each([true, false])("edits local emphasis (editable %s)", async (editable) =>
   });
   const { container } = await render(
     <EditorControllerProvider controller={controller}>
-      <RotationEditorContext.Provider value={createRotationEditor(() => {})}>
-        <NodePropertiesPanel editable={editable} messages={DEFAULT_REACT_EDITOR_MESSAGES} />
-      </RotationEditorContext.Provider>
+      <NodePropertiesPanel editable={editable} messages={DEFAULT_REACT_EDITOR_MESSAGES} />
     </EditorControllerProvider>,
   );
   const click = async (el: HTMLElement) => {
     await act(async () => el.click());
+    await settleUi(15);
   };
   const tab = (title: string) =>
     [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
       (t) => t.textContent?.trim() === title,
     )!;
   await click(tab("动效"));
-  const select = container.querySelector<HTMLSelectElement>("[name=emphasis]")!;
-  expect(select.disabled).toBe(!editable);
-  const change = () => {
-    select.value = "blink";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-  await act(async () => change());
+  const addBtn = container.querySelector<HTMLButtonElement>("[name=addMotion]")!;
+  expect(addBtn.disabled).toBe(!editable);
+  if (editable) {
+    await click(addBtn);
+    await click(container.querySelector<HTMLElement>("[name=motion-emphasis]")!);
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[data-testid="emphasis-kind-select"]',
+    )!;
+    expect(trigger.disabled).toBe(false);
+    await chooseShadcnSelectOption(container, trigger, "blink");
+  }
   expect(controller.exportDocument().nodes[0]?.motion?.emphasis?.kind).toBe(
     editable ? "blink" : undefined,
   );
 });
 
-import { fanImages, verifyBitmap } from "../../../editor-core/src/__tests__/bitmapFixture";
-it("authors a bitmap fan", async () => {
+import { fanImages } from "../../../editor-core/src/__tests__/bitmapFixture";
+it("authors a bitmap fan via the secondary material resources dialog", async () => {
   const controller = createEditorController({
     initialDocument: createDocument([{ ...createRectNode("node-a"), type: "fan" }]),
     initialSession: { selectedNodeIds: ["node-a"], materials: fanImages },
   });
   const { container } = await render(
     <EditorControllerProvider controller={controller}>
-      <RotationEditorContext.Provider value={createRotationEditor(() => {})}>
-        <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
-      </RotationEditorContext.Provider>
+      <NodePropertiesPanel editable messages={DEFAULT_REACT_EDITOR_MESSAGES} />
     </EditorControllerProvider>,
   );
-  await verifyBitmap(container, async (el) => {
+  const click = async (el: HTMLElement) => {
     await act(async () => el.click());
+    await settleUi(15);
+  };
+  const control = (name: string) =>
+    container.querySelector<HTMLButtonElement | HTMLSelectElement>("[name=" + name + "]")!;
+
+  await click(
+    [...container.querySelectorAll<HTMLElement>("[role=tab]")].find(
+      (el) => el.textContent?.trim() === "动效",
+    )!,
+  );
+  await click(control("addMotion"));
+  expect(control("motion-marker")).toBeTruthy();
+  expect(control("motion-bitmapRotation")).toBeNull();
+  expect(control("bitmapOpen")).toBeNull();
+  expect(control("versionOpen")).toBeNull();
+  await click(control("addMotion"));
+  await click(
+    container.querySelector<HTMLElement>('[data-testid="motion-material-assets-trigger"]')!,
+  );
+  expect(container.textContent).toContain("GIF / 动态 WebP 仅显示静态封面");
+  await click(control("versionOpen"));
+  expect((control("versionPublish") as HTMLButtonElement).disabled).toBe(true);
+  await click(control("versionCancel"));
+  await click(control("bitmapOpen"));
+  expect((control("bitmapApply") as HTMLButtonElement).disabled).toBe(true);
+  await click(control("bitmapCancel"));
+  expect(control("bitmapApply")).toBeNull();
+  await click(control("bitmapOpen"));
+  for (const [role, type] of Object.entries({ base: "back", blade: "wheel", cover: "front" })) {
+    const select = control("bitmap-" + role) as HTMLSelectElement;
+    await act(async () => {
+      setNativeValue(select, type);
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  const blade = control("bitmap-blade") as HTMLSelectElement;
+  await act(async () => {
+    setNativeValue(blade, "fan");
+    blade.dispatchEvent(new Event("change", { bubbles: true }));
   });
+  expect((control("bitmapApply") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => {
+    setNativeValue(blade, "wheel");
+    blade.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await click(control("bitmapUp-cover"));
+  await click(control("bitmapApply"));
+  await click(control("frameOpen"));
+  expect((control("frameApply") as HTMLButtonElement).disabled).toBe(true);
+  for (const type of ["front", "back"]) {
+    const srcSelect = control("frameSource") as HTMLSelectElement;
+    await act(async () => {
+      setNativeValue(srcSelect, type);
+      srcSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click(control("frameAdd"));
+  }
+  await click(control("frameApply"));
+  await act(async () => {
+    container
+      .querySelector<HTMLElement>('[data-testid="motion-material-assets-dialog"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await settleUi(15);
+  await click(control("addMotion"));
+  expect(control("motion-bitmapRotation")).toBeTruthy();
   expect(controller.exportDocument().nodes[0]?.frameAsset).toMatchObject({
     types: ["front", "back"],
     end: 1,

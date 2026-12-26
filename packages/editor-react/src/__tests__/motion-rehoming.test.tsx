@@ -333,8 +333,20 @@ describe("React Ticket 03 — Canvas Purpose Rehoming & Toolbar Badge", () => {
       });
       await flushUi();
 
-      // Purpose select must NOT exist in RotationPanel
+      // Purpose select must NOT exist in Motion tab
       expect(ui.shell.querySelector('select[name="purpose"]')).toBeNull();
+
+      // Add illustrative rotation via Command Picker -> drills into rotation detail
+      await act(async () => {
+        ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-add-trigger"]')!.click();
+      });
+      await flushUi();
+      await act(async () => {
+        ui.shell
+          .querySelector<HTMLButtonElement>('[data-testid="motion-choice-rotation"]')!
+          .click();
+      });
+      await flushUi();
 
       // Under default "monitoring" purpose, blocked-illustration notice + shortcut button is shown
       const notice = ui.shell.querySelector<HTMLElement>(
@@ -381,11 +393,15 @@ describe("React Ticket 03 — Canvas Purpose Rehoming & Toolbar Badge", () => {
       expect(ui.shell.querySelector('select[name="purpose"]')).toBeNull();
       expect(ui.shell.querySelector('[data-testid="illustration-blocked-notice"]')).toBeNull();
 
-      // Adding local emphasis triggers the blocked-illustration notice on emphasis panel
-      const emphasisSelect = ui.shell.querySelector<HTMLSelectElement>('select[name="emphasis"]')!;
+      // Adding local emphasis via Command Picker triggers the blocked-illustration notice on emphasis detail
       await act(async () => {
-        emphasisSelect.value = "glow";
-        emphasisSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-add-trigger"]')!.click();
+      });
+      await flushUi();
+      await act(async () => {
+        ui.shell
+          .querySelector<HTMLButtonElement>('[data-testid="motion-choice-emphasis"]')!
+          .click();
       });
       await flushUi();
       expect(ui.shell.querySelector('[data-notice-scope="emphasis"]')).not.toBeNull();
@@ -671,15 +687,25 @@ describe("React Ticket 03 — Pipe & Connection Route Data vs Motion Tab Divisio
       await flushUi();
       expect(findTab(ui.shell, "样式")?.getAttribute("aria-selected")).toBe("true");
 
-      // Configured pipe defaults to Motion tab
+      // Configured pipe defaults to Motion tab with flow rule card; drilling in opens PipeFlowRuleEditor
       await act(async () => {
         ui.controller.actions.setSelectedNodeIds(["pipe-flow"]);
       });
       await flushUi();
       expect(findTab(ui.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
-      expect(ui.shell.querySelector('input[name="flowEnabled"]')).not.toBeNull();
+      expect(ui.shell.querySelector('[data-testid="motion-rule-card-flow"]')).not.toBeNull();
+      await act(async () => {
+        ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
+      });
+      await flushUi();
+      expect(ui.shell.querySelector('[data-testid="pipe-flow-style-section"]')).not.toBeNull();
+      expect(
+        ui.shell
+          .querySelector<HTMLButtonElement>('[data-testid="motion-detail-toggle"]')
+          ?.getAttribute("aria-checked"),
+      ).toBe("true");
 
-      // Switch to Data tab: must NOT render full PipeDataPanel, must render compact summary card
+      // Switch to Data tab: must NOT render PipeFlowRuleEditor, must render compact summary card
       await act(async () => {
         findTab(ui.shell, "数据")!.click();
       });
@@ -687,7 +713,7 @@ describe("React Ticket 03 — Pipe & Connection Route Data vs Motion Tab Divisio
       const visibleTabPanel = ui.shell.querySelector<HTMLElement>(
         '.ek-node-tabs [role="tabpanel"]:not([hidden])',
       )!;
-      expect(visibleTabPanel.querySelector('input[name="flowEnabled"]')).toBeNull();
+      expect(visibleTabPanel.querySelector('[data-testid="pipe-flow-style-section"]')).toBeNull();
 
       const summary = visibleTabPanel.querySelector<HTMLElement>(
         '[data-testid="pipe-data-summary-card"]',
@@ -710,7 +736,7 @@ describe("React Ticket 03 — Pipe & Connection Route Data vs Motion Tab Divisio
       });
       await flushUi();
       expect(findTab(ui.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
-      expect(ui.shell.querySelector('input[name="flowEnabled"]')).not.toBeNull();
+      expect(ui.shell.querySelector('[data-testid="motion-rule-card-flow"]')).not.toBeNull();
 
       // Jump button still navigates in read-only mode, while flow controls stay disabled in Motion tab
       await ui.setReadOnly(true);
@@ -727,9 +753,13 @@ describe("React Ticket 03 — Pipe & Connection Route Data vs Motion Tab Divisio
       });
       await flushUi();
       expect(findTab(ui.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
-      expect(ui.shell.querySelector<HTMLInputElement>('input[name="flowEnabled"]')!.disabled).toBe(
-        true,
-      );
+      await act(async () => {
+        ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
+      });
+      await flushUi();
+      expect(
+        ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-detail-toggle"]')!.disabled,
+      ).toBe(true);
     } finally {
       await ui.dispose();
     }
@@ -755,7 +785,7 @@ describe("React Ticket 03 — Pipe & Connection Route Data vs Motion Tab Divisio
       expect(summary!.textContent).toContain("未启用流动");
       expect(
         uiPlain.shell.querySelector(
-          '.ek-node-tabs [role="tabpanel"]:not([hidden]) input[name="flowEnabled"]',
+          '.ek-node-tabs [role="tabpanel"]:not([hidden]) [data-testid="pipe-flow-style-section"]',
         ),
       ).toBeNull();
 
@@ -765,12 +795,28 @@ describe("React Ticket 03 — Pipe & Connection Route Data vs Motion Tab Divisio
       await flushUi();
       expect(findTab(uiPlain.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
 
-      // Enabling flow in Motion tab writes directly to geometryData.flowEnabled (ADR-0086)
-      const toggle = uiPlain.shell.querySelector<HTMLInputElement>('input[name="flowEnabled"]')!;
+      // Add flow via Command Picker, then enable flow via detail header Switch -> writes geometryData.flowEnabled (ADR-0086)
       await act(async () => {
-        toggle.click();
+        uiPlain.shell
+          .querySelector<HTMLButtonElement>('[data-testid="motion-add-trigger"]')!
+          .click();
       });
       await flushUi();
+      await act(async () => {
+        uiPlain.shell
+          .querySelector<HTMLButtonElement>('[data-testid="motion-choice-flow"]')!
+          .click();
+      });
+      await flushUi();
+      const toggle = uiPlain.shell.querySelector<HTMLButtonElement>(
+        '[data-testid="motion-detail-toggle"]',
+      )!;
+      if (toggle.getAttribute("aria-checked") !== "true") {
+        await act(async () => {
+          toggle.click();
+        });
+        await flushUi();
+      }
       expect(
         uiPlain.controller.exportDocument().nodes.find((n) => n.id === "route-1")?.geometryData
           ?.flowEnabled,

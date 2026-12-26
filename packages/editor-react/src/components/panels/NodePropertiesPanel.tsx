@@ -1,45 +1,34 @@
-import { RangeFillPanel } from "./node/RangeFillPanel";
-import { MechanicalPanel } from "./node/MechanicalPanel";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
-  hasConfiguredPipeFlow,
-  mechanicalKinds,
-  fillKinds,
-  supportsTrace,
-} from "@ek-aiot/2d-editor-core";
-import { EmphasisPanel } from "./node/EmphasisPanel";
-import { PathEffectPanel } from "./node/PathEffectPanel";
-import { MotionPicker } from "./MotionPicker";
-import { supportsBodyTransform } from "@ek-aiot/2d-editor-core";
-import {
-  getNodeDeviceBinding,
-  type SelectedBindingTarget,
   fallbackRenderTypeForNodeType,
+  getNodeDeviceBinding,
+  hasConfiguredPipeFlow,
   requiresMaterialDefinition,
-  type DeepReadonly,
+  supportsBodyTransform,
   type ConnectionPortCatalog,
   type ConnectionPortEditTarget,
+  type DeepReadonly,
   type MaterialRenderType,
+  type MotionRequest,
   type NodeInstance,
+  type SelectedBindingTarget,
 } from "@ek-aiot/2d-editor-core";
 
-import { MotionNavigation } from "../RotationDrawer";
-import { useRef, useContext, useState, useEffect } from "react";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
-import { ConnectionPortsPanel } from "./node/ConnectionPortsPanel";
-import { mountCustomEffectForm } from "@ek-aiot/2d-editor-core";
-import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
+import { useEditorSnapshot } from "../../hooks/useEditorController";
 import type { ReactEditorMessages } from "../../i18n/messages";
-import { RotationPanel } from "./node/RotationPanel";
+import { MotionNavigation } from "../../motionNavigation";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { MultiSelectionPanel } from "./MultiSelectionPanel";
+import { NodeMotionPanel } from "./motion/NodeMotionPanel";
+import { ConnectionPortsPanel } from "./node/ConnectionPortsPanel";
+import { ConnectionRoutePanel } from "./node/ConnectionRoutePanel";
 import { NodeAppearancePanel } from "./node/NodeAppearancePanel";
 import { NodeBusinessPanel } from "./node/NodeBusinessPanel";
 import { NodeGeometryPanel } from "./node/NodeGeometryPanel";
 import { NodeIdentityPanel } from "./node/NodeIdentityPanel";
-import { PipeDataPanel } from "./node/PipeDataPanel";
 import { PipeDataSummaryCard } from "./node/PipeDataSummaryCard";
 import { PipeStylePanel } from "./node/PipeStylePanel";
 import { VisualConnectionPromotionPanel } from "./node/VisualConnectionPromotionPanel";
-import { ConnectionRoutePanel } from "./node/ConnectionRoutePanel";
 import { HelperText, PanelCard, PanelSectionTitle } from "./panelShared";
 
 export type NodePropertiesPanelProps = {
@@ -90,25 +79,49 @@ function NodeTabs({
     if (selectedBinding?.nodeId === node.id) setActiveTab("data");
   }, [selectedBinding, node.id]);
   useEffect(() => {
-    if (activeTab !== "style" && connectionPortEditTarget?.nodeId === node.id)
+    if (activeTab !== "style" && connectionPortEditTarget?.nodeId === node.id) {
       onConnectionPortEditTargetChange(null);
+    }
   }, [activeTab, connectionPortEditTarget, node.id, onConnectionPortEditTargetChange]);
+
   const bindingRef = useRef<HTMLDivElement>(null);
   const nav = useContext(MotionNavigation);
   const request = nav?.request?.nodeId === node.id ? nav.request : undefined;
-  const [shortcut, setShortcut] = useState<typeof request>();
+  const [shortcut, setShortcut] = useState<MotionRequest | undefined>(undefined);
+
+  const navRef = useRef(nav);
+  navRef.current = nav;
+
+  const consumeMotionShortcut = useCallback(() => {
+    setShortcut(undefined);
+    navRef.current?.clearRequest?.();
+  }, []);
+
+  const bindDevice = useCallback(() => {
+    setActiveTab("data");
+    queueMicrotask(() => bindingRef.current?.focus());
+  }, []);
+
   useEffect(() => {
-    if (activeTab !== "motion") setShortcut(undefined);
-  }, [activeTab]);
+    if (activeTab !== "motion") {
+      setShortcut(undefined);
+      if (navRef.current?.isolatedPreview?.nodeId === node.id) {
+        navRef.current.setIsolatedPreview?.(null);
+      }
+    }
+  }, [activeTab, node.id]);
+
   useEffect(() => {
     if (request) {
       setActiveTab("motion");
       setShortcut(request.locate ? undefined : request);
     }
   }, [request]);
+
   const supportsFlow = isRoute || renderType === "pipe_path";
-  const showMotionTab = supportsFlow || (renderType && supportsBodyTransform(node.type));
+  const showMotionTab = supportsFlow || Boolean(renderType && supportsBodyTransform(node.type));
   const common = { node, editable, messages };
+
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="ek-node-tabs">
       <TabsList aria-label={messages.sidebar.title}>
@@ -118,120 +131,83 @@ function NodeTabs({
         <TabsTrigger value="style" onClick={() => setActiveTab("style")}>
           {messages.sidebar.styleTab}
         </TabsTrigger>
-        {showMotionTab && (
+        {showMotionTab ? (
           <TabsTrigger value="motion" onClick={() => setActiveTab("motion")}>
             {messages.sidebar.motionTab}
           </TabsTrigger>
-        )}
+        ) : null}
       </TabsList>
-      {showMotionTab && (
-        <TabsContent value="motion" className="ek-property-stack">
-          {node.motion?.rotation || node.motion?.styles?.length ? (
-            <button
-              type="button"
-              className="text-blue-700"
-              name="inspectRule"
-              onClick={() => nav?.inspect?.(node.id)}
-            >
-              {messages.sidebar.rotationFeedback.inspectRules}
-            </button>
-          ) : null}
-          {editable && (
-            <MotionPicker
-              {...common}
+      {showMotionTab ? (
+        <TabsContent
+          value="motion"
+          forceMount
+          hidden={activeTab !== "motion"}
+          className="ek-property-stack"
+        >
+          {activeTab === "motion" ? (
+            <NodeMotionPanel
+              key={node.id}
+              node={node}
+              editable={editable}
               request={shortcut}
-              onBind={() => {
-                setActiveTab("data");
-                queueMicrotask(() => bindingRef.current?.focus());
-              }}
+              messages={messages}
+              onBind={bindDevice}
+              onRequestConsumed={consumeMotionShortcut}
             />
-          )}
-          {supportsFlow ? (
-            <PipeDataPanel {...common} />
-          ) : (
-            <RotationPanel key={JSON.stringify([editable, node.motion?.rotation])} {...common} />
-          )}
-          <CustomEffectPanel {...common} />
-          {mechanicalKinds(node.type).length > 0 && (
-            <MechanicalPanel
-              key={JSON.stringify([
-                "mechanical",
-                node.id,
-                node.type,
-                node.motion?.mechanical,
-                editable,
-              ])}
-              {...common}
-            />
-          )}
-          {fillKinds(node.type).length > 0 && (
-            <RangeFillPanel
-              key={JSON.stringify([node.id, node.type, node.motion?.rangeFill, editable])}
-              {...common}
-            />
-          )}
-          {supportsBodyTransform(node.type) && <EmphasisPanel {...common} />}
-          {supportsTrace(node.type) && <PathEffectPanel {...common} trace />}
+          ) : null}
         </TabsContent>
-      )}
-      <TabsContent value="data" className="ek-property-stack">
-        {supportsFlow ? (
-          <PipeDataSummaryCard
-            node={node}
-            messages={messages}
-            onOpenMotion={() => setActiveTab("motion")}
-          />
-        ) : (
-          <div ref={bindingRef} tabIndex={-1}>
-            <NodeBusinessPanel {...common} selectedBinding={selectedBinding ?? null} />
-          </div>
-        )}
+      ) : null}
+      <TabsContent
+        value="data"
+        forceMount
+        hidden={activeTab !== "data"}
+        className="ek-property-stack"
+      >
+        {activeTab === "data" ? (
+          supportsFlow ? (
+            <PipeDataSummaryCard
+              node={node}
+              messages={messages}
+              onOpenMotion={() => setActiveTab("motion")}
+            />
+          ) : (
+            <div ref={bindingRef} tabIndex={-1}>
+              <NodeBusinessPanel {...common} selectedBinding={selectedBinding ?? null} />
+            </div>
+          )
+        ) : null}
       </TabsContent>
-      <TabsContent value="style" className="ek-property-stack">
-        {isRoute ? (
-          <ConnectionRoutePanel {...common} />
-        ) : (
-          <>
-            {renderType === "pipe_path" ? <PipeStylePanel {...common} /> : null}
-            {node.type === "pipe_path" ? <VisualConnectionPromotionPanel {...common} /> : null}
-            <NodeAppearancePanel {...common} renderType={renderType} />
-            <NodeGeometryPanel {...common} renderType={renderType} />
-            {renderType !== "pipe_path" ? (
-              <ConnectionPortsPanel
-                {...common}
-                connectionPortCatalog={connectionPortCatalog}
-                editTarget={connectionPortEditTarget}
-                onEditTargetChange={onConnectionPortEditTargetChange}
-              />
-            ) : null}
-          </>
-        )}
+      <TabsContent
+        value="style"
+        forceMount
+        hidden={activeTab !== "style"}
+        className="ek-property-stack"
+      >
+        {activeTab === "style" ? (
+          isRoute ? (
+            <ConnectionRoutePanel {...common} />
+          ) : (
+            <>
+              {renderType === "pipe_path" ? <PipeStylePanel {...common} /> : null}
+              {node.type === "pipe_path" ? <VisualConnectionPromotionPanel {...common} /> : null}
+              <NodeAppearancePanel {...common} renderType={renderType} />
+              <NodeGeometryPanel {...common} renderType={renderType} />
+              {renderType !== "pipe_path" ? (
+                <ConnectionPortsPanel
+                  {...common}
+                  connectionPortCatalog={connectionPortCatalog}
+                  editTarget={connectionPortEditTarget}
+                  onEditTargetChange={onConnectionPortEditTargetChange}
+                />
+              ) : null}
+            </>
+          )
+        ) : null}
       </TabsContent>
     </Tabs>
   );
 }
 
-function CustomEffectPanel({
-  node,
-  editable,
-  messages,
-}: import("./node/NodeIdentityPanel").NodeIdentityPanelProps) {
-  const root = useRef<HTMLDivElement>(null);
-  const { actions } = useEditorController();
-  useEffect(
-    () =>
-      mountCustomEffectForm(
-        root.current!,
-        node.type,
-        node.motion?.custom,
-        messages.sidebar.rotationFeedback,
-        editable,
-        (rule) => actions.setCustomEffect(node.id, rule),
-      ),
-    [node.id, node.type, node.motion?.custom, editable, messages, actions],
-  );
-  return <div ref={root} />;
-}
 export function NodePropertiesPanel(props: NodePropertiesPanelProps) {
   const { editable, messages } = props;
   const snapshot = useEditorSnapshot();

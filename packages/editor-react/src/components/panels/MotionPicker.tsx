@@ -1,164 +1,236 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import {
-  mountVersionEditor,
-  mountBitmapEditor,
-  mountSvgPartEditor,
-  resolvePartMaterial as partMaterial,
+  createDefaultMotionRule,
+  motionPickerCatalog,
+  resolveImpeller,
+  resolvePartMaterial,
+  type DeepReadonly,
+  type MotionPickerCatalogItem,
+  type MotionRequest,
+  type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
-import { useState, useLayoutEffect, useRef, useContext } from "react";
-import { motionChoices, getNodeDeviceBinding, type MotionChoice } from "@ek-aiot/2d-editor-core";
+
 import { useEditorController, useEditorSnapshot } from "../../hooks/useEditorController";
-import { MotionNavigation, RotationEditorContext } from "../RotationDrawer";
-import type { NodeIdentityPanelProps } from "./node/NodeIdentityPanel";
+import type { ReactEditorMessages } from "../../i18n/messages";
+import { useMotionNavigation } from "../../motionNavigation";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "../ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import {
+  applyDefaultMotionRuleToStore,
+  resolveMotionChoiceAnimation,
+  resolveMotionChoiceIcon,
+} from "./motion/motionUiHelpers";
+
+export interface MotionPickerProps {
+  node: DeepReadonly<NodeInstance>;
+  editable?: boolean;
+  request?: MotionRequest;
+  variant?: "primary" | "compact";
+  messages: ReactEditorMessages;
+  onSelectRule: (ruleId: string) => void;
+  onRequestConsumed?: () => void;
+}
 
 export function MotionPicker({
   node,
-  messages,
-  onBind,
+  editable = true,
   request,
-}: NodeIdentityPanelProps & {
-  onBind: () => void;
-  request?: import("@ek-aiot/2d-editor-core").MotionRequest;
-}) {
-  const editor = useContext(RotationEditorContext)!;
+  variant = "compact",
+  messages,
+  onSelectRule,
+  onRequestConsumed,
+}: MotionPickerProps) {
+  const controller = useEditorController();
+  const snapshot = useEditorSnapshot();
+  const nav = useMotionNavigation();
+  const locale = nav?.locale ?? (nav?.english ? "en-US" : "zh-CN");
+  const mp = messages.motionPanel;
   const labels = messages.sidebar.rotationFeedback;
-  const bound = getNodeDeviceBinding(useEditorSnapshot().document, node.id);
-  const [open, setOpen] = useState(!!request);
+
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const root = useRef<HTMLDivElement>(null);
-  const materials = useEditorSnapshot().materials;
-  const source = materials.find((m) => m.type === node.type);
-  const material = partMaterial(node, source, materials);
-  const partRoot = useRef<HTMLDivElement>(null);
-  const { actions } = useEditorController();
-  const english = !!useContext(MotionNavigation)?.english;
-  useLayoutEffect(() => {
-    if (!open || !partRoot.current) return;
-    return mountSvgPartEditor(partRoot.current, english, node, source, (part) =>
-      actions.setSvgPart(node.id, part),
-    );
-  }, [open, english, node, source, actions, material?.impeller?.partId]);
-  const versionRoot = useRef<HTMLDivElement>(null);
-  const publisher = useContext(MotionNavigation)?.publisher;
-  const nodes = useEditorSnapshot().document.nodes;
-  useLayoutEffect(() => {
-    if (open && versionRoot.current)
-      return mountVersionEditor(
-        versionRoot.current,
-        english,
+  const pendingPropertyIdRef = useRef<string | undefined>(undefined);
+  const popoverBodyRef = useRef<HTMLDivElement | null>(null);
+  const triggerWrapRef = useRef<HTMLSpanElement | null>(null);
+
+  const sourceMaterial = useMemo(
+    () => snapshot.materials.find((material) => material.type === node.type),
+    [snapshot.materials, node.type],
+  );
+  const resolvedMaterial = useMemo(
+    () => resolvePartMaterial(node, sourceMaterial, snapshot.materials),
+    [node, sourceMaterial, snapshot.materials],
+  );
+  const resolvedImpeller = useMemo(
+    () => resolveImpeller(node, resolvedMaterial),
+    [node, resolvedMaterial],
+  );
+
+  const catalog = useMemo(
+    () =>
+      motionPickerCatalog({
         node,
-        nodes,
-        materials,
-        publisher,
-        (command) => actions.execute(command),
-      );
-  }, [open, english, node, nodes, materials, publisher, actions]);
-  const bitmapRoot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (open && bitmapRoot.current)
-      return mountBitmapEditor(
-        bitmapRoot.current,
-        english,
-        node,
-        materials,
-        (layers) => actions.setBitmapLayers(node.id, layers),
-        (asset) => actions.setFrameAsset(node.id, asset),
-      );
-  }, [open, english, node, materials, actions]);
-  const groups = motionChoices(node.type, query, labels, material?.impeller, material?.valveHandle);
-  useLayoutEffect(() => {
-    if (request) {
-      setOpen(true);
-      setQuery("");
-      root.current?.querySelector("input")?.focus();
-    }
-  }, [request]);
-  useLayoutEffect(() => {
-    if (open) root.current?.querySelector("input")?.focus();
-  }, [open]);
-  function choose(choice: MotionChoice) {
-    setOpen(false);
-    const selector = editor.picker.start(
-      choice,
-      node.id,
-      node.motion?.rotation,
-      request?.propertyId,
-      material?.impeller,
-      material?.valveHandle,
-    );
-    if (!selector) return;
-    const panel = root.current?.closest('[role="tabpanel"]');
-    queueMicrotask(() =>
-      (
-        panel?.querySelector<HTMLElement>("[name=continueTransform]") ??
-        Array.from(panel?.querySelectorAll<HTMLElement>(selector) ?? []).pop()
-      )?.focus(),
-    );
+        document: snapshot.document,
+        materials: snapshot.materials,
+        material: resolvedMaterial,
+        locale,
+      }),
+    [node, snapshot.document, snapshot.materials, resolvedMaterial, locale],
+  );
+
+  function focusSearchInput(): void {
+    queueMicrotask(() => {
+      const input =
+        popoverBodyRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]');
+      input?.focus();
+    });
   }
+
+  function closePicker(): void {
+    setOpen(false);
+    queueMicrotask(() => {
+      triggerWrapRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    });
+  }
+
+  useEffect(() => {
+    if (open) {
+      focusSearchInput();
+    } else {
+      setQuery("");
+      pendingPropertyIdRef.current = undefined;
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!editable) setOpen(false);
+  }, [editable]);
+
+  useEffect(() => {
+    if (request && !request.locate && editable && request.nodeId === node.id) {
+      pendingPropertyIdRef.current = request.propertyId;
+      setOpen(true);
+      onRequestConsumed?.();
+    }
+  }, [request, editable, node.id, onRequestConsumed]);
+
+  function choose(item: MotionPickerCatalogItem): void {
+    if (!editable) return;
+    const propertyId = pendingPropertyIdRef.current ?? request?.propertyId;
+    setOpen(false);
+
+    if (item.singleton && item.configured && item.existingRuleId) {
+      onSelectRule(item.existingRuleId);
+      return;
+    }
+
+    const created = createDefaultMotionRule(item.choice, {
+      node,
+      document: snapshot.document,
+      materials: snapshot.materials,
+      material: resolvedMaterial,
+      propertyId,
+      locale,
+    });
+    if (!created) return;
+
+    applyDefaultMotionRuleToStore(controller.actions, node.id, created);
+    onSelectRule(created.targetRuleId);
+  }
+
   return (
-    <div
-      ref={root}
-      className="ek-motion-picker"
-      onKeyDown={(e) => {
-        if (open && e.key === "Escape") {
-          e.stopPropagation();
-          setOpen(false);
-          root.current?.querySelector("button")?.focus();
-        }
-      }}
-    >
-      <button
-        type="button"
-        name="addMotion"
-        aria-expanded={open}
-        onClick={() => {
-          setQuery("");
-          setOpen(!open);
-        }}
-      >
-        {labels.addMotion}
-      </button>
-      {open && (
-        <>
-          <input
-            type="search"
-            name="motionSearch"
-            aria-label={labels.searchMotion}
-            placeholder={labels.searchMotion}
-            value={query}
-            onChange={(e) => setQuery(e.currentTarget.value)}
-          />
-          {!groups.length && <span role="status">{labels.noMotion}</span>}
-          {groups.map((group) => (
-            <div key={group.title}>
-              {group.title && <strong>{group.title}</strong>}
-              {group.items.map((choice) => (
-                <button
-                  type="button"
-                  key={choice}
-                  name={"motion-" + choice}
-                  onClick={() => choose(choice)}
-                >
-                  <i aria-hidden="true" data-motion={choice} />
-                  {labels[choice]}
-                  {choice === "svgRotation" && " · " + material?.impeller?.svg?.name}
-                </button>
-              ))}
-            </div>
-          ))}
-          <div className="ek-svg-import break-all" ref={versionRoot} />
-          <div className="ek-svg-import" ref={bitmapRoot} />
-          {!material?.impeller &&
-            !material?.valveHandle &&
-            node.type !== "rect" &&
-            !node.geometryData && <small>{labels.missingPart}</small>}
-          {!material?.impeller && <div className="ek-svg-import" ref={partRoot} />}
-          {!bound && !node.geometryData && (
-            <button type="button" name="motionBind" onClick={onBind}>
-              {labels.bindMotion}
-            </button>
-          )}
-        </>
-      )}
-    </div>
+    <Popover open={open} onOpenChange={setOpen}>
+      <span ref={triggerWrapRef} className="inline-flex">
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            name="addMotion"
+            data-testid="motion-add-trigger"
+            data-ek-ui-control=""
+            variant={variant === "primary" ? "default" : "outline"}
+            size="sm"
+            disabled={!editable || !catalog.available}
+            aria-expanded={open}
+          >
+            <Plus size={14} aria-hidden="true" />
+            <span>{mp.addMotionAction}</span>
+          </Button>
+        </PopoverTrigger>
+      </span>
+      {editable && catalog.available ? (
+        <PopoverContent
+          className="ek-motion-picker-popover"
+          align="end"
+          sideOffset={6}
+          data-testid="motion-picker-popover"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            focusSearchInput();
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <div ref={popoverBodyRef}>
+            <Command value={query} onValueChange={setQuery} onEscape={closePicker}>
+              <CommandInput
+                name="motionSearch"
+                data-testid="motion-picker-search"
+                placeholder={mp.searchPlaceholder}
+                aria-label={labels.searchMotion}
+              />
+              <CommandList>
+                <CommandEmpty data-testid="motion-picker-empty">{mp.noMatchingMotion}</CommandEmpty>
+                {catalog.groups.map((group) => (
+                  <CommandGroup key={group.id} heading={group.title} data-picker-group={group.id}>
+                    {group.items.map((item) => {
+                      const IconComponent = resolveMotionChoiceIcon(item.choice);
+                      return (
+                        <CommandItem
+                          key={item.choice}
+                          value={item.choice}
+                          label={item.label}
+                          keywords={item.keywords}
+                          name={`motion-${item.choice}`}
+                          data-motion-choice={item.choice}
+                          data-testid={`motion-choice-${item.choice}`}
+                          onSelect={() => choose(item)}
+                        >
+                          <span className="ek-motion-picker-item-icon" aria-hidden="true">
+                            <IconComponent
+                              size={14}
+                              data-motion-anim={resolveMotionChoiceAnimation(item.choice)}
+                            />
+                          </span>
+                          <span className="ek-motion-picker-item-label">
+                            {item.label}
+                            {item.choice === "svgRotation" && resolvedImpeller?.svg?.name
+                              ? ` · ${resolvedImpeller.svg.name}`
+                              : null}
+                          </span>
+                          {item.singleton && item.configured ? (
+                            <Badge variant="secondary" data-testid="motion-picker-configured-badge">
+                              {mp.configuredBadge}
+                            </Badge>
+                          ) : null}
+                        </CommandItem>
+                      );
+                    })}
+                  </CommandGroup>
+                ))}
+              </CommandList>
+            </Command>
+          </div>
+        </PopoverContent>
+      ) : null}
+    </Popover>
   );
 }

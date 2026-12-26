@@ -302,56 +302,6 @@ export function createMotionPicker(
   };
 }
 
-/** The stage dispatches only after a right click has been distinguished from a pan. */
-export function attachMotionMenu(
-  button: HTMLButtonElement,
-  available: (id: string) => boolean,
-  open: (id: string) => void,
-) {
-  const canvas = button.closest("main")!;
-  const native = typeof button.showPopover === "function";
-  if (!native) button.hidden = true;
-  function dismiss() {
-    if (native) button.hidePopover();
-    else button.hidden = true;
-  }
-  function escape(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      dismiss();
-      canvas.closest<HTMLElement>(".ek-shell")?.focus();
-    }
-  }
-
-  function show(event: Event) {
-    if (!(event instanceof CustomEvent)) return;
-    const { nodeId, x, y } = event.detail as { nodeId: string; x: number; y: number };
-    if (!available(nodeId)) return;
-    button.dataset.target = nodeId;
-    if (native) button.showPopover();
-    else button.hidden = false;
-    const box = canvas.getBoundingClientRect();
-    button.style.left = Math.max(box.left, Math.min(x, box.right - button.offsetWidth)) + "px";
-    button.style.top = Math.max(box.top, Math.min(y, box.bottom - button.offsetHeight)) + "px";
-    button.focus();
-  }
-  function choose() {
-    dismiss();
-    const target = button.dataset.target;
-    if (target && available(target)) open(target);
-  }
-  canvas.addEventListener("ek-node-context", show);
-  button.addEventListener("click", choose);
-  button.addEventListener("keydown", escape);
-  if (!native) button.addEventListener("blur", dismiss);
-  return () => {
-    canvas.removeEventListener("ek-node-context", show);
-    button.removeEventListener("click", choose);
-    button.removeEventListener("keydown", escape);
-    button.removeEventListener("blur", dismiss);
-  };
-}
-
 export type MotionPickerChoice = MotionChoice | "travel" | "events" | "custom";
 
 export interface MotionPickerCatalogContext {

@@ -37,6 +37,8 @@ import {
   type SimulationScenario,
   createSetCanvasPurposeCommand,
   createSetStyleRulesCommand,
+  createSetMotionEventsCommand,
+  type MotionEventRule,
   type StyleRule,
   createSetBodyTransformCommand,
   createSetEmphasisCommand,
@@ -247,6 +249,12 @@ export type EditorControllerActions = {
   saveScenario: (scenario: SimulationScenario) => CommandResult;
   setCanvasPurpose: (purpose: CanvasPurpose) => CommandResult;
   setStyleRules: (id: string, rules: StyleRule[]) => CommandResult;
+  setMotionEvents: (id: string, events: readonly MotionEventRule[]) => CommandResult;
+  executeMotionCommand: (
+    command: DocumentCommand,
+    options?: CommandManagerExecuteOptions,
+  ) => CommandResult;
+  copyMotion: (command: DocumentCommand, options?: CommandManagerExecuteOptions) => CommandResult;
   setEmphasis: (
     id: string,
     rule: import("@ek-aiot/2d-editor-core").Emphasis | null,
@@ -929,6 +937,16 @@ export function createEditorController(
       executeCreatedCommand(() => createSetCanvasPurposeCommand(purpose)),
     setStyleRules: (id, rules) =>
       executeCreatedCommand(() => createSetStyleRulesCommand(id, rules)),
+    setMotionEvents: (id, events) =>
+      executeCreatedCommand(() => createSetMotionEventsCommand(id, events)),
+    executeMotionCommand: (command, executeOptions) => {
+      if (!draftCommitPending) cancelAllPreviews();
+      return facade.execute(command, executeOptions);
+    },
+    copyMotion: (command, executeOptions) => {
+      if (!draftCommitPending) cancelAllPreviews();
+      return facade.execute(command, executeOptions);
+    },
     setEmphasis: (id, rule) => executeCreatedCommand(() => createSetEmphasisCommand(id, rule)),
     setTrace: (id, rule) => executeCreatedCommand(() => createSetTraceCommand(id, rule)),
     setCustomEffect: (id, rule) =>

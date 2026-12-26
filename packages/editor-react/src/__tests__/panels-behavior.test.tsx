@@ -871,12 +871,20 @@ describe("React sidebar panels behavior", () => {
     const goMotion = container.querySelector<HTMLButtonElement>('[data-testid="pipe-goto-motion"]');
     if (!goMotion) throw new Error("Missing pipe summary jump button");
     await click(goMotion);
-    const flowCheckbox = [...container.querySelectorAll('input[type="checkbox"]')].find(
-      (input) =>
-        input.previousSibling?.textContent === DEFAULT_REACT_EDITOR_MESSAGES.pipeStyle.flowEnabled,
+    const addMotion = container.querySelector<HTMLButtonElement>(
+      '[data-testid="motion-add-trigger"]',
     );
-    if (!(flowCheckbox instanceof HTMLInputElement)) throw new Error("Missing flow checkbox");
-    await click(flowCheckbox);
+    if (!addMotion) throw new Error("Missing motion add trigger");
+    await click(addMotion);
+    const flowChoice = container.querySelector<HTMLElement>('[data-testid="motion-choice-flow"]');
+    if (!flowChoice) throw new Error("Missing flow motion choice");
+    await click(flowChoice);
+    const detailToggle = container.querySelector<HTMLButtonElement>(
+      '[data-testid="motion-detail-toggle"]',
+    );
+    if (detailToggle && detailToggle.getAttribute("aria-checked") !== "true") {
+      await click(detailToggle);
+    }
     const geometry = controller.getSnapshot().singleSelectedNode?.geometryData;
     expect(geometry?.kind === "pipe_path" ? geometry.flowEnabled : undefined).toBe(true);
 
