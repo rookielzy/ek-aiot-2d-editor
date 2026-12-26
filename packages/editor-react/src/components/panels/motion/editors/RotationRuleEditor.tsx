@@ -528,12 +528,14 @@ export function RotationRuleEditor({
     }
   }, [previewRate, previewing, pushRotationPreview]);
 
-  // Clear quick rotation slider preview on unmount
+  // Clear quick rotation slider preview on unmount or node change
+  const setQuickRotationPreviewRef = useRef(nav?.setQuickRotationPreview);
+  setQuickRotationPreviewRef.current = nav?.setQuickRotationPreview;
   useEffect(() => {
     return () => {
-      nav?.setQuickRotationPreview?.(node.id, null);
+      setQuickRotationPreviewRef.current?.(node.id, null);
     };
-  }, [nav, node.id]);
+  }, [node.id]);
 
   function selectDriverMode(mode: "feedback" | "numeric" | "conditions" | "auto"): void {
     if (!editable || isValve) return;

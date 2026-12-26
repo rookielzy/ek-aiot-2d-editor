@@ -73,7 +73,10 @@ function TraceNumberField({
             if (vals.length) draft.onInput(String(vals[0]!));
           }}
           onValueCommit={(vals) => {
-            if (vals.length) onCommitValue(vals[0]!);
+            if (vals.length) {
+              draft.onInput(String(vals[0]!));
+              draft.commit();
+            }
           }}
         />
         <Input

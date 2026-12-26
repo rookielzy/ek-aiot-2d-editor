@@ -1075,4 +1075,126 @@ describe("React Ticket 06 — Node Motion Main List, Command Picker, Detail Shel
       await ui.dispose();
     }
   });
+
+  it("clears isolated preview when starting simulation or jumping rules via diagnostics", async () => {
+    const doc = createDoc(
+      [
+        createRectNode("r1", {
+          motion: {
+            rotation: {
+              enabled: true,
+              direction: "clockwise",
+              rpm: 30,
+              pivotX: 50,
+              pivotY: 50,
+              feedback: { propertyId: "running", running: true },
+            },
+            styles: [
+              {
+                id: "s1",
+                name: "Running",
+                priority: 50,
+                enabled: true,
+                propertyId: "running",
+                equals: true,
+                fill: "#16a34a",
+              },
+            ],
+          },
+        }),
+      ],
+      { purpose: "process" },
+    );
+    doc.dataSources.bindings["r1"] = { nodeId: "r1", connectionId: "c1", deviceId: "d1" };
+    const ui = await mountShell({ doc });
+    try {
+      await act(async () => {
+        ui.controller.actions.setSelectedNodeIds(["r1"]);
+      });
+      await flushUi();
+      await act(async () => {
+        findTab(ui.shell, "动效")!.click();
+      });
+      await flushUi();
+
+      // Open style rule, start isolated preview, then click simulateInputs -> isolated preview must clear
+      await act(async () => {
+        ui.shell.querySelector<HTMLButtonElement>('[data-testid="style-rule-open-s1"]')!.click();
+      });
+      await flushUi();
+      await act(async () => {
+        ui.shell
+          .querySelector<HTMLButtonElement>('[data-testid="motion-detail-preview-toggle"]')!
+          .click();
+      });
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toMatchObject({ nodeId: "r1" });
+
+      const simBtn = ui.shell.querySelector<HTMLButtonElement>('button[name="simulateInputs"]')!;
+      await act(async () => {
+        simBtn.click();
+      });
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toBeNull();
+      expect(ui.shell.querySelector('[data-testid="motion-preview-active-banner"]')).toBeNull();
+
+      // Close simulation, restart style preview with sampleText, then deep-link to rotation via diagnostics -> clears preview & sampleText
+      await act(async () => {
+        simBtn.click();
+      });
+      await flushUi();
+      const sampleInput = ui.shell.querySelector<HTMLInputElement>(
+        '[data-testid="motion-preview-sample-input"]',
+      )!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          sampleInput,
+          "false",
+        );
+        sampleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        ui.shell
+          .querySelector<HTMLButtonElement>('[data-testid="motion-detail-preview-toggle"]')!
+          .click();
+      });
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toMatchObject({ nodeId: "r1" });
+
+      // Trigger diagnostics inspector and locateRotation deep-link while inside styles:s1 detail
+      ui.inspectMotion.mockReturnValue({
+        id: "r1",
+        source: "live",
+        mode: "realtime",
+        paused: false,
+        rotation: {
+          target: "body",
+          status: "running",
+          playback: "running",
+          inputs: [],
+        },
+        styles: [],
+      });
+      await act(async () => {
+        ui.shell.querySelector<HTMLButtonElement>('button[name="inspectMotion"]')?.click();
+      });
+      await flushUi();
+      const locateRotation = ui.shell.querySelector<HTMLButtonElement>(
+        'button[name="locateRotation"]',
+      )!;
+      expect(locateRotation).not.toBeNull();
+      await act(async () => {
+        locateRotation.click();
+      });
+      await flushUi();
+      expect(ui.setMotionPreview.mock.lastCall?.[0]).toBeNull();
+      expect(
+        ui.shell
+          .querySelector('[data-testid="motion-rule-detail"]')
+          ?.getAttribute("data-detail-rule-id"),
+      ).toBe("rotation");
+    } finally {
+      await ui.dispose();
+    }
+  });
 });

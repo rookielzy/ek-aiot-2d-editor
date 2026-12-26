@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { AlertCircle } from "lucide-react";
 import type { ConditionRow } from "@ek-aiot/2d-editor-core";
 
@@ -151,12 +150,4 @@ export function ConditionFields({
       ) : null}
     </article>
   );
-}
-
-export function useConditionSampleRefresh() {
-  const [tick, setTick] = useState(0);
-  return {
-    tick,
-    refresh: () => setTick((value) => value + 1),
-  };
 }

@@ -763,6 +763,27 @@ export {
   MOTION_MANAGER_LABELS,
 } from "./runtime/motionManagerDialog";
 export { observeMotion, type InspectorView } from "./runtime/motionInspector";
+export {
+  EMPTY_SELECT_VALUE,
+  MOTION_CHOICE_SLOT_SPEC,
+  encodeSelectValue,
+  decodeSelectValue,
+  parseMotionRuleId,
+  resolveMotionChoiceAnimation,
+  reorderStyleRules,
+  parsePreviewSampleText,
+  ruleSupportsSampleInput,
+  buildIsolatedRulePreview,
+  hasMaterialMotionAssets,
+  applyDefaultMotionRuleToStore,
+  toggleMotionRuleInStore,
+  deleteMotionRuleInStore,
+  applyIndependentSourceBinding,
+  type MotionPreviewRate,
+  type MotionRuleDetailMeta,
+  type ParsedMotionRuleId,
+  type MotionStoreActions,
+} from "./runtime/motionUiHelpers";
 export * from "./runtime/motionEvents";
 export * from "./runtime/emphasis";
 export * from "./runtime/simulation";

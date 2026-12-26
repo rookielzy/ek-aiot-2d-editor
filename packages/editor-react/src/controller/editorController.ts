@@ -254,7 +254,6 @@ export type EditorControllerActions = {
     command: DocumentCommand,
     options?: CommandManagerExecuteOptions,
   ) => CommandResult;
-  copyMotion: (command: DocumentCommand, options?: CommandManagerExecuteOptions) => CommandResult;
   setEmphasis: (
     id: string,
     rule: import("@ek-aiot/2d-editor-core").Emphasis | null,
@@ -940,10 +939,6 @@ export function createEditorController(
     setMotionEvents: (id, events) =>
       executeCreatedCommand(() => createSetMotionEventsCommand(id, events)),
     executeMotionCommand: (command, executeOptions) => {
-      if (!draftCommitPending) cancelAllPreviews();
-      return facade.execute(command, executeOptions);
-    },
-    copyMotion: (command, executeOptions) => {
       if (!draftCommitPending) cancelAllPreviews();
       return facade.execute(command, executeOptions);
     },

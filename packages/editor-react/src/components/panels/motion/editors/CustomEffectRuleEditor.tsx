@@ -129,10 +129,13 @@ export function CustomEffectRuleEditor({
   );
   const savedKey = JSON.stringify(saved ?? null);
   const lastCommittedKeyRef = useRef(savedKey);
+  const selectedDefKey = selectedDef ? effectKey(selectedDef) : "";
+  const hydratedDefKeyRef = useRef(selectedDefKey);
 
   useEffect(() => {
     if (savedKey === lastCommittedKeyRef.current) {
-      if (selectedDef && Object.keys(fieldDrafts).length === 0) {
+      if (selectedDef && selectedDefKey !== hydratedDefKeyRef.current) {
+        hydratedDefKeyRef.current = selectedDefKey;
         setFieldDrafts(buildFieldDrafts(selectedDef, saved));
       }
       return;
@@ -141,8 +144,9 @@ export function CustomEffectRuleEditor({
     const nextKey = saved ? effectKey(saved) : "";
     setSelectedKey(nextKey);
     const nextDef = availableEffects.find((effect) => effectKey(effect) === nextKey);
+    hydratedDefKeyRef.current = nextDef ? effectKey(nextDef) : "";
     setFieldDrafts(buildFieldDrafts(nextDef, saved));
-  }, [savedKey, saved, availableEffects, selectedDef, fieldDrafts]);
+  }, [savedKey, saved, availableEffects, selectedDef, selectedDefKey]);
 
   const savedStatusError = useMemo(() => {
     if (!saved || effectKey(saved) !== selectedKey) return null;

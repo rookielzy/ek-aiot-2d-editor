@@ -313,6 +313,16 @@ export function NodeMotionPanel({
     clearTargetNavigation?.();
   }, [targetRuleId, targetFocusField, clearTargetNavigation]);
 
+  // Clear isolated preview and reset sample input on any rule transition (matching Vue watch(activeRuleId))
+  const prevActiveRuleIdRef = useRef<string | null>(activeRuleId);
+  useEffect(() => {
+    if (prevActiveRuleIdRef.current !== activeRuleId) {
+      prevActiveRuleIdRef.current = activeRuleId;
+      stopIsolatedPreview();
+      setSampleText("");
+    }
+  }, [activeRuleId, stopIsolatedPreview]);
+
   // Clean up isolated preview on unmount
   useEffect(() => {
     return () => {
@@ -443,7 +453,7 @@ export function NodeMotionPanel({
       snapshot.materials,
       nav?.publisher,
       (command) => {
-        if (editable) controller.actions.copyMotion(command);
+        if (editable) controller.actions.execute(command);
       },
     );
   }, [

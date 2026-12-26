@@ -821,4 +821,43 @@ describe("React Ticket 06 — All 10 Motion Rule Editors, Wide Expert Dialogs & 
       await ui.dispose();
     }
   });
+
+  it("renders zero-field custom effects without infinite re-rendering", async () => {
+    const unregister = registerMotionEffect({
+      id: "zero_field_ext",
+      version: "1",
+      label: "Zero Field Ext",
+      targets: ["rect"],
+      fields: [],
+      create: () => ({ frame: () => null, dispose() {} }),
+      staticFrame: () => null,
+    });
+    const node = createRectNode("r1", {
+      motion: {
+        custom: { id: "zero_field_ext", version: "1", params: {} },
+      },
+    });
+    const ui = await mountShell({ doc: createDoc([node]) });
+    try {
+      await act(async () => {
+        ui.controller.actions.setSelectedNodeIds(["r1"]);
+      });
+      await settleUi();
+      await act(async () => {
+        findTab(ui.shell, "动效")!.click();
+      });
+      await settleUi();
+      await act(async () => {
+        ui.shell
+          .querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-custom"]')!
+          .click();
+      });
+      await settleUi();
+      expect(ui.shell.querySelector('[data-testid="custom-effect-core-section"]')).not.toBeNull();
+      expect(ui.shell.querySelector('[data-testid="custom-effect-status"]')).toBeNull();
+    } finally {
+      unregister();
+      await ui.dispose();
+    }
+  });
 });

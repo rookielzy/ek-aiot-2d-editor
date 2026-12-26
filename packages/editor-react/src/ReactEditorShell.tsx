@@ -933,6 +933,9 @@ function ReactEditorShellContent({
     [shellMode, allowSimulation, effectiveViewer.previewSource],
   );
   useLayoutEffect(() => {
+    if (timelineOpen) setIsolatedPreview(null);
+  }, [timelineOpen, setIsolatedPreview]);
+  useLayoutEffect(() => {
     const host = timelineHost.current;
     if (!host || !canShowTimeline) return;
     const session = attachTimeline(
@@ -973,8 +976,12 @@ function ReactEditorShellContent({
     if (rows) applyRows(null);
   }, [allowSimulation, shellMode, snapshot.documentRevision, effectiveViewer.previewSource]);
   function applyRows(next: SimulationRow[] | null) {
-    if (next) player.stopClock();
-    else player.close();
+    if (next) {
+      setIsolatedPreview(null);
+      player.stopClock();
+    } else {
+      player.close();
+    }
     setRows(next);
     if (next) stageRef.current?.setMotionSimulation(simulationFrame(snapshot.document, next));
   }
@@ -1215,6 +1222,75 @@ function ReactEditorShellContent({
   useEffect(() => {
     manager.current?.close?.();
   }, [editable]);
+
+  const canPublishMaterialRef = useRef(canPublishMaterial);
+  canPublishMaterialRef.current = canPublishMaterial;
+  const onMaterialImportRef = useRef(onMaterialImport);
+  onMaterialImportRef.current = onMaterialImport;
+  const motionPublisher = useMemo(
+    () => ({
+      canPublish: (family: string) =>
+        editableRef.current && !!canPublishMaterialRef.current?.(family),
+      save: (item: MaterialItem) => {
+        const currentMaterials = controller.getSnapshot().materials;
+        if (!editableRef.current || currentMaterials.some((m) => m.type === item.type)) {
+          return false;
+        }
+        controller.setMaterials([item, ...currentMaterials]);
+        onMaterialImportRef.current?.(item);
+        return true;
+      },
+    }),
+    [controller],
+  );
+  const inspectMotionFromStage = useCallback(
+    (id: string) => stageRef.current?.inspectMotion?.(id),
+    [],
+  );
+  const canvasSettingsNavValue = useMemo(
+    () => ({
+      request: canvasSettingsRequest,
+      openCanvasSettings,
+    }),
+    [canvasSettingsRequest, openCanvasSettings],
+  );
+  const motionNavigationValue = useMemo(
+    () => ({
+      publisher: motionPublisher,
+      locale: locale ?? ("zh-CN" as const),
+      english,
+      open: openMotion,
+      request: motionRequest,
+      clearRequest: clearMotionRequest,
+      targetRuleId: targetMotionRuleId,
+      targetFocusField: targetMotionFocusField,
+      clearTargetNavigation,
+      diagnosticsRevision,
+      inspect: setInspectId,
+      inspectMotion: inspectMotionFromStage,
+      isolatedPreview,
+      setIsolatedPreview,
+      controlIsolatedPreview,
+      setQuickRotationPreview,
+    }),
+    [
+      motionPublisher,
+      locale,
+      english,
+      openMotion,
+      motionRequest,
+      clearMotionRequest,
+      targetMotionRuleId,
+      targetMotionFocusField,
+      clearTargetNavigation,
+      diagnosticsRevision,
+      inspectMotionFromStage,
+      isolatedPreview,
+      setIsolatedPreview,
+      controlIsolatedPreview,
+      setQuickRotationPreview,
+    ],
+  );
 
   const canvasContextNode = canvasContextMenu.nodeId
     ? (snapshot.document.nodes.find((item) => item.id === canvasContextMenu.nodeId) ?? null)
@@ -2086,45 +2162,8 @@ function ReactEditorShellContent({
                     </button>
                   ) : null}
                 </main>
-                <CanvasSettingsNavigationContext.Provider
-                  value={{
-                    request: canvasSettingsRequest,
-                    openCanvasSettings,
-                  }}
-                >
-                  <MotionNavigation.Provider
-                    value={{
-                      publisher: {
-                        canPublish: (family) =>
-                          editableRef.current && !!canPublishMaterial?.(family),
-                        save: (item) => {
-                          if (
-                            !editableRef.current ||
-                            snapshot.materials.some((m) => m.type === item.type)
-                          )
-                            return false;
-                          controller.setMaterials([item, ...snapshot.materials]);
-                          onMaterialImport?.(item);
-                          return true;
-                        },
-                      },
-                      locale: locale ?? "zh-CN",
-                      english,
-                      open: openMotion,
-                      request: motionRequest,
-                      clearRequest: clearMotionRequest,
-                      targetRuleId: targetMotionRuleId,
-                      targetFocusField: targetMotionFocusField,
-                      clearTargetNavigation,
-                      diagnosticsRevision,
-                      inspect: setInspectId,
-                      inspectMotion: (id) => stageRef.current?.inspectMotion?.(id),
-                      isolatedPreview,
-                      setIsolatedPreview,
-                      controlIsolatedPreview,
-                      setQuickRotationPreview,
-                    }}
-                  >
+                <CanvasSettingsNavigationContext.Provider value={canvasSettingsNavValue}>
+                  <MotionNavigation.Provider value={motionNavigationValue}>
                     {fullLayout ? (
                       <section
                         className="ek-shell-panel ek-shell-panel--right"
