@@ -3,7 +3,7 @@ import type { DialogPortalProps } from "reka-ui";
 import { computed } from "vue";
 import { DialogPortal } from "reka-ui";
 
-import { useShellPortalContainer } from "../portal";
+import { useResolvedPortalTarget } from "../portal";
 
 const props = withDefaults(defineProps<DialogPortalProps>(), {
   to: undefined,
@@ -12,10 +12,7 @@ const props = withDefaults(defineProps<DialogPortalProps>(), {
   forceMount: undefined,
 });
 
-const shellContainer = useShellPortalContainer();
-const resolvedTarget = computed<string | HTMLElement | null>(
-  () => props.to ?? shellContainer?.value ?? null,
-);
+const resolvedTarget = useResolvedPortalTarget(() => props.to);
 const isDisabled = computed(() => props.disabled ?? resolvedTarget.value === null);
 </script>
 

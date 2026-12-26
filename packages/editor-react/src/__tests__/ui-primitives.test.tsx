@@ -176,6 +176,7 @@ describe("React UI primitives — Slice 1: Dialog, Popover, Select", () => {
 
       const dialog = shell.querySelector<HTMLElement>('[role="dialog"]');
       expect(dialog).not.toBeNull();
+      expect(dialog!.getAttribute("aria-modal")).toBe("true");
       expect(shell.contains(dialog!)).toBe(true);
       expect(document.body.querySelectorAll('[role="dialog"]').length).toBe(1);
       expect(dialog!.closest(".ek-editor-react")?.getAttribute("data-ek-theme")).toBe("dark");
@@ -187,8 +188,16 @@ describe("React UI primitives — Slice 1: Dialog, Popover, Select", () => {
       expect(dialog!.contains(document.activeElement)).toBe(true);
       expect(hotkeyScope.enabled()).toBe(false);
 
+      // Even if focus moves out while modal dialog is open, aria-modal keeps hotkeys isolated
       await act(async () => {
-        document.activeElement!.dispatchEvent(
+        (document.activeElement as HTMLElement).blur();
+      });
+      expect(hotkeyScope.enabled()).toBe(false);
+
+      const dialogInput = shell.querySelector<HTMLInputElement>('[data-testid="dialog-input"]')!;
+      await act(async () => {
+        dialogInput.focus();
+        dialogInput.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
         );
       });
@@ -196,6 +205,19 @@ describe("React UI primitives — Slice 1: Dialog, Popover, Select", () => {
       expect(shell.querySelector('[role="dialog"]')).toBeNull();
       expect(document.activeElement).toBe(trigger);
       expect(hotkeyScope.enabled()).toBe(true);
+
+      // Reopen and close via DialogClose button
+      await act(async () => {
+        trigger.click();
+      });
+      await flushUi();
+      expect(shell.querySelector('[role="dialog"]')).not.toBeNull();
+      await act(async () => {
+        shell.querySelector<HTMLButtonElement>('[data-testid="cancel-dialog"]')!.click();
+      });
+      await flushUi();
+      expect(shell.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
     } finally {
       hotkeyScope.dispose();
       await dispose();
@@ -309,15 +331,38 @@ describe("React UI primitives — Slice 1: Dialog, Popover, Select", () => {
       const disabledOption = options.find((el) => el.textContent?.includes("故障禁用"))!;
       expect(disabledOption.getAttribute("data-disabled")).not.toBeNull();
 
-      const stoppedOption = options.find((el) => el.textContent?.includes("已停机"))!;
+      // Keyboard ArrowDown + Enter selects next enabled option
       await act(async () => {
-        stoppedOption.focus();
-        stoppedOption.dispatchEvent(
+        (document.activeElement as HTMLElement).dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+        );
+      });
+      await flushUi();
+      await act(async () => {
+        (document.activeElement as HTMLElement).dispatchEvent(
           new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
         );
       });
       await flushUi();
       expect(latestValue).toBe("stopped");
+
+      // Reopen and close via Escape restoring focus to trigger
+      await act(async () => {
+        trigger.focus();
+        trigger.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+        );
+      });
+      await flushUi();
+      expect(shell.querySelector('[data-testid="select-content"]')).not.toBeNull();
+      await act(async () => {
+        (document.activeElement as HTMLElement).dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      await flushUi();
+      expect(shell.querySelector('[data-testid="select-content"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
 
       await act(async () => {
         setDisabledOuter?.(true);
@@ -458,6 +503,21 @@ describe("React UI primitives — Slice 2: Form & Control Primitives", () => {
       await flushUi();
       expect(enabledValue).toBe(true);
       expect(checkedValue).toBe(true);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("uncontrolled Checkbox renders indeterminate state", async () => {
+    const { shell, dispose } = await mountInShell(
+      <Checkbox aria-label="半选复选框" defaultChecked="indeterminate" />,
+    );
+    try {
+      const cb = shell.querySelector<HTMLButtonElement>('[aria-label="半选复选框"]')!;
+      expect(cb.getAttribute("data-state")).toBe("indeterminate");
+      const indicator = cb.querySelector(".ek-ui-checkbox-indicator");
+      expect(indicator?.getAttribute("data-state")).toBe("indeterminate");
+      expect(indicator?.querySelector(".ek-ui-checkbox-icon--indeterminate")).not.toBeNull();
     } finally {
       await dispose();
     }
@@ -691,6 +751,19 @@ describe("React UI primitives — Slice 3: Command, ColorSwatchInput & Style Sou
       await flushUi();
       expect(selected).toEqual(["flow"]);
 
+      // IME composing Enter does not prematurely select
+      await act(async () => {
+        const composingEnter = new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        });
+        Object.defineProperty(composingEnter, "isComposing", { value: true });
+        input.dispatchEvent(composingEnter);
+      });
+      await flushUi();
+      expect(selected).toEqual(["flow"]);
+
       await act(async () => {
         input.dispatchEvent(
           new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }),
@@ -775,6 +848,14 @@ describe("React UI primitives — Slice 3: Command, ColorSwatchInput & Style Sou
       const trigger = shell.querySelector<HTMLButtonElement>(".ek-ui-color-trigger")!;
       const hexInput = shell.querySelector<HTMLInputElement>('input[aria-label="状态颜色"]')!;
       expect(hexInput.value).toBe("#2563eb");
+
+      // Blur without changing value must not emit spurious commit
+      await act(async () => {
+        hexInput.focus();
+        hexInput.blur();
+      });
+      await flushUi();
+      expect(committed).toEqual([]);
 
       await act(async () => {
         trigger.click();

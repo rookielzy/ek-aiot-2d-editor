@@ -3,7 +3,7 @@
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
-import { useShellPortalContainer } from "./portal";
+import { useResolvedPortalContainer } from "./portal";
 import { cn } from "./utils";
 
 const Popover = PopoverPrimitive.Root;
@@ -21,8 +21,7 @@ const PopoverContent = React.forwardRef<
   React.ComponentRef<typeof PopoverPrimitive.Content>,
   PopoverContentProps
 >(({ className, align = "center", sideOffset = 4, container, ...props }, ref) => {
-  const shellContainer = useShellPortalContainer();
-  const resolvedContainer = container ?? shellContainer;
+  const resolvedContainer = useResolvedPortalContainer(container);
   const content = (
     <PopoverPrimitive.Content
       ref={ref}

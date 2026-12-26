@@ -64,7 +64,7 @@ export const ColorSwatchInput = React.forwardRef<HTMLInputElement, ColorSwatchIn
       size = "default",
       disabled = false,
       id,
-      ariaLabel = "Hex color",
+      ariaLabel = "颜色值",
       swatchLabel = "选择颜色",
       paletteTitle = "工业状态色板",
       placeholder = "#000000",
@@ -76,6 +76,7 @@ export const ColorSwatchInput = React.forwardRef<HTMLInputElement, ColorSwatchIn
     const [draft, setDraft] = React.useState(value);
     const [invalid, setInvalid] = React.useState(false);
     const prevValueRef = React.useRef(value);
+    const lastCommittedRef = React.useRef<string | null>(normalizeHexColor(value));
 
     React.useEffect(() => {
       if (prevValueRef.current !== value) {
@@ -84,6 +85,7 @@ export const ColorSwatchInput = React.forwardRef<HTMLInputElement, ColorSwatchIn
         setDraft((prev) => {
           if (normalizeHexColor(prev) !== normalizedNext) {
             setInvalid(false);
+            lastCommittedRef.current = normalizedNext;
             return value;
           }
           return prev;
@@ -99,7 +101,9 @@ export const ColorSwatchInput = React.forwardRef<HTMLInputElement, ColorSwatchIn
       const normalized = normalizeHexColor(nextRaw);
       if (normalized) {
         setInvalid(false);
-        onChange?.(normalized);
+        if (normalized !== normalizedCurrent) {
+          onChange?.(normalized);
+        }
       } else {
         setInvalid(true);
       }
@@ -113,8 +117,13 @@ export const ColorSwatchInput = React.forwardRef<HTMLInputElement, ColorSwatchIn
       }
       setDraft(normalized);
       setInvalid(false);
-      onChange?.(normalized);
-      onCommit?.(normalized);
+      if (normalized !== normalizedCurrent) {
+        onChange?.(normalized);
+      }
+      if (normalized !== lastCommittedRef.current) {
+        lastCommittedRef.current = normalized;
+        onCommit?.(normalized);
+      }
     };
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -134,8 +143,13 @@ export const ColorSwatchInput = React.forwardRef<HTMLInputElement, ColorSwatchIn
       if (!normalized) return;
       setDraft(normalized);
       setInvalid(false);
-      onChange?.(normalized);
-      onCommit?.(normalized);
+      if (normalized !== normalizedCurrent) {
+        onChange?.(normalized);
+      }
+      if (normalized !== lastCommittedRef.current) {
+        lastCommittedRef.current = normalized;
+        onCommit?.(normalized);
+      }
       setOpen(false);
     };
 

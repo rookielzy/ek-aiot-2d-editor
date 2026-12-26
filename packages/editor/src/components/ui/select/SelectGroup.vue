@@ -14,7 +14,7 @@ const delegatedProps = reactiveOmit(props, "class");
 </script>
 
 <template>
-  <SelectGroup v-bind="delegatedProps" :class="cn('p-0.5 w-full', props.class)">
+  <SelectGroup v-bind="delegatedProps" :class="cn('ek-ui-select-group', props.class)">
     <slot />
   </SelectGroup>
 </template>

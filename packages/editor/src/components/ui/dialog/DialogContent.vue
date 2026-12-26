@@ -50,6 +50,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
     <DialogOverlay :class="props.overlayClass" />
     <DialogContent
       v-bind="{ ...forwarded, ...$attrs }"
+      aria-modal="true"
       data-ek-ui-overlay="dialog"
       :class="cn('ek-ui-dialog-content', props.class)"
     >

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useSlots, type HTMLAttributes } from "vue";
+import { computed, ref, useSlots, watch, type HTMLAttributes } from "vue";
 
 import { cn } from "../utils";
 
@@ -16,7 +16,7 @@ const props = withDefaults(
     invalid?: boolean;
     disabled?: boolean;
     class?: HTMLAttributes["class"];
-    inputClass?: HTMLAttributes["class"];
+    wrapperClass?: HTMLAttributes["class"];
   }>(),
   {
     modelValue: undefined,
@@ -26,7 +26,7 @@ const props = withDefaults(
     invalid: false,
     disabled: false,
     class: undefined,
-    inputClass: undefined,
+    wrapperClass: undefined,
   },
 );
 
@@ -36,10 +36,25 @@ const emits = defineEmits<{
 
 const slots = useSlots();
 const hasAffix = computed(() => Boolean(slots.prefix || slots.suffix));
+const internalValue = ref<string | number>(props.modelValue ?? props.defaultValue ?? "");
+
+watch(
+  () => props.modelValue,
+  (next) => {
+    if (next !== undefined) {
+      internalValue.value = next;
+    }
+  },
+);
+
+const currentValue = computed(() =>
+  props.modelValue !== undefined ? props.modelValue : internalValue.value,
+);
 
 function handleInput(event: Event): void {
-  const target = event.target as HTMLInputElement;
-  emits("update:modelValue", target.value);
+  const value = (event.target as HTMLInputElement).value;
+  internalValue.value = value;
+  emits("update:modelValue", value);
 }
 </script>
 
@@ -52,7 +67,7 @@ function handleInput(event: Event): void {
         'ek-ui-input-group',
         props.size === 'sm' && 'ek-ui-input-group--sm',
         props.invalid && 'ek-ui-input-group--invalid',
-        props.class,
+        props.wrapperClass,
       )
     "
   >
@@ -62,15 +77,11 @@ function handleInput(event: Event): void {
     <input
       v-bind="$attrs"
       data-ek-ui-control=""
-      :value="props.modelValue !== undefined ? props.modelValue : props.defaultValue"
+      :value="currentValue"
       :disabled="props.disabled"
       :aria-invalid="props.invalid ? 'true' : undefined"
       :class="
-        cn(
-          'ek-ui-input-group-control',
-          props.tabularNums && 'ek-ui-input--tabular',
-          props.inputClass,
-        )
+        cn('ek-ui-input-group-control', props.tabularNums && 'ek-ui-input--tabular', props.class)
       "
       @input="handleInput"
     />
@@ -82,7 +93,7 @@ function handleInput(event: Event): void {
     v-else
     v-bind="$attrs"
     data-ek-ui-control=""
-    :value="props.modelValue !== undefined ? props.modelValue : props.defaultValue"
+    :value="currentValue"
     :disabled="props.disabled"
     :aria-invalid="props.invalid ? 'true' : undefined"
     :class="
@@ -92,7 +103,6 @@ function handleInput(event: Event): void {
         props.tabularNums && 'ek-ui-input--tabular',
         props.invalid && 'ek-ui-input--invalid',
         props.class,
-        props.inputClass,
       )
     "
     @input="handleInput"

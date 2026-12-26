@@ -163,6 +163,7 @@ describe("Vue UI primitives — Slice 1: Dialog, Popover, Select", () => {
 
       const dialog = shell.querySelector<HTMLElement>('[role="dialog"]');
       expect(dialog).not.toBeNull();
+      expect(dialog!.getAttribute("aria-modal")).toBe("true");
       expect(shell.contains(dialog!)).toBe(true);
       expect(document.body.querySelectorAll('[role="dialog"]').length).toBe(1);
       expect(dialog!.closest(".ek-editor")?.getAttribute("data-ek-theme")).toBe("dark");
@@ -174,13 +175,28 @@ describe("Vue UI primitives — Slice 1: Dialog, Popover, Select", () => {
       expect(dialog!.contains(document.activeElement)).toBe(true);
       expect(hotkeyScope.enabled()).toBe(false);
 
-      document.activeElement!.dispatchEvent(
+      // Even if focus moves out to body while modal dialog is open, aria-modal keeps hotkeys isolated
+      (document.activeElement as HTMLElement).blur();
+      expect(hotkeyScope.enabled()).toBe(false);
+
+      const input = shell.querySelector<HTMLInputElement>('[data-testid="dialog-input"]')!;
+      input.focus();
+      input.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
       await flushUi();
       expect(shell.querySelector('[role="dialog"]')).toBeNull();
       expect(document.activeElement).toBe(trigger);
       expect(hotkeyScope.enabled()).toBe(true);
+
+      // Reopen and close via DialogClose button
+      trigger.click();
+      await flushUi();
+      expect(shell.querySelector('[role="dialog"]')).not.toBeNull();
+      shell.querySelector<HTMLButtonElement>('[data-testid="cancel-dialog"]')!.click();
+      await flushUi();
+      expect(shell.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
     } finally {
       hotkeyScope.dispose();
       dispose();
@@ -278,11 +294,30 @@ describe("Vue UI primitives — Slice 1: Dialog, Popover, Select", () => {
       const disabledOption = options.find((el) => el.textContent?.includes("故障禁用"))!;
       expect(disabledOption.getAttribute("aria-disabled")).toBe("true");
 
-      const stoppedOption = options.find((el) => el.textContent?.includes("已停机"))!;
-      stoppedOption.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-      stoppedOption.click();
+      // Keyboard ArrowDown + Enter selects next enabled option
+      (document.activeElement as HTMLElement).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+      );
+      await flushUi();
+      (document.activeElement as HTMLElement).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
       await flushUi();
       expect(selected.value).toBe("stopped");
+
+      // Reopen and dismiss via Escape restoring focus to trigger
+      trigger.focus();
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+      await flushUi();
+      expect(shell.querySelector('[data-testid="select-content"]')).not.toBeNull();
+      (document.activeElement as HTMLElement).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+      await flushUi();
+      expect(shell.querySelector('[data-testid="select-content"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
 
       disabled.value = true;
       await flushUi();
@@ -341,6 +376,30 @@ describe("Vue UI primitives — Slice 2: Form & Control Primitives", () => {
       disabled.value = true;
       await flushUi();
       expect(input.disabled).toBe(true);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("uncontrolled Input preserves typed value across parent re-renders", async () => {
+    const tick = ref(0);
+    const { shell, dispose } = mountInShell(() =>
+      h("div", { "data-tick": tick.value }, [
+        h(Input, {
+          defaultValue: "init",
+          "aria-label": "非受控输入",
+        }),
+      ]),
+    );
+    try {
+      await flushUi();
+      const input = shell.querySelector<HTMLInputElement>('[aria-label="非受控输入"]')!;
+      expect(input.value).toBe("init");
+      input.value = "typed";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      tick.value += 1;
+      await flushUi();
+      expect(input.value).toBe("typed");
     } finally {
       dispose();
     }
@@ -607,6 +666,17 @@ describe("Vue UI primitives — Slice 3: Command & ColorSwatchInput", () => {
       await flushUi();
       expect(selected).toEqual(["flow"]);
 
+      // IME composing Enter does not trigger premature selection
+      const composingEnter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(composingEnter, "isComposing", { value: true });
+      input.dispatchEvent(composingEnter);
+      await flushUi();
+      expect(selected).toEqual(["flow"]);
+
       // ArrowUp returns to rotation
       input.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }),
@@ -648,6 +718,29 @@ describe("Vue UI primitives — Slice 3: Command & ColorSwatchInput", () => {
     }
   });
 
+  it("Command matches slot text even when mounted with a non-empty initial search", async () => {
+    const { shell, dispose } = mountInShell(() =>
+      h(Command, { modelValue: "管道" }, () => [
+        h(CommandInput, { "aria-label": "初始搜索" }),
+        h(CommandList, null, () => [
+          h(CommandEmpty, null, () => "无结果"),
+          h(CommandGroup, { heading: "效果" }, () => [
+            h(CommandItem, { value: "rotation" }, () => "旋转动效"),
+            h(CommandItem, { value: "flow" }, () => "管道流动"),
+          ]),
+        ]),
+      ]),
+    );
+    try {
+      await flushUi();
+      const options = [...shell.querySelectorAll<HTMLElement>('[role="option"]')];
+      expect(options.map((el) => el.dataset.value)).toEqual(["flow"]);
+      expect(shell.textContent).not.toContain("无结果");
+    } finally {
+      dispose();
+    }
+  });
+
   it("ColorSwatchInput opens preset popover in shell DOM, commits presets and normalized hex, validates invalid input, and honors disabled", async () => {
     const color = ref("#2563eb");
     const disabled = ref(false);
@@ -671,6 +764,12 @@ describe("Vue UI primitives — Slice 3: Command & ColorSwatchInput", () => {
       const trigger = shell.querySelector<HTMLButtonElement>(".ek-ui-color-trigger")!;
       const hexInput = shell.querySelector<HTMLInputElement>('input[aria-label="状态颜色"]')!;
       expect(hexInput.value).toBe("#2563eb");
+
+      // Blur without changing value must not emit spurious commit
+      hexInput.focus();
+      hexInput.blur();
+      await flushUi();
+      expect(committed).toEqual([]);
 
       // Open color palette popover inside shell DOM
       trigger.click();

@@ -4,12 +4,19 @@ import * as React from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
 
-import { useShellPortalContainer } from "./portal";
+import { useResolvedPortalContainer } from "./portal";
 import { cn } from "./utils";
 
 const Select = SelectPrimitive.Root;
-const SelectGroup = SelectPrimitive.Group;
 const SelectValue = SelectPrimitive.Value;
+
+const SelectGroup = React.forwardRef<
+  React.ComponentRef<typeof SelectPrimitive.Group>,
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Group>
+>(({ className, ...props }, ref) => (
+  <SelectPrimitive.Group ref={ref} className={cn("ek-ui-select-group", className)} {...props} />
+));
+SelectGroup.displayName = SelectPrimitive.Group.displayName;
 
 export interface SelectTriggerProps extends React.ComponentPropsWithoutRef<
   typeof SelectPrimitive.Trigger
@@ -45,8 +52,7 @@ const SelectContent = React.forwardRef<
   React.ComponentRef<typeof SelectPrimitive.Content>,
   SelectContentProps
 >(({ className, children, position = "popper", sideOffset = 4, container, ...props }, ref) => {
-  const shellContainer = useShellPortalContainer();
-  const resolvedContainer = container ?? shellContainer;
+  const resolvedContainer = useResolvedPortalContainer(container);
   const content = (
     <SelectPrimitive.Content
       ref={ref}

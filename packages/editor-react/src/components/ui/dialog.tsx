@@ -4,7 +4,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
-import { useShellPortalContainer } from "./portal";
+import { useResolvedPortalContainer } from "./portal";
 import { cn } from "./utils";
 
 const Dialog = DialogPrimitive.Root;
@@ -14,8 +14,7 @@ const DialogClose = DialogPrimitive.Close;
 type DialogPortalProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.Portal>;
 
 function DialogPortal({ container, children, ...props }: DialogPortalProps) {
-  const shellContainer = useShellPortalContainer();
-  const resolvedContainer = container ?? shellContainer;
+  const resolvedContainer = useResolvedPortalContainer(container);
   if (!resolvedContainer) {
     return <>{children}</>;
   }
@@ -64,6 +63,7 @@ const DialogContent = React.forwardRef<
       <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content
         ref={ref}
+        aria-modal="true"
         data-ek-ui-overlay="dialog"
         className={cn("ek-ui-dialog-content", className)}
         {...props}

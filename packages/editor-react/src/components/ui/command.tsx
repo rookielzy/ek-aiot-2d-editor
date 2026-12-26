@@ -172,9 +172,14 @@ const Command = React.forwardRef<HTMLDivElement, CommandProps>(
       [items],
     );
 
+    const activateAndScroll = (target: RegisteredCommandItem) => {
+      setActiveId(target.id);
+      target.elementRef.current?.scrollIntoView?.({ block: "nearest" });
+    };
+
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
       onKeyDown?.(event);
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
 
       if (event.key === "Escape") {
         onEscape?.();
@@ -187,7 +192,7 @@ const Command = React.forwardRef<HTMLDivElement, CommandProps>(
       if (event.key === "ArrowDown") {
         event.preventDefault();
         const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % enabledVisibleItems.length;
-        setActiveId(enabledVisibleItems[nextIndex]!.id);
+        activateAndScroll(enabledVisibleItems[nextIndex]!);
         return;
       }
       if (event.key === "ArrowUp") {
@@ -196,17 +201,17 @@ const Command = React.forwardRef<HTMLDivElement, CommandProps>(
           currentIndex <= 0
             ? enabledVisibleItems.length - 1
             : (currentIndex - 1) % enabledVisibleItems.length;
-        setActiveId(enabledVisibleItems[nextIndex]!.id);
+        activateAndScroll(enabledVisibleItems[nextIndex]!);
         return;
       }
       if (event.key === "Home") {
         event.preventDefault();
-        setActiveId(enabledVisibleItems[0]!.id);
+        activateAndScroll(enabledVisibleItems[0]!);
         return;
       }
       if (event.key === "End") {
         event.preventDefault();
-        setActiveId(enabledVisibleItems[enabledVisibleItems.length - 1]!.id);
+        activateAndScroll(enabledVisibleItems[enabledVisibleItems.length - 1]!);
         return;
       }
       if (event.key === "Enter") {

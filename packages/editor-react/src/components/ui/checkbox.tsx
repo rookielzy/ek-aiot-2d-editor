@@ -11,20 +11,16 @@ export type CheckedState = CheckboxPrimitive.CheckedState;
 const Checkbox = React.forwardRef<
   React.ComponentRef<typeof CheckboxPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof CheckboxPrimitive.Root>
->(({ className, checked, ...props }, ref) => (
+>(({ className, ...props }, ref) => (
   <CheckboxPrimitive.Root
     ref={ref}
-    checked={checked}
     data-ek-ui-control=""
     className={cn("ek-ui-checkbox", className)}
     {...props}
   >
     <CheckboxPrimitive.Indicator className="ek-ui-checkbox-indicator">
-      {checked === "indeterminate" ? (
-        <Minus className="size-3" aria-hidden="true" />
-      ) : (
-        <Check className="size-3" aria-hidden="true" />
-      )}
+      <Check className="ek-ui-checkbox-icon--checked size-3" aria-hidden="true" />
+      <Minus className="ek-ui-checkbox-icon--indeterminate size-3" aria-hidden="true" />
     </CheckboxPrimitive.Indicator>
   </CheckboxPrimitive.Root>
 ));

@@ -20,3 +20,10 @@ export function ShellPortalProvider({ container, children }: ShellPortalProvider
 export function useShellPortalContainer(): HTMLElement | null {
   return React.useContext(ShellPortalContainerContext);
 }
+
+export function useResolvedPortalContainer(
+  explicitContainer?: Element | DocumentFragment | null,
+): Element | DocumentFragment | null {
+  const shellContainer = useShellPortalContainer();
+  return explicitContainer ?? shellContainer;
+}

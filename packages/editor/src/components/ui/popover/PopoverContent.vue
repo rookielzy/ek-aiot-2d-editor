@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import type { PopoverContentEmits, PopoverContentProps } from "reka-ui";
 import type { HTMLAttributes } from "vue";
-import { computed } from "vue";
 import { reactiveOmit } from "@vueuse/core";
 import { PopoverContent, PopoverPortal, useForwardPropsEmits } from "reka-ui";
 
-import { useShellPortalContainer } from "../portal";
+import { useResolvedPortalTarget } from "../portal";
 import { cn } from "../utils";
 
 defineOptions({
@@ -29,10 +28,7 @@ const props = withDefaults(
 
 const emits = defineEmits<PopoverContentEmits>();
 
-const shellContainer = useShellPortalContainer();
-const resolvedTarget = computed<string | HTMLElement | null>(
-  () => props.to ?? shellContainer?.value ?? null,
-);
+const resolvedTarget = useResolvedPortalTarget(() => props.to);
 
 const delegatedProps = reactiveOmit(props, "class", "to");
 const forwarded = useForwardPropsEmits(delegatedProps, emits);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref, useId, watch, type HTMLAttributes } from "vue";
+import { computed, nextTick, provide, ref, useId, watch, type HTMLAttributes } from "vue";
 
 import { cn } from "../utils";
 import {
@@ -84,7 +84,7 @@ function matches(item: CommandFilterItem): boolean {
   return fn(item, search.value);
 }
 
-function registerItem(item: RegisteredCommandItem): void {
+function registerItem(item: Omit<RegisteredCommandItem, "order">): void {
   const existingIndex = items.value.findIndex((entry) => entry.id === item.id);
   const entry: RegisteredCommandItem = { ...item, order: nextOrder++ };
   if (existingIndex >= 0) {
@@ -126,7 +126,15 @@ function selectItem(id: string): void {
   target.onSelect();
 }
 
+function activateAndScroll(target: RegisteredCommandItem): void {
+  activeId.value = target.id;
+  void nextTick(() => {
+    target.getElement()?.scrollIntoView?.({ block: "nearest" });
+  });
+}
+
 function handleKeyDown(event: KeyboardEvent): void {
+  if (event.isComposing || event.keyCode === 229) return;
   const candidates = enabledVisibleItems.value;
   if (event.key === "Escape") {
     emits("escape");
@@ -139,24 +147,24 @@ function handleKeyDown(event: KeyboardEvent): void {
   if (event.key === "ArrowDown") {
     event.preventDefault();
     const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % candidates.length;
-    activeId.value = candidates[nextIndex]!.id;
+    activateAndScroll(candidates[nextIndex]!);
     return;
   }
   if (event.key === "ArrowUp") {
     event.preventDefault();
     const nextIndex =
       currentIndex <= 0 ? candidates.length - 1 : (currentIndex - 1) % candidates.length;
-    activeId.value = candidates[nextIndex]!.id;
+    activateAndScroll(candidates[nextIndex]!);
     return;
   }
   if (event.key === "Home") {
     event.preventDefault();
-    activeId.value = candidates[0]!.id;
+    activateAndScroll(candidates[0]!);
     return;
   }
   if (event.key === "End") {
     event.preventDefault();
-    activeId.value = candidates[candidates.length - 1]!.id;
+    activateAndScroll(candidates[candidates.length - 1]!);
     return;
   }
   if (event.key === "Enter") {
@@ -183,7 +191,6 @@ provide(commandContextKey, {
   hasVisibleItems: () => items.value.some((item) => item.visible),
   hasVisibleItemsInGroup: (groupId) =>
     items.value.some((item) => item.groupId === groupId && item.visible),
-  handleKeyDown,
   selectItem,
 });
 </script>

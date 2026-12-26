@@ -24,7 +24,7 @@ const props = withDefaults(
     size: "default",
     disabled: false,
     id: undefined,
-    ariaLabel: "Hex color",
+    ariaLabel: "颜色值",
     swatchLabel: "选择颜色",
     paletteTitle: "工业状态色板",
     placeholder: "#000000",
@@ -40,6 +40,7 @@ const emits = defineEmits<{
 const open = ref(false);
 const draft = ref(props.modelValue);
 const invalid = ref(false);
+const lastCommitted = ref<string | null>(normalizeHexColor(props.modelValue));
 
 watch(
   () => props.modelValue,
@@ -49,6 +50,7 @@ watch(
     if (normalizedNext !== normalizedDraft) {
       draft.value = next;
       invalid.value = false;
+      lastCommitted.value = normalizedNext;
     }
   },
 );
@@ -61,7 +63,9 @@ function handleInput(event: Event): void {
   const normalized = normalizeHexColor(value);
   if (normalized) {
     invalid.value = false;
-    emits("update:modelValue", normalized);
+    if (normalized !== normalizedCurrent.value) {
+      emits("update:modelValue", normalized);
+    }
   } else {
     invalid.value = true;
   }
@@ -75,8 +79,13 @@ function commitDraft(): void {
   }
   draft.value = normalized;
   invalid.value = false;
-  emits("update:modelValue", normalized);
-  emits("commit", normalized);
+  if (normalized !== normalizedCurrent.value) {
+    emits("update:modelValue", normalized);
+  }
+  if (normalized !== lastCommitted.value) {
+    lastCommitted.value = normalized;
+    emits("commit", normalized);
+  }
 }
 
 function handleKeyDown(event: KeyboardEvent): void {
@@ -96,8 +105,13 @@ function selectPreset(hex: string): void {
   if (!normalized) return;
   draft.value = normalized;
   invalid.value = false;
-  emits("update:modelValue", normalized);
-  emits("commit", normalized);
+  if (normalized !== normalizedCurrent.value) {
+    emits("update:modelValue", normalized);
+  }
+  if (normalized !== lastCommitted.value) {
+    lastCommitted.value = normalized;
+    emits("commit", normalized);
+  }
   open.value = false;
 }
 </script>

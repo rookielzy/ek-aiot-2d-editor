@@ -1,4 +1,4 @@
-import type { InjectionKey, Ref } from "vue";
+import type { InjectionKey, Ref, VNode } from "vue";
 
 export interface CommandFilterItem {
   value: string;
@@ -26,12 +26,11 @@ export interface CommandContext {
   setSearch: (value: string) => void;
   setActiveId: (id: string | null) => void;
   matches: (item: CommandFilterItem) => boolean;
-  registerItem: (item: RegisteredCommandItem) => void;
+  registerItem: (item: Omit<RegisteredCommandItem, "order">) => void;
   updateItem: (id: string, patch: Partial<Omit<RegisteredCommandItem, "id" | "order">>) => void;
   unregisterItem: (id: string) => void;
   hasVisibleItems: () => boolean;
   hasVisibleItemsInGroup: (groupId: string) => boolean;
-  handleKeyDown: (event: KeyboardEvent) => void;
   selectItem: (id: string) => void;
 }
 
@@ -43,4 +42,23 @@ export function defaultCommandFilter(item: CommandFilterItem, query: string): bo
   if (!normalized) return true;
   const haystack = [item.value, item.text, ...item.keywords].join(" ").toLowerCase();
   return haystack.includes(normalized);
+}
+
+export function extractVNodeText(nodes: readonly VNode[] | undefined): string {
+  if (!nodes) return "";
+  const parts: string[] = [];
+  for (const node of nodes) {
+    if (typeof node.children === "string") {
+      parts.push(node.children);
+    } else if (Array.isArray(node.children)) {
+      for (const child of node.children) {
+        if (typeof child === "string" || typeof child === "number") {
+          parts.push(String(child));
+        } else if (typeof child === "object" && child !== null && "type" in child) {
+          parts.push(extractVNodeText([child as VNode]));
+        }
+      }
+    }
+  }
+  return parts.join(" ").trim();
 }
