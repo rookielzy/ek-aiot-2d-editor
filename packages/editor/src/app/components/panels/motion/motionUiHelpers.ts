@@ -434,9 +434,14 @@ export function buildIsolatedRulePreview(
       const rule = node.motion?.rangeFill;
       if (!rule) return null;
       const fallbackSample = (rule.min + rule.max) / 2;
+      const previewFill: RangeFill = {
+        ...rule,
+        enabled: true,
+        propertyId: rule.propertyId.trim() || "preview",
+      };
       return {
         nodeId: node.id,
-        rangeFill: { ...rule, enabled: true },
+        rangeFill: previewFill,
         sample: numericSample !== undefined ? numericSample : fallbackSample,
         scope: "rule",
         paused: false,
@@ -447,9 +452,26 @@ export function buildIsolatedRulePreview(
     case "mechanical": {
       const rule = node.motion?.mechanical;
       if (!rule) return null;
+      const baseProp = rule.propertyId.trim() || "preview";
+      const previewMechanical: Mechanical =
+        rule.kind === "compressor"
+          ? {
+              ...rule,
+              enabled: true,
+              propertyId: baseProp,
+              loadPropertyId: rule.loadPropertyId.trim() || "preview-load",
+            }
+          : rule.kind === "dryer"
+            ? {
+                ...rule,
+                enabled: true,
+                propertyId: baseProp,
+                faultPropertyId: rule.faultPropertyId.trim() || "preview-fault",
+              }
+            : { ...rule, enabled: true, propertyId: baseProp };
       return {
         nodeId: node.id,
-        mechanical: { ...rule, enabled: true },
+        mechanical: previewMechanical,
         scope: "rule",
         paused: false,
         rate: options.rate,

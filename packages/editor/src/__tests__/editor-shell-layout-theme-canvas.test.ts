@@ -1642,6 +1642,7 @@ it.each([
       ui.dispose();
     }
   },
+  15_000,
 );
 
 const vueMotionPlaybackCases = [

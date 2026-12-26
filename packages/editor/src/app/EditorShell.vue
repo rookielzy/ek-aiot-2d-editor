@@ -124,22 +124,10 @@ import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
 import MaterialPanel from "./components/MaterialPanel.vue";
 import RightSidebar from "./components/RightSidebar.vue";
-import {
-  hasSceneEntrance,
-  type MotionEventRule,
-  createRotationEditor,
-} from "@ek-aiot/2d-editor-core";
-import RotationDrawer from "./components/RotationDrawer.vue";
-import {
-  allowsIllustration,
-  isIllustrativeRotation,
-  motionAvailable,
-} from "@ek-aiot/2d-editor-core";
-import {
-  motionNavigationKey,
-  rotationEditorKey,
-  type IsolatedMotionPreviewState,
-} from "./rotationEditor";
+import { hasSceneEntrance, type MotionEventRule } from "@ek-aiot/2d-editor-core";
+import { motionAvailable } from "@ek-aiot/2d-editor-core";
+import { motionNavigationKey } from "./rotationEditor";
+import { useMotionIsolatedPreview } from "./composables/useMotionIsolatedPreview";
 import { canvasSettingsNavigationKey } from "./canvasSettingsNavigation";
 import UnderlayPageDialog from "./components/panels/UnderlayPageDialog.vue";
 import { useDataSourcesService } from "./composables/useDataSourcesService";
@@ -248,34 +236,19 @@ const emit = defineEmits<{
 }>();
 
 const stageHandle = ref<StageHandle | null>(null);
-const isolatedPreview = shallowRef<IsolatedMotionPreviewState | null>(null);
-const rotationEditor = createRotationEditor((preview, action) => {
-  if (preview) {
-    isolatedPreview.value = null;
-    rows.value = null;
-    timelineOpen.value = false;
-  }
-  stageHandle.value?.setMotionPreview(preview, action);
-});
-function setIsolatedPreview(next: IsolatedMotionPreviewState | null): void {
-  if (next) {
-    if (!editable.value) return;
+const previewController = useMotionIsolatedPreview({
+  isEditable: () => editable.value,
+  applyStagePreview: (preview, action) => {
+    stageHandle.value?.setMotionPreview(preview, action);
+  },
+  onPreviewStart: () => {
     if (rows.value) applyRows(null);
     else player.close();
     timelineOpen.value = false;
-    rotationEditor.exit();
-    rotationEditor.previewStyles(null);
-    rotationEditor.previewTransform(next.nodeId, null);
-    rotationEditor.previewMechanical(next.nodeId, null);
-    rotationEditor.previewFill(next.nodeId, null);
-    isolatedPreview.value = next;
-    stageHandle.value?.setMotionPreview(next.preview);
-  } else if (isolatedPreview.value) {
-    isolatedPreview.value = null;
-    stageHandle.value?.setMotionPreview(null);
-  }
-}
-provide(rotationEditorKey, rotationEditor);
+  },
+});
+const { isolatedPreview, setIsolatedPreview, controlIsolatedPreview, setQuickRotationPreview } =
+  previewController;
 const leftPanelView = ref<"resources" | "data">("resources");
 const dataModalOpen = ref(false);
 watch(leftPanelView, (view) => {
@@ -306,29 +279,9 @@ const editBindingOverlays = computed(() => {
   return projectEditBindingOverlays(store.document, dataSourcesRuntime.service);
 });
 const selectedBinding = shallowRef<SelectedBindingTarget>(null);
-const rotationInvalidated = ref(false);
 const connectionPortEditTarget = shallowRef<ConnectionPortEditTarget | null>(null);
 const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event) => {
-  rotationInvalidated.value = rotationEditor.documentChanged(event);
-  if (isolatedPreview.value) {
-    const active = isolatedPreview.value;
-    const targetNode = event.document.nodes.find((item) => item.id === active.nodeId);
-    const preview = active.preview;
-    const illustrativeDisallowed =
-      !allowsIllustration(event.document.canvas.motion?.purpose) &&
-      (("transform" in preview && Boolean(preview.transform)) ||
-        ("rotation" in preview &&
-          preview.rotation !== undefined &&
-          isIllustrativeRotation(preview.rotation)));
-    if (
-      event.kind === "lifecycle" ||
-      event.commandType === "document.replace" ||
-      !targetNode ||
-      illustrativeDisallowed
-    ) {
-      setIsolatedPreview(null);
-    }
-  }
+  previewController.handleDocumentChange(event);
   if (event.kind === "lifecycle" || event.commandType === "document.replace") {
     selectedBinding.value = null;
     connectionPortEditTarget.value = null;
@@ -934,6 +887,7 @@ function selectMeasurement(target: SelectedBindingTarget): void {
 
 const motionRequest = ref<import("@ek-aiot/2d-editor-core").MotionRequest>();
 const targetMotionRuleId = ref<string | undefined>(undefined);
+const targetMotionFocusField = ref<string | undefined>(undefined);
 const diagnosticsRevision = ref(0);
 const canvasSettingsRequest = ref(0);
 const canOpenMotion = computed(
@@ -967,7 +921,7 @@ watch(canvasMainRef, (canvasEl, _, cleanup) => {
   if (!canvasEl) return;
   const onNodeContext = (event: Event) => {
     if (!(event instanceof CustomEvent)) return;
-    if (!canOpenMotion.value || rotationEditor.getSnapshot()) return;
+    if (!canOpenMotion.value) return;
     const detail = event.detail as { nodeId?: string; x?: number; y?: number } | null;
     const nodeId = detail?.nodeId;
     if (!nodeId) return;
@@ -991,18 +945,16 @@ watch([canOpenMotion, () => store.documentRevision], () => {
   }
 });
 watch(editable, (isEditable) => {
-  if (!isEditable) setIsolatedPreview(null);
+  if (!isEditable) previewController.clearAll();
 });
 watch(
   () => store.selectedNodeIds,
   (ids) => {
-    if (isolatedPreview.value && (ids.length !== 1 || ids[0] !== isolatedPreview.value.nodeId)) {
-      setIsolatedPreview(null);
-    }
+    previewController.handleSelectionChange(ids);
   },
 );
 function openMotion(nodeId: string, propertyId?: string, locate = false) {
-  if (!canOpenMotion.value || rotationEditor.getSnapshot()) return;
+  if (!canOpenMotion.value) return;
   store.setSelectedNodeIds([nodeId]);
   selectedBinding.value = null;
   showPropertiesWorkspace();
@@ -1033,7 +985,7 @@ function manageMotion(event: MouseEvent) {
         inspect: stageHandle.value?.inspectMotion,
       }),
       trace: stageHandle.value?.setProcessTrace,
-      editable: () => editable.value && !rotationEditor.getSnapshot(),
+      editable: () => editable.value,
       devices: (id, signal) =>
         dataSourcesRuntime.service.readDeviceEndpoint?.(id, "deviceList", signal),
       locale: props.locale,
@@ -1071,11 +1023,14 @@ provide(motionNavigationKey, {
   open: openMotion,
   request: motionRequest,
   targetRuleId: targetMotionRuleId,
+  targetFocusField: targetMotionFocusField,
   diagnosticsRevision,
   inspect: inspectRule,
   inspectMotion: (id) => stageHandle.value?.inspectMotion?.(id),
   isolatedPreview,
   setIsolatedPreview,
+  controlIsolatedPreview,
+  setQuickRotationPreview,
 });
 watch(
   [
@@ -1107,16 +1062,14 @@ watch(
   },
 );
 function locateInput(field: string) {
-  if (!canOpenMotion.value || rotationEditor.getSnapshot()) return;
+  if (!canOpenMotion.value) return;
   const id = inspectId.value;
   const rule = store.nodes.find((n) => n.id === id)?.motion?.rotation;
   if (!rule) return;
   inspectRule("");
+  targetMotionRuleId.value = "rotation";
+  targetMotionFocusField.value = field;
   openMotion(id, undefined, true);
-  void nextTick(() => {
-    if (canOpenMotion.value && store.selectedNodeIds[0] === id)
-      rotationEditor.open(id, rule, undefined, undefined, field);
-  });
 }
 function locateRule(index?: number) {
   const id = inspectId.value;
@@ -1125,14 +1078,8 @@ function locateRule(index?: number) {
   inspectRule("");
   targetMotionRuleId.value =
     index === undefined ? "rotation" : styleRule ? `styles:${styleRule.id}` : undefined;
+  targetMotionFocusField.value = index === undefined ? undefined : `style-name-${index}`;
   openMotion(id, undefined, true);
-  void nextTick(() =>
-    shellRoot.value
-      ?.querySelector<HTMLElement>(
-        index === undefined ? "[name=editRotation]" : "[name=style-name-" + index + "]",
-      )
-      ?.focus(),
-  );
 }
 watch([canOpenMotion, () => store.selectedNodeIds], () => {
   if (
@@ -1883,16 +1830,6 @@ defineExpose({
                 <span class="ek-viewer-system">{{ viewerLabels.system }}</span>
               </div>
             </details>
-            <div v-if="editable && rotationInvalidated" class="ek-ds-copy-toast" role="alert">
-              {{ resolvedMessages.sidebar.invalidRotation }}
-              <button
-                type="button"
-                :aria-label="resolvedMessages.sidebar.cancelRotation"
-                @click="rotationInvalidated = false"
-              >
-                ×
-              </button>
-            </div>
             <div
               v-if="copiedBoundDeviceNotice"
               class="ek-ds-copy-toast"
@@ -2001,10 +1938,6 @@ defineExpose({
               </Tabs>
             </div>
           </section>
-          <RotationDrawer
-            :editable="editable"
-            :panel-open="propertiesOpen && resolvedLayout === EditorLayout.FULL"
-          />
         </div>
 
         <UnderlayPageDialog

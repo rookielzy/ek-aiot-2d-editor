@@ -649,11 +649,21 @@ describe("Vue Ticket 04 — Node Motion Main List, Command Picker, Detail Shell 
         rate: 2,
       });
 
-      const sampleInput = ui.shell.querySelector<HTMLInputElement>(
-        '[data-testid="motion-preview-sample-input"]',
+      const sampleTrigger = ui.shell.querySelector<HTMLButtonElement>(
+        '[data-testid="rotation-preview-feedback-sample"]',
       )!;
-      sampleInput.value = "false";
-      sampleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      sampleTrigger.focus();
+      sampleTrigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+      await flushUi();
+      const falseOption = ui.shell.querySelector<HTMLElement>(
+        '[data-ek-ui-overlay="select"] [role="option"][data-value="false"]',
+      )!;
+      falseOption.focus();
+      falseOption.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
       await flushUi();
       expect(ui.setMotionPreview.mock.lastCall?.[0]).toMatchObject({
         nodeId: "p1",
@@ -797,8 +807,8 @@ describe("Vue Ticket 04 — Node Motion Main List, Command Picker, Detail Shell 
       expect(ui.shell.querySelector('[data-testid="motion-preview-active-banner"]')).toBeNull();
 
       // Esc inside transform detail returns to list
-      const transformControl = ui.shell.querySelector<HTMLSelectElement>(
-        'select[name="transformKind"]',
+      const transformControl = ui.shell.querySelector<HTMLElement>(
+        '[data-testid="transform-kind-select"]',
       )!;
       transformControl.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),

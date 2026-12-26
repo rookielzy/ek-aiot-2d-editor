@@ -6,6 +6,8 @@ import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { useControlDraftSession } from "../../../composables/useControlDraftSession";
 import { Button } from "../../../../components/ui/button";
+import { Input } from "../../../../components/ui/input";
+
 const props = defineProps<{
   nodeId: string;
   enabled: boolean;
@@ -31,18 +33,20 @@ function keydown(e: KeyboardEvent) {
 </script>
 <template>
   <div role="group" :aria-label="row.label" class="ek-property-stack">
-    <label v-if="row.manual" :class="ui.fieldLabel"
-      >{{ row.label }}
-      <input
+    <div v-if="row.manual" class="ek-motion-field">
+      <label class="ek-motion-field-label" :for="'ek-flow-val-' + row.key">{{ row.label }}</label>
+      <Input
+        :id="'ek-flow-val-' + row.key"
+        size="sm"
         type="text"
-        :class="ui.input"
         :placeholder="runtime.messages.pipeStyle.addValue"
         :disabled="!enabled"
-        :value="draft.active.value ? draft.value.value : ''"
-        @input="draft.onInput(($event.target as HTMLInputElement).value)"
+        :model-value="draft.active.value ? draft.value.value : ''"
+        @update:model-value="draft.onInput($event)"
         @blur="draft.onBlur"
         @keydown="keydown"
-    /></label>
+      />
+    </div>
     <div v-else :class="ui.fieldLabel">{{ row.label }}</div>
     <div class="ek-device-actions">
       <Button

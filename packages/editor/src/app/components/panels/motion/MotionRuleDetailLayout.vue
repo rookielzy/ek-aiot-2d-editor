@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -40,12 +40,14 @@ const props = withDefaults(
     previewRate: MotionPreviewRate;
     showSampleInput?: boolean;
     sampleText?: string;
+    focusField?: string;
   }>(),
   {
     showUnboundGuidance: false,
     canUseIndependentSource: false,
     showSampleInput: false,
     sampleText: "",
+    focusField: undefined,
   },
 );
 
@@ -57,6 +59,7 @@ const emit = defineEmits<{
   togglePreview: [];
   "update:previewRate": [rate: MotionPreviewRate];
   "update:sampleText": [value: string];
+  focusFieldHandled: [];
 }>();
 
 const runtime = useEditorUiRuntime();
@@ -77,14 +80,54 @@ const backBtnRef = ref<HTMLButtonElement | null>(null);
 const advancedSectionRef = ref<HTMLElement | null>(null);
 const advancedOpen = ref(false);
 
+function findFocusTarget(root: HTMLElement, field: string): HTMLElement | null {
+  const escaped = field.replace(/["\\]/g, "\\$&");
+  return (
+    root.querySelector<HTMLElement>(`[data-focus-field="${escaped}"]`) ??
+    root.querySelector<HTMLElement>(`[name="${escaped}"]`)
+  );
+}
+
+async function applyFocusField(field: string | undefined): Promise<boolean> {
+  if (!field) return false;
+  await nextTick();
+  const root = detailRootRef.value;
+  if (!root) return false;
+  let target = findFocusTarget(root, field);
+  if ((!target || target.closest("[hidden]")) && advancedSectionRef.value) {
+    advancedOpen.value = true;
+    await nextTick();
+    await nextTick();
+    target = findFocusTarget(root, field);
+  }
+  if (target) {
+    target.scrollIntoView?.({ block: "nearest" });
+    target.focus();
+    emit("focusFieldHandled");
+    return true;
+  }
+  return false;
+}
+
 onMounted(() => {
-  void nextTick(() => {
-    const root = detailRootRef.value;
-    if (root && !root.contains(document.activeElement)) {
-      backBtnRef.value?.focus();
+  void (async () => {
+    const focused = await applyFocusField(props.focusField);
+    if (!focused && !props.focusField) {
+      await nextTick();
+      const root = detailRootRef.value;
+      if (root && !root.contains(document.activeElement)) {
+        backBtnRef.value?.focus();
+      }
     }
-  });
+  })();
 });
+
+watch(
+  () => props.focusField,
+  (field) => {
+    if (field) void applyFocusField(field);
+  },
+);
 
 function hasOpenChildOverlay(): boolean {
   const scope = detailRootRef.value?.closest(".ek-shell") ?? document;
@@ -105,11 +148,22 @@ function handleKeydown(event: KeyboardEvent): void {
 function handleUseIndependentSource(): void {
   advancedOpen.value = true;
   void nextTick(() => {
-    advancedSectionRef.value
-      ?.querySelector<HTMLElement>("button, input, select, [tabindex]")
-      ?.focus();
+    const target =
+      advancedSectionRef.value?.querySelector<HTMLElement>(
+        '[data-testid="independent-source-section"] button, [data-testid="independent-source-section"] input, button, input, [tabindex]',
+      ) ?? null;
+    target?.focus();
   });
 }
+
+function openAdvanced(field?: string): void {
+  advancedOpen.value = true;
+  if (field) {
+    void applyFocusField(field);
+  }
+}
+
+defineExpose({ openAdvanced });
 </script>
 
 <template>
@@ -306,13 +360,20 @@ function handleUseIndependentSource(): void {
         <Input
           :id="'ek-sample-' + props.detail.id"
           size="sm"
-          tabular
+          tabular-nums
           :disabled="!props.editable"
           :model-value="props.sampleText"
           :placeholder="mp.previewSamplePlaceholder"
           data-testid="motion-preview-sample-input"
           @update:model-value="emit('update:sampleText', String($event))"
         />
+      </div>
+
+      <div
+        v-if="$slots['preview-extra'] && props.detail.canPreview"
+        class="ek-motion-preview-extra"
+      >
+        <slot name="preview-extra" />
       </div>
 
       <div v-if="!props.detail.canPreview" class="ek-motion-preview-hint">

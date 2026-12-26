@@ -2,10 +2,31 @@ export { sampleFrame, type FrameAsset } from "./materials/frameAsset";
 export type { BitmapLayer } from "./types/schema";
 export { mountSvgPartEditor } from "./runtime/svgPartEditor";
 export { triggerForm } from "./runtime/triggerForm";
-export { createTemporalTrigger, type TemporalTrigger } from "./runtime/temporal";
+export {
+  createTemporalTrigger,
+  triggerChoices,
+  validTrigger,
+  type TemporalTrigger,
+} from "./runtime/temporal";
 export { copyRotation } from "./runtime/conditions";
-export { conditionForm, type ConditionRow } from "./runtime/conditionForm";
+export {
+  compileConditions,
+  conditionForm,
+  conditionValue,
+  draftCondition,
+  startConditions,
+  type ConditionDraft,
+  type ConditionRow,
+} from "./runtime/conditionForm";
 export { evaluateCondition, type MotionCondition, type ConditionLeaf } from "./runtime/conditions";
+export { evaluateTable, parseMappingTable } from "./runtime/parameterMapping";
+export {
+  convertSpeed,
+  curvePoints,
+  readSpeed,
+  timingFields,
+  type TimingValues,
+} from "./runtime/rotationTimingForm";
 export {
   attachMotionMenu,
   createDefaultMotionRule,
@@ -129,7 +150,14 @@ export { deviceStates, chillerStates, evaluateStyleRules } from "./runtime/style
 export { evaluateBodyTransform, transformEffects } from "./runtime/bodyTransform";
 export { createStage } from "./createStage";
 export { stylePolicy } from "./runtime/styleForm";
-export { type PolicyRow, updatePolicy, numericPolicy } from "./runtime/policyForm";
+export {
+  type PolicyDraft,
+  type PolicyRow,
+  numericPolicy,
+  policyDraft,
+  policyFields,
+  updatePolicy,
+} from "./runtime/policyForm";
 export { MOTION_PREVIEW_SCOPES, MOTION_PREVIEW_RATES } from "./stage/createStage/publicTypes";
 export {
   DEFAULT_ROTATION,
@@ -141,13 +169,18 @@ export {
 export {
   createRotationEditor,
   canPreviewRotation,
+  decodeRotationDraft,
   restoredPumpRule,
   feedbackPending,
+  rotationDraftValues,
   rotationInputField,
   rotationFeedbackOptions,
+  rotationLimitSamples,
+  rotationUsesSampleFeedback,
   pivotControls,
   rotationFormFields,
   rotationWithSpeed,
+  type RotationDraftValues,
   type RotationEditor,
 } from "./runtime/rotationDraft";
 export { signedFlowFields } from "./runtime/signedFlow";
@@ -199,6 +232,8 @@ export {
   EditorSchemaVersion,
   MaterialCategory,
   PipeFlowSpeedMode,
+  hasExternalPivot,
+  transformModes,
   supportsDeviceStates,
   supportsStyleRules,
   supportsBodyTransform,

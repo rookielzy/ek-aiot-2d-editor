@@ -78,6 +78,27 @@ interface Draft {
   leaving: boolean;
 }
 
+export type RotationDraftValues = Values;
+
+export function rotationDraftValues(rule: DeepReadonly<RotationRule>): RotationDraftValues {
+  return fields(copyRotation(rule));
+}
+
+export function decodeRotationDraft(
+  values: RotationDraftValues,
+  bound = true,
+): RotationRule | null {
+  return decode({ nodeId: "", values, preview: null, leaving: false }, bound);
+}
+
+export function rotationUsesSampleFeedback(values: RotationDraftValues): boolean {
+  return usesSampleFeedback(values);
+}
+
+export function rotationLimitSamples(paired: boolean) {
+  return limitSamples(paired);
+}
+
 function fields(rule: RotationRule): Values {
   const parameter = rule.parameter;
   const range = parameter?.source === "linear" ? parameter : undefined;

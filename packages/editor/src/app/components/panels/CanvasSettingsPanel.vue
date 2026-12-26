@@ -312,7 +312,7 @@ function onCanvasPurposeChange(value: unknown): void {
             data-testid="canvas-purpose-select"
             :aria-label="canvasSettingsMessages.canvasPurposeLabel"
           >
-            <SelectValue />
+            <SelectValue>{{ currentPurposeMeta.label }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem v-for="option in purposeOptions" :key="option.value" :value="option.value">

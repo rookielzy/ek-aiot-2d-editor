@@ -1,11 +1,9 @@
-import { rotationEditorKey } from "../app/rotationEditor";
 import { createUuid } from "@ek-aiot/uuid";
 import { createPinia, setActivePinia } from "pinia";
-import { createApp, defineComponent, h, nextTick, provide } from "vue";
+import { createApp, defineComponent, h, nextTick } from "vue";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  createRotationEditor,
   EditorSchemaVersion,
   type EditorDocument,
   type NodeInstance,
@@ -135,10 +133,6 @@ function mountEditor(
   const themeTokens = resolveEditorUiThemeTokens("light");
   const root = defineComponent({
     setup() {
-      provide(
-        rotationEditorKey,
-        createRotationEditor(() => {}),
-      );
       provideEditorStore(store);
       provideEditorOwner({});
       provideEditorUiRuntime({
@@ -258,13 +252,9 @@ it.each([true, false])(
       expect(container.querySelector("[name=motion-trace]")).toBeTruthy();
       await click(container.querySelector<HTMLElement>("[name=motion-flow]")!);
       const toggle = () =>
-        container.querySelector<HTMLInputElement>(
-          "[role=tabpanel]:not([hidden]) input[name=flowEnabled]",
-        )!;
-      if (!toggle().checked) await click(toggle());
-      const speed = container.querySelector<HTMLInputElement>(
-        "[role=tabpanel]:not([hidden]) input[type=number]",
-      )!;
+        container.querySelector<HTMLButtonElement>('[data-testid="motion-detail-toggle"]')!;
+      if (toggle().getAttribute("aria-checked") !== "true") await click(toggle());
+      const speed = container.querySelector<HTMLInputElement>('[data-testid="flow-speed-input"]')!;
       speed.focus();
       speed.value = "65";
       speed.dispatchEvent(new Event("input", { bubbles: true }));
@@ -272,9 +262,25 @@ it.each([true, false])(
       speed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       await nextTick();
 
-      const style = container.querySelector<HTMLSelectElement>("[name=flowStyle]")!;
-      style.value = "glow";
-      style.dispatchEvent(new Event("change", { bubbles: true }));
+      const styleTrigger = container.querySelector<HTMLButtonElement>(
+        '[data-testid="flow-style-select"]',
+      )!;
+      styleTrigger.focus();
+      styleTrigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+      await nextTick();
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      await nextTick();
+      const glowOption = container.querySelector<HTMLElement>(
+        '[role="option"][data-value="glow"]',
+      )!;
+      glowOption.focus();
+      glowOption.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+      await nextTick();
+      await new Promise((resolve) => setTimeout(resolve, 15));
       await nextTick();
 
       // Return to list and add trace via Command Picker
@@ -288,12 +294,12 @@ it.each([true, false])(
       ).toContain("示意流动");
       expect(
         container.querySelector(
-          "[role=tabpanel]:not([hidden]) input[type=checkbox][name=flowEnabled]",
+          '[role=tabpanel]:not([hidden]) [data-testid="pipe-flow-style-section"]',
         ),
       ).toBeNull();
       await click(container.querySelector<HTMLElement>('[data-testid="pipe-goto-motion"]')!);
       await click(container.querySelector<HTMLElement>('[data-testid="motion-rule-open-flow"]')!);
-      expect(toggle().checked).toBe(true);
+      expect(toggle().getAttribute("aria-checked")).toBe("true");
     }
     const saved = store.exportDocument();
     const route = saved.nodes.find((n) => n.id === "route");
@@ -330,10 +336,26 @@ it.each([true, false])("edits local emphasis (editable %s)", async (editable) =>
   if (editable) {
     await click(addBtn);
     await click(container.querySelector<HTMLElement>("[name=motion-emphasis]")!);
-    const select = container.querySelector<HTMLSelectElement>("[name=emphasis]")!;
-    expect(select.disabled).toBe(false);
-    select.value = "blink";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[data-testid="emphasis-kind-select"]',
+    )!;
+    expect(trigger.disabled).toBe(false);
+    trigger.focus();
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await nextTick();
+    const blinkOption = container.querySelector<HTMLElement>(
+      '[role="option"][data-value="blink"]',
+    )!;
+    blinkOption.focus();
+    blinkOption.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 15));
     await nextTick();
   }
   expect(store.exportDocument().nodes[0]?.motion?.emphasis?.kind).toBe(

@@ -632,22 +632,27 @@ describe("Vue Ticket 03 — Pipe & Connection Route Data vs Motion Tab Division"
       await flushUi();
       expect(findTab(ui.shell, "样式")?.getAttribute("aria-selected")).toBe("true");
 
-      // Configured pipe defaults to Motion tab with flow rule card; drilling in opens PipeDataPanel
+      // Configured pipe defaults to Motion tab with flow rule card; drilling in opens PipeFlowRuleEditor
       ui.store.setSelectedNodeIds(["pipe-flow"]);
       await flushUi();
       expect(findTab(ui.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
       expect(ui.shell.querySelector('[data-testid="motion-rule-card-flow"]')).not.toBeNull();
       ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
       await flushUi();
-      expect(ui.shell.querySelector('input[name="flowEnabled"]')).not.toBeNull();
+      expect(ui.shell.querySelector('[data-testid="pipe-flow-style-section"]')).not.toBeNull();
+      expect(
+        ui.shell
+          .querySelector<HTMLButtonElement>('[data-testid="motion-detail-toggle"]')
+          ?.getAttribute("aria-checked"),
+      ).toBe("true");
 
-      // Switch to Data tab: must NOT render full PipeDataPanel, must render compact summary card
+      // Switch to Data tab: must NOT render PipeFlowRuleEditor, must render compact summary card
       findTab(ui.shell, "数据")!.click();
       await flushUi();
       const visibleTabPanel = ui.shell.querySelector<HTMLElement>(
         '.ek-node-tabs [role="tabpanel"]:not([hidden])',
       )!;
-      expect(visibleTabPanel.querySelector('input[name="flowEnabled"]')).toBeNull();
+      expect(visibleTabPanel.querySelector('[data-testid="pipe-flow-style-section"]')).toBeNull();
 
       const summary = visibleTabPanel.querySelector<HTMLElement>(
         '[data-testid="pipe-data-summary-card"]',
@@ -684,9 +689,9 @@ describe("Vue Ticket 03 — Pipe & Connection Route Data vs Motion Tab Division"
       expect(findTab(ui.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
       ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-rule-open-flow"]')!.click();
       await flushUi();
-      expect(ui.shell.querySelector<HTMLInputElement>('input[name="flowEnabled"]')!.disabled).toBe(
-        true,
-      );
+      expect(
+        ui.shell.querySelector<HTMLButtonElement>('[data-testid="motion-detail-toggle"]')!.disabled,
+      ).toBe(true);
     } finally {
       ui.dispose();
     }
@@ -708,7 +713,7 @@ describe("Vue Ticket 03 — Pipe & Connection Route Data vs Motion Tab Division"
       expect(summary!.textContent).toContain("未启用流动");
       expect(
         uiPlain.shell.querySelector(
-          '.ek-node-tabs [role="tabpanel"]:not([hidden]) input[name="flowEnabled"]',
+          '.ek-node-tabs [role="tabpanel"]:not([hidden]) [data-testid="pipe-flow-style-section"]',
         ),
       ).toBeNull();
 
@@ -716,14 +721,18 @@ describe("Vue Ticket 03 — Pipe & Connection Route Data vs Motion Tab Division"
       await flushUi();
       expect(findTab(uiPlain.shell, "动效")?.getAttribute("aria-selected")).toBe("true");
 
-      // Add flow via Command Picker, then enable flow in Motion detail -> writes geometryData.flowEnabled (ADR-0086)
+      // Add flow via Command Picker, then enable flow via detail header Switch -> writes geometryData.flowEnabled (ADR-0086)
       uiPlain.shell.querySelector<HTMLButtonElement>('[data-testid="motion-add-trigger"]')!.click();
       await flushUi();
       uiPlain.shell.querySelector<HTMLButtonElement>('[data-testid="motion-choice-flow"]')!.click();
       await flushUi();
-      const toggle = uiPlain.shell.querySelector<HTMLInputElement>('input[name="flowEnabled"]')!;
-      toggle.click();
-      await flushUi();
+      const toggle = uiPlain.shell.querySelector<HTMLButtonElement>(
+        '[data-testid="motion-detail-toggle"]',
+      )!;
+      if (toggle.getAttribute("aria-checked") !== "true") {
+        toggle.click();
+        await flushUi();
+      }
       expect(
         uiPlain.store.exportDocument().nodes.find((n) => n.id === "route-1")?.geometryData
           ?.flowEnabled,

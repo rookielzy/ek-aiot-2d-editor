@@ -1,60 +1,147 @@
 <script setup lang="ts">
 import type { ConditionRow } from "@ek-aiot/2d-editor-core";
-import DataFieldPicker from "./panels/node/DataFieldPicker.vue";
+import { AlertCircle } from "@lucide/vue";
+
 import { Button } from "../../components/ui/button";
-import { editorUiClassNames as ui } from "../editorUiClassNames";
-defineProps<{ row: ConditionRow; refresh: () => void }>();
+import { Input } from "../../components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select";
+import DataFieldPicker from "./panels/node/DataFieldPicker.vue";
+
+const EMPTY_OPTION = "__empty__";
+
+const props = withDefaults(
+  defineProps<{
+    row: ConditionRow;
+    refresh: () => void;
+    editable?: boolean;
+    nested?: boolean;
+  }>(),
+  {
+    editable: true,
+    nested: false,
+  },
+);
+
+function encodeOption(value: string): string {
+  return value === "" ? EMPTY_OPTION : value;
+}
+
+function decodeOption(value: unknown): string {
+  const str = String(value ?? "");
+  return str === EMPTY_OPTION ? "" : str;
+}
 </script>
+
 <template>
-  <details open class="min-w-0 border-l pl-2">
-    <summary class="cursor-pointer break-words">
-      {{ row.title }} · <output :name="'result-' + row.path">{{ row.result }}</output
-      ><span v-if="row.error" role="alert" class="text-red-600"> · {{ row.error }}</span>
-    </summary>
-    <DataFieldPicker
-      v-if="row.select"
-      editable
-      :motion-slot="row.numeric ? 'parameter' : 'style'"
-      :binding="row.binding"
-      @change="row.select"
-      @sample="refresh"
-    />
-    <label v-for="x in row.controls" :key="x.name" :class="ui.fieldLabel"
-      >{{ x.label }}
-      <select
-        v-if="x.options"
-        :class="ui.select"
-        :name="x.name"
-        :value="x.value"
-        @change="x.change(($event.target as HTMLSelectElement).value)"
-      >
-        <option v-for="o in x.options" :key="o.key" :value="o.key">{{ o.label }}</option>
-      </select>
-      <input
-        v-else
-        :class="ui.input"
-        :name="x.name"
-        :value="x.value"
-        @input="x.change(($event.target as HTMLInputElement).value)"
-      />
-    </label>
-    <div class="flex flex-wrap gap-1">
-      <Button
-        v-for="x in row.actions"
-        :key="x.name"
-        type="button"
-        size="sm"
-        variant="outline"
-        :name="x.name"
-        @click="x.run"
-        >{{ x.label }}</Button
-      >
+  <article
+    :class="['ek-condition-node', props.nested && 'ek-condition-node--nested']"
+    :data-condition-path="props.row.path"
+  >
+    <header class="ek-condition-node-head">
+      <div class="ek-condition-node-title">
+        <span class="break-words">{{ props.row.title }}</span>
+        <output
+          v-if="props.row.result"
+          class="ek-condition-node-output"
+          :name="'result-' + props.row.path"
+          :data-testid="'condition-result-' + props.row.path"
+        >
+          {{ props.row.result }}
+        </output>
+      </div>
+      <div v-if="props.row.actions.length" class="flex flex-wrap items-center gap-1">
+        <Button
+          v-for="action in props.row.actions"
+          :key="action.name"
+          type="button"
+          size="sm"
+          variant="outline"
+          :name="action.name"
+          :data-testid="'condition-action-' + action.name"
+          :disabled="!props.editable"
+          @click="action.run"
+        >
+          {{ action.label }}
+        </Button>
+      </div>
+    </header>
+
+    <div v-if="props.row.error" class="ek-motion-inline-alert" role="alert">
+      <AlertCircle :size="13" class="mt-0.5 shrink-0" aria-hidden="true" />
+      <span class="break-words">{{ props.row.error }}</span>
     </div>
-    <ConditionFields
-      v-for="child in row.children"
-      :key="child.path"
-      :row="child"
-      :refresh="refresh"
+
+    <DataFieldPicker
+      v-if="props.row.select"
+      :editable="props.editable"
+      :motion-slot="props.row.numeric ? 'parameter' : 'style'"
+      :binding="props.row.binding"
+      @change="props.row.select"
+      @sample="props.refresh"
     />
-  </details>
+
+    <div v-if="props.row.controls.length" class="ek-motion-grid-2">
+      <div v-for="ctrl in props.row.controls" :key="ctrl.name" class="ek-motion-field">
+        <label class="ek-motion-field-label" :for="'ek-cond-' + ctrl.name">
+          <span class="truncate" :title="ctrl.label">{{ ctrl.label }}</span>
+        </label>
+        <Select
+          v-if="ctrl.options"
+          :model-value="encodeOption(ctrl.value)"
+          :disabled="!props.editable"
+          @update:model-value="ctrl.change(decodeOption($event))"
+        >
+          <SelectTrigger
+            :id="'ek-cond-' + ctrl.name"
+            size="sm"
+            :name="ctrl.name"
+            :data-testid="'condition-select-' + ctrl.name"
+            :aria-label="ctrl.label"
+          >
+            <SelectValue>{{
+              ctrl.options.find((o) => o.key === ctrl.value)?.label ?? ""
+            }}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem
+              v-for="option in ctrl.options"
+              :key="encodeOption(option.key)"
+              :value="encodeOption(option.key)"
+            >
+              {{ option.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <Input
+          v-else
+          :id="'ek-cond-' + ctrl.name"
+          size="sm"
+          tabular-nums
+          :disabled="!props.editable"
+          :name="ctrl.name"
+          :data-testid="'condition-input-' + ctrl.name"
+          :aria-label="ctrl.label"
+          :model-value="ctrl.value"
+          @update:model-value="ctrl.change($event)"
+        />
+      </div>
+    </div>
+
+    <div v-if="props.row.children?.length" class="flex flex-col gap-2">
+      <ConditionFields
+        v-for="child in props.row.children"
+        :key="child.path"
+        :row="child"
+        :refresh="props.refresh"
+        :editable="props.editable"
+        nested
+      />
+    </div>
+  </article>
 </template>

@@ -12,6 +12,15 @@ import { useDeviceEndpoint } from "../../../composables/useDeviceEndpoint";
 import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import DeviceSelect from "../../dataSources/DeviceSelect.vue";
 import { Button } from "../../../../components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../../../components/ui/select";
+
+const EMPTY_VALUE = "__none__";
 
 const props = defineProps<{
   binding?: PipeDataFieldBinding;
@@ -97,8 +106,20 @@ const types = computed(() => ({
 function toggleChange() {
   draft.value = changing.value ? null : (props.binding ?? null);
 }
-function choose(propertyId: string) {
-  if (!props.editable || !active.value || !device.value || !propertyId) return;
+function handleSourceSelect(value: unknown): void {
+  const next = String(value ?? "");
+  draft.value = { connectionId: next === EMPTY_VALUE ? "" : next, deviceId: "" };
+}
+function choose(value: unknown): void {
+  const propertyId = String(value ?? "");
+  if (
+    !props.editable ||
+    !active.value ||
+    !device.value ||
+    !propertyId ||
+    propertyId === EMPTY_VALUE
+  )
+    return;
   const connectionId = active.value.id;
   const deviceId = device.value;
   draft.value = null;
@@ -112,9 +133,9 @@ function choose(propertyId: string) {
 }
 </script>
 <template>
-  <div class="ek-property-stack">
+  <div class="ek-property-stack" data-testid="data-field-picker">
     <template v-if="binding">
-      <strong class="break-words">{{
+      <strong class="break-words text-xs">{{
         [
           selection.saved?.name ?? binding.connectionId,
           endpoint.service.value?.getDeviceName(binding.connectionId, binding.deviceId) ||
@@ -157,17 +178,26 @@ function choose(propertyId: string) {
       @click="runtime.dataSources?.openDataSourcesPanel()"
       >{{ ds.bindingOpenDataSources }}</Button
     >
-    <select
+    <Select
       v-if="selection.picking && selection.ready.length > 1"
-      :class="ui.select"
-      :aria-label="ds.bindingSourceLabel"
+      :model-value="active?.id || EMPTY_VALUE"
       :disabled="!editable"
-      :value="active?.id ?? ''"
-      @change="draft = { connectionId: ($event.target as HTMLSelectElement).value, deviceId: '' }"
+      @update:model-value="handleSourceSelect"
     >
-      <option value="">{{ ds.bindingSourcePlaceholder }}</option>
-      <option v-for="c in selection.ready" :key="c.id" :value="c.id">{{ c.name }}</option>
-    </select>
+      <SelectTrigger
+        size="sm"
+        :aria-label="ds.bindingSourceLabel"
+        data-testid="data-field-source-select"
+      >
+        <SelectValue :placeholder="ds.bindingSourcePlaceholder" />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem :value="EMPTY_VALUE">{{ ds.bindingSourcePlaceholder }}</SelectItem>
+        <SelectItem v-for="c in selection.ready" :key="c.id" :value="c.id">
+          {{ c.name }}
+        </SelectItem>
+      </SelectContent>
+    </Select>
     <template v-if="selection.picking && active">
       <p v-if="selection.ready.length === 1" :class="ui.helperText">{{ active.name }}</p>
       <p v-if="!list && editable" :class="ui.helperText">{{ ds.bindingDeviceLoading }}</p>
@@ -190,19 +220,23 @@ function choose(propertyId: string) {
           <p v-if="!fields.length" :class="ui.helperText">
             {{ runtime.messages.dataBindings.empty }}
           </p>
-          <select
+          <Select
             v-else
-            :aria-label="msg.field"
-            :class="ui.select"
-            value=""
-            @change="choose(($event.target as HTMLSelectElement).value)"
+            :model-value="EMPTY_VALUE"
+            :disabled="!editable"
+            @update:model-value="choose"
           >
-            <option value="">{{ msg.selectField }}</option>
-            <option v-for="f in fields" :key="f.key" :value="f.key">
-              {{ speed && f.valueType === "number" ? "★ " : ""
-              }}{{ [f.label, f.sample, types[f.valueType]].join(" · ") }}
-            </option>
-          </select>
+            <SelectTrigger size="sm" :aria-label="msg.field" data-testid="data-field-item-select">
+              <SelectValue :placeholder="msg.selectField" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem :value="EMPTY_VALUE">{{ msg.selectField }}</SelectItem>
+              <SelectItem v-for="f in fields" :key="f.key" :value="f.key">
+                {{ speed && f.valueType === "number" ? "★ " : ""
+                }}{{ [f.label, f.sample, types[f.valueType]].join(" · ") }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </template>
       </template>
     </template>

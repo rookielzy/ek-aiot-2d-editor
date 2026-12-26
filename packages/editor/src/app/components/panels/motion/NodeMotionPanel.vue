@@ -5,7 +5,6 @@ import {
   createDefaultMotionRule,
   getNodeDeviceBinding,
   mountBitmapEditor,
-  mountCustomEffectForm,
   mountSvgPartEditor,
   mountVersionEditor,
   projectNodeMotionSummary,
@@ -13,7 +12,6 @@ import {
   type MotionReport,
   type MotionRequest,
   type NodeInstance,
-  type PipeDataFieldBinding,
 } from "@ek-aiot/2d-editor-core";
 
 import {
@@ -31,32 +29,29 @@ import {
 } from "../../../../components/ui/tooltip";
 import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import { canvasSettingsNavigationKey } from "../../../canvasSettingsNavigation";
-import { editorUiClassNames as ui } from "../../../editorUiClassNames";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { motionNavigationKey } from "../../../rotationEditor";
 import MotionPicker from "../MotionPicker.vue";
-import BodyTransformPanel from "../node/BodyTransformPanel.vue";
-import DataFieldPicker from "../node/DataFieldPicker.vue";
-import EmphasisPanel from "../node/EmphasisPanel.vue";
-import MechanicalPanel from "../node/MechanicalPanel.vue";
-import PathEffectPanel from "../node/PathEffectPanel.vue";
-import PipeDataPanel from "../node/PipeDataPanel.vue";
-import RangeFillPanel from "../node/RangeFillPanel.vue";
-import RotationPanel from "../node/RotationPanel.vue";
-import StylePanel from "../node/StylePanel.vue";
 import MotionRuleCard from "./MotionRuleCard.vue";
-import MotionRuleDetailLayout from "./MotionRuleDetailLayout.vue";
 import StyleRulesGroupCard from "./StyleRulesGroupCard.vue";
+import BodyTransformRuleEditor from "./editors/BodyTransformRuleEditor.vue";
+import CustomEffectRuleEditor from "./editors/CustomEffectRuleEditor.vue";
+import EmphasisRuleEditor from "./editors/EmphasisRuleEditor.vue";
+import MechanicalRuleEditor from "./editors/MechanicalRuleEditor.vue";
+import MotionEventRuleEditor from "./editors/MotionEventRuleEditor.vue";
+import PathTraceRuleEditor from "./editors/PathTraceRuleEditor.vue";
+import PathTravelRuleEditor from "./editors/PathTravelRuleEditor.vue";
+import PipeFlowRuleEditor from "./editors/PipeFlowRuleEditor.vue";
+import RangeFillRuleEditor from "./editors/RangeFillRuleEditor.vue";
+import RotationRuleEditor from "./editors/RotationRuleEditor.vue";
+import StyleRuleEditor from "./editors/StyleRuleEditor.vue";
 import {
   applyDefaultMotionRuleToStore,
-  applyIndependentSourceBinding,
   buildIsolatedRulePreview,
   deleteMotionRuleInStore,
-  getIndependentSourceBinding,
   hasMaterialMotionAssets,
   parseMotionRuleId,
   reorderStyleRules,
-  ruleSupportsSampleInput,
   toggleMotionRuleInStore,
   type MotionPreviewRate,
   type MotionRuleDetailMeta,
@@ -79,9 +74,9 @@ const nav = inject(motionNavigationKey, null);
 const canvasNav = inject(canvasSettingsNavigationKey, null);
 
 const mp = computed(() => runtime.messages.motionPanel);
-const labels = computed(() => runtime.messages.sidebar.rotationFeedback);
 
 const activeRuleId = ref<string | null>(null);
+const activeFocusField = ref<string | undefined>(undefined);
 const previewRate = ref<MotionPreviewRate>(1);
 const sampleText = ref("");
 const assetsDialogOpen = ref(false);
@@ -230,11 +225,6 @@ const diagnosticBar = computed<{
   return null;
 });
 
-const independentSourceInfo = computed(() => {
-  if (!activeDetail.value) return null;
-  return getIndependentSourceBinding(props.node, activeDetail.value.id);
-});
-
 const showUnboundGuidance = computed(() => {
   const detail = activeDetail.value;
   if (!detail || detail.status !== "pending" || hasDeviceBinding.value) return false;
@@ -243,18 +233,13 @@ const showUnboundGuidance = computed(() => {
   );
 });
 
-const activeEventRule = computed(() => {
-  const id = activeDetail.value?.eventRuleId;
-  if (!id) return null;
-  return props.node.motion?.events?.find((event) => event.id === id) ?? null;
-});
-
 // Reset drill-down and preview when switching selected node
 watch(
   () => props.node.id,
   () => {
     stopIsolatedPreview();
     activeRuleId.value = null;
+    activeFocusField.value = undefined;
     previewRate.value = 1;
     sampleText.value = "";
     assetsDialogOpen.value = false;
@@ -274,6 +259,7 @@ watch(
     if (id && !detail) {
       stopIsolatedPreview();
       activeRuleId.value = null;
+      activeFocusField.value = undefined;
     }
   },
 );
@@ -323,13 +309,15 @@ watch(
   { immediate: true },
 );
 
-// Support deep-link drill-down from diagnostics locateRule
+// Support deep-link drill-down from diagnostics locateRule / locateInput
 watch(
-  () => nav?.targetRuleId?.value,
-  (target) => {
+  () => [nav?.targetRuleId?.value, nav?.targetFocusField?.value] as const,
+  ([target, focusField]) => {
     if (!target) return;
     activeRuleId.value = target;
+    activeFocusField.value = focusField;
     if (nav?.targetRuleId) nav.targetRuleId.value = undefined;
+    if (nav?.targetFocusField) nav.targetFocusField.value = undefined;
   },
   { immediate: true },
 );
@@ -340,11 +328,13 @@ onBeforeUnmount(() => {
 
 function openRule(ruleId: string): void {
   stopIsolatedPreview();
+  activeFocusField.value = undefined;
   activeRuleId.value = ruleId;
 }
 
 function goBackToList(): void {
   stopIsolatedPreview();
+  activeFocusField.value = undefined;
   activeRuleId.value = null;
 }
 
@@ -407,21 +397,24 @@ function handleTogglePreview(ruleId: string): void {
 
 function handlePreviewRateChange(rate: MotionPreviewRate): void {
   previewRate.value = rate;
-  if (activeDetail.value && activePreviewRuleId.value === activeDetail.value.id) {
+  if (
+    activeDetail.value &&
+    activeDetail.value.slot !== "rotation" &&
+    activePreviewRuleId.value === activeDetail.value.id
+  ) {
     startOrUpdateIsolatedPreview(activeDetail.value.id);
   }
 }
 
 function handleSampleTextChange(value: string): void {
   sampleText.value = value;
-  if (activeDetail.value && activePreviewRuleId.value === activeDetail.value.id) {
+  if (
+    activeDetail.value &&
+    activeDetail.value.slot !== "rotation" &&
+    activePreviewRuleId.value === activeDetail.value.id
+  ) {
     startOrUpdateIsolatedPreview(activeDetail.value.id);
   }
-}
-
-function handleIndependentSourceChange(binding: PipeDataFieldBinding | null): void {
-  if (!props.editable || !activeDetail.value) return;
-  applyIndependentSourceBinding(store, props.node, activeDetail.value.id, binding);
 }
 
 function handleDiagnosticAction(): void {
@@ -435,26 +428,6 @@ function handleDiagnosticAction(): void {
     emit("bind");
   }
 }
-
-// Temporary bridge for custom effect inside detail slot (replaced by Ticket 05)
-const customDetailRoot = ref<HTMLElement>();
-watchEffect((cleanup) => {
-  const root = customDetailRoot.value;
-  if (root && activeDetail.value?.slot === "custom") {
-    cleanup(
-      mountCustomEffectForm(
-        root,
-        props.node.type,
-        props.node.motion?.custom,
-        labels.value,
-        props.editable,
-        (rule) => {
-          if (props.editable) store.setCustomEffect(props.node.id, rule);
-        },
-      ),
-    );
-  }
-});
 
 // Temporary bridge for material asset editors inside secondary Dialog (replaced by Ticket 11)
 const versionAssetRoot = ref<HTMLElement>();
@@ -521,18 +494,36 @@ watchEffect((cleanup) => {
 <template>
   <TooltipProvider :delay-duration="300">
     <div class="ek-motion-panel" data-testid="node-motion-panel">
-      <!-- Secondary Drill-down 4-Section Detail View -->
-      <MotionRuleDetailLayout
-        v-if="activeDetail"
-        :key="activeDetail.id"
+      <!-- Secondary Drill-down 4-Section Rule Detail Editors (All 10 Categories) -->
+      <RotationRuleEditor
+        v-if="activeDetail && activeDetail.slot === 'rotation'"
+        :key="'rotation:' + props.node.id"
+        :node="props.node"
         :detail="activeDetail"
         :editable="props.editable"
         :show-unbound-guidance="showUnboundGuidance"
-        :can-use-independent-source="Boolean(independentSourceInfo)"
         :previewing="activePreviewRuleId === activeDetail.id"
         :preview-rate="previewRate"
-        :show-sample-input="ruleSupportsSampleInput(props.node, activeDetail.id)"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @update:preview-rate="handlePreviewRateChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <StyleRuleEditor
+        v-else-if="activeDetail && activeDetail.slot === 'styles' && activeDetail.styleRuleId"
+        :key="activeDetail.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :style-rule-id="activeDetail.styleRuleId"
+        :editable="props.editable"
+        :show-unbound-guidance="showUnboundGuidance"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
         :sample-text="sampleText"
+        :focus-field="activeFocusField"
         @back="goBackToList"
         @toggle="handleToggleRule(activeDetail.id, $event)"
         @delete="handleDeleteRule(activeDetail.id)"
@@ -540,147 +531,172 @@ watchEffect((cleanup) => {
         @toggle-preview="handleTogglePreview(activeDetail.id)"
         @update:preview-rate="handlePreviewRateChange"
         @update:sample-text="handleSampleTextChange"
-      >
-        <!-- Core Rule Body (Ticket 05 replaces individual forms with shadcn editors) -->
-        <RotationPanel
-          v-if="activeDetail.slot === 'rotation'"
-          :key="props.node.id"
-          :node="props.node"
-          :editable="props.editable"
-          rotation-only
-        />
-        <StylePanel
-          v-else-if="activeDetail.slot === 'styles'"
-          :key="
-            JSON.stringify([
-              props.node.id,
-              props.editable,
-              activeDetail.styleRuleId,
-              props.node.motion?.styles,
-              store.dataSources.bindings[props.node.id],
-            ])
-          "
-          :node="props.node"
-          :editable="props.editable"
-          :focused-rule-id="activeDetail.styleRuleId"
-        />
-        <PipeDataPanel
-          v-else-if="activeDetail.slot === 'flow'"
-          :key="props.node.id"
-          :node="props.node"
-          :editable="props.editable"
-        />
-        <RangeFillPanel
-          v-else-if="activeDetail.slot === 'rangeFill'"
-          :key="
-            JSON.stringify([
-              props.node.id,
-              props.node.type,
-              props.node.motion?.rangeFill,
-              props.editable,
-            ])
-          "
-          :node="props.node"
-          :editable="props.editable"
-        />
-        <MechanicalPanel
-          v-else-if="activeDetail.slot === 'mechanical'"
-          :key="
-            JSON.stringify([
-              'mechanical',
-              props.node.id,
-              props.node.type,
-              props.node.motion?.mechanical,
-              props.editable,
-            ])
-          "
-          :node="props.node"
-          :editable="props.editable"
-        />
-        <BodyTransformPanel
-          v-else-if="activeDetail.slot === 'transform'"
-          :key="
-            JSON.stringify([
-              props.node.id,
-              props.editable,
-              activeDetail.transformIndex,
-              props.node.motion?.transform,
-              store.canvas.motion?.purpose,
-            ])
-          "
-          :node="props.node"
-          :editable="props.editable"
-          :initial-index="activeDetail.transformIndex"
-        />
-        <EmphasisPanel
-          v-else-if="activeDetail.slot === 'emphasis'"
-          :node="props.node"
-          :editable="props.editable"
-        />
-        <PathEffectPanel
-          v-else-if="activeDetail.slot === 'trace'"
-          :key="'trace-' + props.node.id"
-          :node="props.node"
-          :editable="props.editable"
-          trace
-        />
-        <div v-else-if="activeDetail.slot === 'custom'" ref="customDetailRoot" />
-        <section
-          v-else-if="activeDetail.slot === 'travel' && props.node.motion?.travel"
-          :class="[ui.card, 'ek-property-stack']"
-          data-testid="motion-detail-travel-summary"
-        >
-          <div class="font-medium">
-            {{
-              props.node.motion.travel.mode === "measured"
-                ? mp.travelModeMeasured
-                : mp.travelModeDemo
-            }}
-          </div>
-          <div :class="ui.helperText">
-            {{ mp.travelPathLabel }}: {{ props.node.motion.travel.pathId }}
-          </div>
-          <div v-if="props.node.motion.travel.mode === 'measured'" :class="ui.helperText">
-            {{ mp.travelFieldLabel }}: {{ props.node.motion.travel.propertyId || "—" }}
-          </div>
-          <div v-else :class="ui.helperText">
-            {{ mp.travelDurationLabel }}: {{ props.node.motion.travel.durationMs }} ms
-          </div>
-          <p :class="ui.helperText">{{ mp.openMotionManagerHint }}</p>
-        </section>
-        <section
-          v-else-if="activeDetail.slot === 'events' && activeEventRule"
-          :class="[ui.card, 'ek-property-stack']"
-          data-testid="motion-detail-event-summary"
-        >
-          <div :class="ui.helperText">{{ mp.eventTriggerLabel }}: {{ activeEventRule.event }}</div>
-          <div v-if="activeEventRule.effect" :class="ui.helperText">
-            {{ mp.eventEffectLabel }}: {{ activeEventRule.effect }}
-          </div>
-          <div v-if="activeEventRule.sourceId" :class="ui.helperText">
-            {{ mp.eventSourceLabel }}: {{ activeEventRule.sourceId }}
-          </div>
-          <p :class="ui.helperText">{{ mp.openMotionManagerHint }}</p>
-        </section>
-
-        <!-- Collapsible Advanced Settings Slot -->
-        <template #advanced>
-          <template v-if="independentSourceInfo">
-            <div class="text-xs font-medium text-[var(--ek-text-primary)]">
-              {{ mp.independentSourceLabel }}
-            </div>
-            <p :class="ui.helperText">{{ mp.independentSourceHint }}</p>
-            <DataFieldPicker
-              :key="JSON.stringify([activeDetail.id, independentSourceInfo.binding])"
-              :binding="independentSourceInfo.binding"
-              :editable="props.editable"
-              :motion-slot="independentSourceInfo.slot"
-              @change="handleIndependentSourceChange"
-            />
-          </template>
-          <p v-else :class="ui.helperText">{{ activeDetail.statusReason }}</p>
-        </template>
-      </MotionRuleDetailLayout>
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <RangeFillRuleEditor
+        v-else-if="activeDetail && activeDetail.slot === 'rangeFill'"
+        :key="'rangeFill:' + props.node.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :editable="props.editable"
+        :show-unbound-guidance="showUnboundGuidance"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
+        :sample-text="sampleText"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @toggle-preview="handleTogglePreview(activeDetail.id)"
+        @update:preview-rate="handlePreviewRateChange"
+        @update:sample-text="handleSampleTextChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <MechanicalRuleEditor
+        v-else-if="activeDetail && activeDetail.slot === 'mechanical'"
+        :key="'mechanical:' + props.node.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :editable="props.editable"
+        :show-unbound-guidance="showUnboundGuidance"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @toggle-preview="handleTogglePreview(activeDetail.id)"
+        @update:preview-rate="handlePreviewRateChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <BodyTransformRuleEditor
+        v-else-if="
+          activeDetail &&
+          activeDetail.slot === 'transform' &&
+          activeDetail.transformIndex !== undefined
+        "
+        :key="activeDetail.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :transform-index="activeDetail.transformIndex"
+        :editable="props.editable"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @toggle-preview="handleTogglePreview(activeDetail.id)"
+        @update:preview-rate="handlePreviewRateChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <EmphasisRuleEditor
+        v-else-if="activeDetail && activeDetail.slot === 'emphasis'"
+        :key="'emphasis:' + props.node.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :editable="props.editable"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @toggle-preview="handleTogglePreview(activeDetail.id)"
+        @update:preview-rate="handlePreviewRateChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <PathTraceRuleEditor
+        v-else-if="activeDetail && activeDetail.slot === 'trace'"
+        :key="'trace:' + props.node.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :editable="props.editable"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @toggle-preview="handleTogglePreview(activeDetail.id)"
+        @update:preview-rate="handlePreviewRateChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <PipeFlowRuleEditor
+        v-else-if="activeDetail && activeDetail.slot === 'flow'"
+        :key="'flow:' + props.node.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :editable="props.editable"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @toggle-preview="handleTogglePreview(activeDetail.id)"
+        @update:preview-rate="handlePreviewRateChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <PathTravelRuleEditor
+        v-else-if="activeDetail && activeDetail.slot === 'travel'"
+        :key="'travel:' + props.node.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :editable="props.editable"
+        :show-unbound-guidance="showUnboundGuidance"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @toggle-preview="handleTogglePreview(activeDetail.id)"
+        @update:preview-rate="handlePreviewRateChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <MotionEventRuleEditor
+        v-else-if="activeDetail && activeDetail.slot === 'events' && activeDetail.eventRuleId"
+        :key="activeDetail.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :event-rule-id="activeDetail.eventRuleId"
+        :editable="props.editable"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @toggle-preview="handleTogglePreview(activeDetail.id)"
+        @update:preview-rate="handlePreviewRateChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
+      <CustomEffectRuleEditor
+        v-else-if="activeDetail && activeDetail.slot === 'custom'"
+        :key="'custom:' + props.node.id"
+        :node="props.node"
+        :detail="activeDetail"
+        :editable="props.editable"
+        :previewing="activePreviewRuleId === activeDetail.id"
+        :preview-rate="previewRate"
+        :focus-field="activeFocusField"
+        @back="goBackToList"
+        @toggle="handleToggleRule(activeDetail.id, $event)"
+        @delete="handleDeleteRule(activeDetail.id)"
+        @bind-device="emit('bind')"
+        @toggle-preview="handleTogglePreview(activeDetail.id)"
+        @update:preview-rate="handlePreviewRateChange"
+        @focus-field-handled="activeFocusField = undefined"
+      />
 
       <!-- Main List View -->
       <template v-else>

@@ -16,7 +16,11 @@ const forwardedProps = useForwardProps(delegatedProps);
 </script>
 
 <template>
-  <SelectItem v-bind="forwardedProps" :class="cn('ek-ui-select-item', props.class)">
+  <SelectItem
+    v-bind="forwardedProps"
+    :data-value="typeof props.value === 'string' ? props.value : undefined"
+    :class="cn('ek-ui-select-item', props.class)"
+  >
     <span class="ek-ui-select-item-indicator">
       <SelectItemIndicator>
         <Check class="size-3.5" aria-hidden="true" />
