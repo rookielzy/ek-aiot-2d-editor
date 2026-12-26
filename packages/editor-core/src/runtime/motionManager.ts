@@ -1,13 +1,22 @@
 import { hasMotionPart } from "../materials/svgImport";
 import {
   motionInputs,
-  type MotionDevice,
   type MaterialItem,
+  type MotionDevice,
   type NodeInstance,
 } from "../types/schema";
-import type { ReadonlyEditorDocument } from "../commands/types";
+import type { SequenceStep } from "../types/scenario";
+import type { DeepReadonly, ReadonlyEditorDocument } from "../commands/types";
 import { mechanicalProperties } from "./mechanical";
 import type { MotionReport } from "./motionDiagnostics";
+import { externalMotionSources, type MotionEventRule } from "./motionEvents";
+import {
+  normalizeMotionLocale,
+  type MotionViewLocale,
+  type NormalizedMotionLocale,
+} from "./motionPicker";
+import { planSequence, sequenceReason } from "./sequence";
+import { simulationLabels } from "./simulation";
 
 type Kind = keyof NonNullable<NodeInstance["motion"]> | "flow";
 export function motionKey(node: string, kind: Kind, id = "") {
@@ -175,4 +184,462 @@ export function listMotionRules(
       );
   }
   return rows;
+}
+
+export type MotionManagerGroupBy = "" | "object" | "layer" | "devices" | "fields";
+export type MotionManagerKindFilter = "" | MotionRow["kind"] | "sequence";
+export type MotionManagerStatusFilter = "" | MotionRow["status"];
+
+export interface MotionManagerFilterState {
+  query: string;
+  kind: MotionManagerKindFilter;
+  status: MotionManagerStatusFilter;
+  fieldKey: string;
+}
+
+export interface MotionManagerFilterOption<T extends string = string> {
+  value: T;
+  label: string;
+}
+
+export interface MotionManagerFilterOptions {
+  kinds: readonly MotionManagerFilterOption<Exclude<MotionManagerKindFilter, "">>[];
+  fields: readonly MotionManagerFilterOption[];
+  statuses: readonly MotionManagerFilterOption<Exclude<MotionManagerStatusFilter, "">>[];
+}
+
+export interface MotionManagerSequenceRow {
+  id: string;
+  nodeName: string;
+  after?: string;
+  afterName?: string;
+  relation?: SequenceStep["relation"];
+  signal?: string;
+  fields: readonly string[];
+  fieldLabels: readonly string[];
+  broken: boolean;
+  issue?: ReturnType<typeof planSequence>["issues"][number];
+  label: string;
+}
+
+export interface MotionManagerSummaryCounts {
+  visibleCount: number;
+  totalCount: number;
+  enabledCount: number;
+  activeCount: number;
+  pendingCount: number;
+  errorCount: number;
+  brokenSequenceCount: number;
+  issueCount: number;
+}
+
+export interface MotionManagerRowGroup {
+  key: string;
+  label: string;
+  rows: readonly MotionRow[];
+}
+
+export interface SelectionRebindGroup {
+  connectionId: string;
+  deviceId: string;
+  nodeIds: readonly string[];
+}
+
+export interface EventRedirectCandidate {
+  sourceId: string;
+  sourceRuleId?: string;
+  label: string;
+}
+
+export interface SelectionMotionNoticeSummary {
+  externalSources: readonly { nodeId: string; missing: boolean }[];
+  devices: readonly MotionDevice[];
+  hasIssues: boolean;
+}
+
+const MANAGER_KIND_LABELS: Readonly<
+  Record<NormalizedMotionLocale, Readonly<Record<Exclude<MotionManagerKindFilter, "">, string>>>
+> = {
+  zh: {
+    rotation: "旋转",
+    styles: "状态样式",
+    events: "事件",
+    flow: "管道流向",
+    mechanical: "机械",
+    rangeFill: "数值填充",
+    transform: "变换",
+    travel: "路径运动",
+    trace: "描边",
+    emphasis: "强调",
+    custom: "自定义效果",
+    sequence: "演示编排",
+  },
+  en: {
+    rotation: "Rotation",
+    styles: "State style",
+    events: "Event",
+    flow: "Flow",
+    mechanical: "Mechanical",
+    rangeFill: "Range fill",
+    transform: "Transform",
+    travel: "Path travel",
+    trace: "Trace",
+    emphasis: "Emphasis",
+    custom: "Custom effect",
+    sequence: "Demo sequence",
+  },
+};
+
+const MANAGER_STATUS_LABELS: Readonly<
+  Record<NormalizedMotionLocale, Readonly<Record<MotionRow["status"], string>>>
+> = {
+  zh: {
+    active: "生效",
+    enabled: "已启用",
+    disabled: "已禁用",
+    pending: "待配置",
+    error: "异常",
+  },
+  en: {
+    active: "Active",
+    enabled: "Enabled",
+    disabled: "Disabled",
+    pending: "Pending",
+    error: "Error",
+  },
+};
+
+const MANAGER_STATUS_ORDER: readonly MotionRow["status"][] = [
+  "active",
+  "enabled",
+  "disabled",
+  "pending",
+  "error",
+];
+
+export function formatMotionPath(parts: readonly string[]): string {
+  return parts.map((segment) => segment || "—").join(" / ");
+}
+
+export function motionTupleKey(parts: readonly string[]): string {
+  return JSON.stringify(parts);
+}
+
+export function projectMotionManagerSequenceSteps(
+  doc: ReadonlyEditorDocument,
+  locale?: MotionViewLocale,
+): MotionManagerSequenceRow[] {
+  const normalized = normalizeMotionLocale(locale);
+  const sim = simulationLabels[normalized === "en" ? "en-US" : "zh-CN"];
+  const nodesById = new Map(doc.nodes.map((node) => [node.id, node]));
+  const issuesById = new Map(planSequence(doc).issues.map((issue) => [issue.id, issue]));
+
+  return doc.nodes.flatMap((node): MotionManagerSequenceRow[] => {
+    const step = node.sequence;
+    if (!step) return [];
+    const issue = issuesById.get(node.id);
+    const afterName = step.after ? nodesById.get(step.after)?.name : undefined;
+    const rawInputs = step.inputs.map((input) => [
+      input.connectionId,
+      input.deviceId,
+      input.propertyId,
+    ]);
+    const fields = rawInputs.map(motionTupleKey);
+    const fieldLabels = rawInputs.map(formatMotionPath);
+    const relationLabel =
+      step.relation === "start" ? sim.afterStart : step.relation ? sim[step.relation] : undefined;
+    const label = [
+      sim.sequence,
+      afterName,
+      step.after,
+      step.after ? "→" : sim.root,
+      node.name,
+      node.id,
+      relationLabel,
+      step.signal,
+      ...fieldLabels,
+      issue && sequenceReason(issue, sim),
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    return [
+      {
+        id: node.id,
+        nodeName: node.name,
+        after: step.after,
+        afterName,
+        relation: step.relation,
+        signal: step.signal,
+        fields,
+        fieldLabels,
+        broken: Boolean(issue),
+        issue,
+        label,
+      },
+    ];
+  });
+}
+
+export function collectMotionManagerFilterOptions(
+  rows: readonly MotionRow[],
+  steps: readonly MotionManagerSequenceRow[] = [],
+  locale?: MotionViewLocale,
+): MotionManagerFilterOptions {
+  const normalized = normalizeMotionLocale(locale);
+  const kindSet = new Set<Exclude<MotionManagerKindFilter, "">>([
+    ...rows.map((row) => row.kind),
+    ...(steps.length > 0 ? (["sequence"] as const) : []),
+  ]);
+  const kinds = [...kindSet].map((value) => ({
+    value,
+    label: MANAGER_KIND_LABELS[normalized][value],
+  }));
+
+  const fieldMap = new Map<string, string>();
+  for (const row of rows) {
+    for (const parts of row.fields) {
+      fieldMap.set(motionTupleKey(parts), formatMotionPath(parts));
+    }
+  }
+  for (const step of steps) {
+    step.fields.forEach((fieldKey, index) => {
+      if (!fieldMap.has(fieldKey)) {
+        fieldMap.set(fieldKey, step.fieldLabels[index] ?? fieldKey);
+      }
+    });
+  }
+  const fields: MotionManagerFilterOption[] = [...fieldMap.entries()].map(([value, label]) => ({
+    value,
+    label,
+  }));
+
+  const statuses = MANAGER_STATUS_ORDER.map((value) => ({
+    value,
+    label: MANAGER_STATUS_LABELS[normalized][value],
+  }));
+
+  return { kinds, fields, statuses };
+}
+
+export function filterMotionManagerRows(
+  rows: readonly MotionRow[],
+  filter: MotionManagerFilterState,
+  locale?: MotionViewLocale,
+): MotionRow[] {
+  const normalized = normalizeMotionLocale(locale);
+  const query = filter.query.trim().toLowerCase();
+
+  return rows.filter((row) => {
+    if (filter.kind && filter.kind !== row.kind) return false;
+    if (filter.fieldKey && !row.fields.some((parts) => motionTupleKey(parts) === filter.fieldKey)) {
+      return false;
+    }
+    if (filter.status) {
+      if (filter.status === "enabled") {
+        if (!row.enabled) return false;
+      } else if (filter.status === "disabled") {
+        if (row.enabled) return false;
+      } else if (filter.status === "error") {
+        if (row.status !== "pending" && row.status !== "error") return false;
+      } else if (row.status !== filter.status) {
+        return false;
+      }
+    }
+    if (!query) return true;
+    const haystack = [
+      row.object,
+      row.layer,
+      row.detail,
+      MANAGER_KIND_LABELS[normalized][row.kind],
+      ...row.devices.map(formatMotionPath),
+      ...row.fields.map(formatMotionPath),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query);
+  });
+}
+
+export function filterMotionManagerSequenceSteps(
+  steps: readonly MotionManagerSequenceRow[],
+  filter: MotionManagerFilterState,
+): MotionManagerSequenceRow[] {
+  const query = filter.query.trim().toLowerCase();
+  return steps.filter((step) => {
+    if (filter.kind && filter.kind !== "sequence") return false;
+    if (filter.status && !(filter.status === "error" && step.broken)) return false;
+    if (filter.fieldKey && !step.fields.includes(filter.fieldKey)) return false;
+    if (query && !step.label.toLowerCase().includes(query)) return false;
+    return true;
+  });
+}
+
+export function summarizeMotionManagerRows(
+  allRows: readonly MotionRow[],
+  visibleRows: readonly MotionRow[],
+  allSteps: readonly MotionManagerSequenceRow[] = [],
+  visibleSteps: readonly MotionManagerSequenceRow[] = [],
+): MotionManagerSummaryCounts {
+  const enabledCount = visibleRows.filter((row) => row.enabled).length;
+  const activeCount = visibleRows.filter((row) => row.status === "active").length;
+  const pendingCount = visibleRows.filter((row) => row.status === "pending").length;
+  const errorCount = visibleRows.filter((row) => row.status === "error").length;
+  const brokenSequenceCount = visibleSteps.filter((step) => step.broken).length;
+
+  return {
+    visibleCount: visibleRows.length + visibleSteps.length,
+    totalCount: allRows.length + allSteps.length,
+    enabledCount,
+    activeCount,
+    pendingCount,
+    errorCount,
+    brokenSequenceCount,
+    issueCount: pendingCount + errorCount + brokenSequenceCount,
+  };
+}
+
+export function groupMotionManagerRows(
+  rows: readonly MotionRow[],
+  groupBy: MotionManagerGroupBy,
+): MotionManagerRowGroup[] {
+  if (!groupBy) {
+    return rows.length > 0 ? [{ key: "", label: "", rows: [...rows] }] : [];
+  }
+
+  const buckets = new Map<string, { label: string; rows: MotionRow[] }>();
+  for (const row of rows) {
+    const entries: Array<{ key: string; label: string }> =
+      groupBy === "fields"
+        ? row.fields.map((parts) => ({
+            key: motionTupleKey(parts),
+            label: formatMotionPath(parts),
+          }))
+        : groupBy === "devices"
+          ? row.devices.map((parts) => ({
+              key: motionTupleKey(parts),
+              label: formatMotionPath(parts),
+            }))
+          : groupBy === "layer"
+            ? [{ key: row.layer, label: row.layer }]
+            : [{ key: row.object, label: row.object }];
+
+    const effective = entries.length > 0 ? entries : [{ key: "", label: "—" }];
+    for (const entry of effective) {
+      const existing = buckets.get(entry.key);
+      if (existing) existing.rows.push(row);
+      else buckets.set(entry.key, { label: entry.label, rows: [row] });
+    }
+  }
+
+  return [...buckets.entries()].map(([key, bucket]) => ({
+    key,
+    label: bucket.label,
+    rows: bucket.rows,
+  }));
+}
+
+export function resolveMotionManagerBatchScope(
+  rows: readonly MotionRow[],
+  action: "enable" | "disable" | "delete",
+): MotionRow[] {
+  if (action === "delete") return [...rows];
+  if (action === "disable") return rows.filter((row) => row.enabled);
+  return rows.filter((row) => canEnableMotion(row));
+}
+
+export function collectSelectionRebindGroups(
+  doc: ReadonlyEditorDocument,
+  selection: readonly string[],
+): SelectionRebindGroup[] {
+  const groups = new Map<string, { connectionId: string; deviceId: string; nodeIds: string[] }>();
+  for (const nodeId of selection) {
+    const owner = Object.prototype.hasOwnProperty.call(doc.dataSources.bindings, nodeId)
+      ? doc.dataSources.bindings[nodeId]
+      : undefined;
+    if (!owner?.deviceId) continue;
+    const key = motionTupleKey([owner.connectionId, owner.deviceId]);
+    const existing = groups.get(key);
+    if (existing) existing.nodeIds.push(nodeId);
+    else {
+      groups.set(key, {
+        connectionId: owner.connectionId,
+        deviceId: owner.deviceId,
+        nodeIds: [nodeId],
+      });
+    }
+  }
+  return [...groups.values()];
+}
+
+export function listEventRedirectCandidates(
+  doc: ReadonlyEditorDocument,
+  nodeId: string,
+  rule: DeepReadonly<MotionEventRule>,
+): EventRedirectCandidate[] {
+  const candidates: EventRedirectCandidate[] = [];
+  for (const node of doc.nodes) {
+    const title = `${node.name} · ${node.id}`;
+    if (rule.sourceRuleId) {
+      for (const event of node.motion?.events ?? []) {
+        if (node.id === nodeId && event.id === rule.id) continue;
+        candidates.push({
+          sourceId: node.id,
+          sourceRuleId: event.id,
+          label: `${title} · ${event.id}`,
+        });
+      }
+    } else {
+      candidates.push({
+        sourceId: node.id,
+        label: title,
+      });
+    }
+  }
+  return candidates;
+}
+
+export function projectSelectionMotionNotice(
+  doc: ReadonlyEditorDocument,
+  selection: readonly string[],
+): SelectionMotionNoticeSummary {
+  if (!selection.length) {
+    return { externalSources: [], devices: [], hasIssues: false };
+  }
+  const selectedIds = new Set(selection);
+  const existingNodeIds = new Set(doc.nodes.map((node) => node.id));
+  const selectedNodes = doc.nodes.filter(
+    (node) => selectedIds.has(node.id) && (node.motion || node.sequence),
+  );
+  const externalSources = externalMotionSources(selectedNodes, selectedIds).map((nodeId) => ({
+    nodeId,
+    missing: !existingNodeIds.has(nodeId),
+  }));
+
+  const deviceMap = new Map<string, MotionDevice>();
+  for (const node of selectedNodes) {
+    const binding = Object.prototype.hasOwnProperty.call(doc.dataSources.bindings, node.id)
+      ? doc.dataSources.bindings[node.id]
+      : undefined;
+    if (binding?.deviceId) {
+      deviceMap.set(motionTupleKey([binding.connectionId, binding.deviceId]), {
+        connectionId: binding.connectionId,
+        deviceId: binding.deviceId,
+      });
+    }
+    for (const input of motionInputs(node.motion)) {
+      if (input.device) {
+        deviceMap.set(motionTupleKey([input.device.connectionId, input.device.deviceId]), {
+          connectionId: input.device.connectionId,
+          deviceId: input.device.deviceId,
+        });
+      }
+    }
+  }
+
+  return {
+    externalSources,
+    devices: [...deviceMap.values()],
+    hasIssues: externalSources.some((source) => source.missing),
+  };
 }

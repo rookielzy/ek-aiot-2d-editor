@@ -6,35 +6,38 @@ import { createHeadlessEditor } from "../../headless";
 import type { EditorDocument, MaterialItem, NodeInstance } from "../../types/schema";
 import { registerMotionEffect } from "../customEffect";
 import { inspectMotion } from "../motionDiagnostics";
-import { listMotionRules } from "../motionManager";
+import {
+  collectMotionManagerFilterOptions,
+  collectSelectionRebindGroups,
+  filterMotionManagerRows,
+  filterMotionManagerSequenceSteps,
+  groupMotionManagerRows,
+  listEventRedirectCandidates,
+  listMotionRules,
+  projectMotionManagerSequenceSteps,
+  projectSelectionMotionNotice,
+  resolveMotionManagerBatchScope,
+  summarizeMotionManagerRows,
+} from "../motionManager";
 import {
   createDefaultMotionRule,
   motionPickerCatalog,
   type MotionPickerChoice,
 } from "../motionPicker";
 import { evaluateNodeMotionHealth, projectNodeMotionSummary } from "../motionViewModel";
+import { DEFAULT_PIPE_FLOW_SPEED } from "../pipeFlow";
 import {
   buildSceneEventRules,
-  buildSequenceStep,
-  buildTravelRule,
-  collectMotionManagerFilterOptions,
-  collectSelectionRebindGroups,
   createSceneEventDraft,
-  createSequenceStepDraft,
-  createTravelDraft,
-  filterMotionManagerRows,
-  filterMotionManagerSequenceSteps,
-  groupMotionManagerRows,
-  listEventRedirectCandidates,
-  listTravelEditorOptions,
-  projectMotionManagerSequenceSteps,
-  projectSelectionMotionNotice,
-  resolveMotionManagerBatchScope,
-  resolveSequenceDraftVisibility,
   sceneTransitionTargets,
-  summarizeMotionManagerRows,
-} from "../motionWorkbenchState";
+} from "../sceneEditorState";
+import {
+  buildSequenceStep,
+  createSequenceStepDraft,
+  resolveSequenceDraftVisibility,
+} from "../sequenceEditorState";
 import type { SimulationRow } from "../simulation";
+import { buildTravelRule, createTravelDraft, listTravelEditorOptions } from "../travelEditorState";
 
 const pumpMaterial: MaterialItem = {
   type: "pump",
@@ -844,6 +847,71 @@ describe("projectNodeMotionSummary", () => {
     expect(degradedSummary.items[0]?.status).toBe("error");
     expect(degradedSummary.items[0]?.statusReasonCode).toBe("runtime_degraded");
   });
+
+  it("does not falsely flag bound custom effects whose numeric range excludes 0, and formats pipe flow speed in px/s", () => {
+    const unregister = registerMotionEffect({
+      id: "pressure-wave",
+      version: "1.0",
+      label: "压力波",
+      targets: ["rect"],
+      fields: [{ key: "bar", label: "压力", min: 10, max: 100, initial: 50, bindable: true }],
+      create: () => ({ frame: () => null, dispose: () => {} }),
+      staticFrame: () => null,
+    });
+    try {
+      const doc = createBaseDoc("process");
+      const rect = makeNode({
+        id: "rect-custom-range",
+        type: "rect",
+        motion: {
+          custom: {
+            id: "pressure-wave",
+            version: "1.0",
+            params: { bar: { propertyId: "pressure" } },
+          },
+        },
+      });
+      const pipe = makeNode({
+        id: "pipe-illustrative",
+        type: "pipe_path",
+        geometryData: {
+          kind: "pipe_path",
+          points: [
+            { x: 0, y: 0 },
+            { x: 100, y: 0 },
+          ],
+          cornerRadius: 0,
+          dashed: false,
+          arrowStart: false,
+          arrowEnd: false,
+          flowEnabled: true,
+        },
+      });
+      doc.nodes.push(rect, pipe);
+      doc.dataSources.bindings["rect-custom-range"] = {
+        nodeId: "rect-custom-range",
+        connectionId: "conn-1",
+        deviceId: "dev-1",
+      };
+
+      const customSummary = projectNodeMotionSummary(rect, { document: doc, locale: "zh" });
+      expect(customSummary.items[0]).toMatchObject({
+        id: "custom",
+        status: "live",
+        statusReasonCode: "ok_live",
+        driveSummary: "当前设备 · pressure",
+      });
+
+      const pipeSummary = projectNodeMotionSummary(pipe, { document: doc, locale: "zh" });
+      expect(pipeSummary.items[0]).toMatchObject({
+        id: "flow",
+        status: "simulated",
+        driveSummary: `示意 · ${DEFAULT_PIPE_FLOW_SPEED} px/s`,
+      });
+    } finally {
+      unregister();
+    }
+  });
 });
 
 const valveMaterial: MaterialItem = {
@@ -1255,6 +1323,7 @@ describe("motionPickerCatalog and createDefaultMotionRule", () => {
       expect(monitoringFlow.pending).toBe(true);
       expect(monitoringFlow.flowPatch.flowEnabled).toBe(false);
       expect(monitoringFlow.flowPatch.flowPending).toBe(true);
+      expect(monitoringFlow.flowPatch.flowSpeed).toBe(DEFAULT_PIPE_FLOW_SPEED);
     }
 
     const processDoc = createBaseDoc("process");
@@ -1268,7 +1337,49 @@ describe("motionPickerCatalog and createDefaultMotionRule", () => {
       expect(processFlow.pending).toBe(false);
       expect(processFlow.flowPatch.flowEnabled).toBe(true);
       expect(processFlow.flowPatch.flowPending).toBeUndefined();
+      expect(processFlow.flowPatch.flowSpeed).toBe(DEFAULT_PIPE_FLOW_SPEED);
     }
+  });
+
+  it("falls back to pending measured travel when node binding references a removed connection", () => {
+    const doc = createBaseDoc("monitoring");
+    const pipe = makeNode({
+      id: "pipe-ref",
+      type: "pipe_path",
+      geometryData: {
+        kind: "pipe_path",
+        points: [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+        ],
+        cornerRadius: 0,
+        dashed: false,
+        arrowStart: false,
+        arrowEnd: false,
+      },
+    });
+    const cart = makeNode({ id: "cart-dangling", type: "rect" });
+    doc.nodes.push(pipe, cart);
+    // Dangling connectionId (allowed on bindings, forbidden on explicit travel.device)
+    doc.dataSources.bindings["cart-dangling"] = {
+      nodeId: "cart-dangling",
+      connectionId: "removed-conn",
+      deviceId: "dev-1",
+    };
+
+    const created = createDefaultMotionRule("travel", {
+      node: cart,
+      document: doc,
+      propertyId: "mileage",
+    });
+    expect(created?.kind).toBe("travel");
+    if (created?.kind === "travel") {
+      expect(created.pending).toBe(true);
+      expect(created.travel.enabled).toBe(false);
+      expect(created.travel.mode).toBe("measured");
+    }
+    const nextNode = applyDefaultRuleToNode(cart, created!);
+    expect(validateEditorDocument({ ...doc, nodes: [pipe, nextNode] }).ok).toBe(true);
   });
 
   it("appends multi-instance rules with unique IDs and preserves schema validity", () => {
@@ -1538,6 +1649,40 @@ describe("motionWorkbenchState pure helpers (Phase 2-4 extraction)", () => {
       };
       expect(validateEditorDocument(candidateDoc).ok).toBe(true);
     }
+
+    // Updating an existing scene rule preserves non-edited metadata (enabled, limit, retrigger)
+    const priorDisabled = {
+      id: "scene-keep",
+      event: "scene-enter" as const,
+      effect: "sweep" as const,
+      enabled: false,
+      limit: 2,
+      retrigger: "ignore" as const,
+      color: "#ffffff",
+      delayMs: 0,
+      durationMs: 1000,
+      angle: 0,
+      width: 32,
+      intensity: 0.6,
+      intervalMs: 0,
+      count: 1,
+      maskLeft: 0,
+      maskRight: 0,
+      maskTop: 0,
+      maskBottom: 0,
+    };
+    const updated = buildSceneEventRules([priorDisabled], {
+      ...sweepDraft,
+      existingId: "scene-keep",
+      durationMs: 1500,
+    });
+    expect(updated.ok).toBe(true);
+    if (updated.ok) {
+      expect(updated.rule.enabled).toBe(false);
+      expect(updated.rule.limit).toBe(2);
+      expect(updated.rule.retrigger).toBe("ignore");
+      expect(updated.rule.durationMs).toBe(1500);
+    }
   });
 
   it("creates, validates visibility, and builds schema-valid sequence steps", () => {
@@ -1759,6 +1904,9 @@ describe("motionWorkbenchState pure helpers (Phase 2-4 extraction)", () => {
 
     const draft = createTravelDraft(doc, "cart-1");
     expect(draft.pathMissing).toBe(true);
+    expect(draft.pathId).toBe("");
+    // Missing pathId prevents accidental save until the author selects a replacement path
+    expect(buildTravelRule(draft).ok).toBe(false);
 
     const invalidMeasured = buildTravelRule({
       ...draft,

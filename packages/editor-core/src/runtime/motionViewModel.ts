@@ -26,15 +26,26 @@ import {
 } from "../types/schema";
 import { transformEffects } from "./bodyTransform";
 import { leaves } from "./conditions";
-import { effectKey, motionEffects, resolveEffect, type CustomEffect } from "./customEffect";
+import { effectKey, motionEffects, type CustomEffect, type MotionEffect } from "./customEffect";
 import type { MotionReport } from "./motionDiagnostics";
 import type { MotionEventRule } from "./motionEvents";
-import { rotorLabels } from "./motionPicker";
+import {
+  hasNodeFlowConfig,
+  normalizeMotionLocale,
+  rotorLabels,
+  type MotionViewLocale,
+  type NormalizedMotionLocale,
+} from "./motionPicker";
+import { DEFAULT_PIPE_FLOW_SPEED } from "./pipeFlow";
 import { ROTATION_FEEDBACK_LABELS } from "./rotation";
 import { canPreviewRotation } from "./rotationDraft";
 
-export type MotionViewLocale = "zh" | "en" | "zh-CN" | "en-US";
-export type NormalizedMotionLocale = "zh" | "en";
+export {
+  hasNodeFlowConfig,
+  normalizeMotionLocale,
+  type MotionViewLocale,
+  type NormalizedMotionLocale,
+};
 
 export type MotionHealthStatus = "live" | "simulated" | "pending" | "error" | "disabled";
 
@@ -60,15 +71,6 @@ export type MotionStatusReasonCode =
   | "wrong_custom_target"
   | "invalid_custom_effect"
   | "runtime_degraded";
-
-export const MOTION_HEALTH_STATUS_PRIORITY: Readonly<Record<MotionHealthStatus, number>> =
-  Object.freeze({
-    error: 5,
-    pending: 4,
-    disabled: 3,
-    simulated: 2,
-    live: 1,
-  });
 
 export type NodeMotionMaterialLike = Pick<
   MaterialItem,
@@ -214,24 +216,6 @@ export interface NodeMotionSummary {
   health: NodeMotionHealth;
 }
 
-export function normalizeMotionLocale(locale?: MotionViewLocale): NormalizedMotionLocale {
-  return locale?.toLowerCase().startsWith("en") ? "en" : "zh";
-}
-
-export function hasNodeFlowConfig(
-  geometryData?: DeepReadonly<NodeInstance["geometryData"]>,
-): boolean {
-  if (!geometryData) return false;
-  return (
-    geometryData.flowEnabled !== undefined ||
-    geometryData.flowPending === true ||
-    geometryData.flowBinding !== undefined ||
-    geometryData.flowSpeedBinding !== undefined ||
-    geometryData.flowStyle !== undefined ||
-    geometryData.signedFlow !== undefined
-  );
-}
-
 const EVENT_LABELS: Record<NormalizedMotionLocale, Record<MotionEventRule["event"], string>> = {
   zh: {
     click: "单击",
@@ -317,6 +301,35 @@ const STATUS_REASON_TEXT: Record<NormalizedMotionLocale, Record<MotionStatusReas
     runtime_degraded: "Runtime diagnostics degraded",
   },
 };
+
+interface HealthTracker {
+  missingDeviceBindingRuleIds: string[];
+  missingFieldRuleIds: string[];
+  illustrationBlockedRuleIds: string[];
+  brokenConnectionRuleIds: string[];
+  missingPartRuleIds: string[];
+  brokenPathRuleIds: string[];
+  brokenEventSourceRuleIds: string[];
+  missingMeterPointRuleIds: string[];
+  unregisteredCustomRuleIds: string[];
+  invalidCustomRuleIds: string[];
+  runtimeDegradedRuleIds: string[];
+  counts: NodeMotionHealth["counts"];
+}
+
+interface ResolvedMotionContext {
+  node: DeepReadonly<NodeInstance>;
+  ownerBinding: DeepReadonly<MotionDevice> | undefined;
+  connections: DeepReadonly<EditorDocument["dataSources"]["connections"]> | undefined;
+  nodesById: ReadonlyMap<string, DeepReadonly<NodeInstance>> | undefined;
+  materials: readonly NodeMotionMaterialLike[] | undefined;
+  purpose: CanvasPurpose;
+  purposeAllowsIllustration: boolean;
+  inSimulation: boolean;
+  report: MotionReport | undefined;
+  locale: NormalizedMotionLocale;
+  tracker: HealthTracker;
+}
 
 function hasConnection(
   connections: DeepReadonly<EditorDocument["dataSources"]["connections"]> | undefined,
@@ -420,21 +433,6 @@ function resolveRuleStatus(input: RuleStatusInput): ResolvedRuleStatus {
   };
 }
 
-interface HealthTracker {
-  missingDeviceBindingRuleIds: string[];
-  missingFieldRuleIds: string[];
-  illustrationBlockedRuleIds: string[];
-  brokenConnectionRuleIds: string[];
-  missingPartRuleIds: string[];
-  brokenPathRuleIds: string[];
-  brokenEventSourceRuleIds: string[];
-  missingMeterPointRuleIds: string[];
-  unregisteredCustomRuleIds: string[];
-  invalidCustomRuleIds: string[];
-  runtimeDegradedRuleIds: string[];
-  counts: NodeMotionHealth["counts"];
-}
-
 function createHealthTracker(): HealthTracker {
   return {
     missingDeviceBindingRuleIds: [],
@@ -520,17 +518,37 @@ function canToggleRule(enabled: boolean, status: MotionHealthStatus): boolean {
   return status !== "error" && status !== "pending";
 }
 
+function validateCustomEffectDefinition(
+  rule: DeepReadonly<CustomEffect>,
+  nodeType: string,
+  definition: MotionEffect | undefined,
+): MotionStatusReasonCode | undefined {
+  if (!definition) return "unregistered_custom_effect";
+  if (!definition.targets.includes(nodeType)) return "wrong_custom_target";
+  if (Object.keys(rule.params).length !== definition.fields.length) return "invalid_custom_effect";
+  for (const field of definition.fields) {
+    if (!Object.prototype.hasOwnProperty.call(rule.params, field.key)) {
+      return "invalid_custom_effect";
+    }
+    const param = rule.params[field.key];
+    if (param === undefined) return "invalid_custom_effect";
+    if (typeof param === "number") {
+      if (!Number.isFinite(param) || param < field.min || param > field.max) {
+        return "invalid_custom_effect";
+      }
+    } else if (!field.bindable) {
+      return "invalid_custom_effect";
+    }
+  }
+  return undefined;
+}
+
 function projectStyleRules(
-  node: DeepReadonly<NodeInstance>,
+  ctx: ResolvedMotionContext,
   rules: readonly DeepReadonly<StyleRule>[],
-  ownerBinding: DeepReadonly<MotionDevice> | undefined,
-  connections: DeepReadonly<EditorDocument["dataSources"]["connections"]> | undefined,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeStyleGroupSummary {
+  const { node, ownerBinding, connections, report, locale, inSimulation, tracker } = ctx;
   const labels = ROTATION_FEEDBACK_LABELS[locale];
-  const inSimulation = report?.source === "simulation";
 
   const projected = rules.map((rule, sourceIndex): NodeStyleRuleSummary => {
     const id = `styles:${rule.id}`;
@@ -672,20 +690,23 @@ function projectStyleRules(
 }
 
 function projectRotationItem(
-  node: DeepReadonly<NodeInstance>,
+  ctx: ResolvedMotionContext,
   rot: DeepReadonly<RotationRule>,
-  ownerBinding: DeepReadonly<MotionDevice> | undefined,
-  connections: DeepReadonly<EditorDocument["dataSources"]["connections"]> | undefined,
-  materials: readonly NodeMotionMaterialLike[] | undefined,
-  purposeAllowsIllustration: boolean,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary {
+  const {
+    node,
+    ownerBinding,
+    connections,
+    materials,
+    purposeAllowsIllustration,
+    inSimulation,
+    report,
+    locale,
+    tracker,
+  } = ctx;
   const labels = ROTATION_FEEDBACK_LABELS[locale];
   const material = materials?.find((item) => item.type === node.type);
   const resolvedImpeller = resolveImpeller(node, material);
-  const inSimulation = report?.source === "simulation";
 
   let errorCode: MotionStatusReasonCode | undefined;
   let missingPart = false;
@@ -779,7 +800,6 @@ function projectRotationItem(
     pushUnique(tracker.missingFieldRuleIds, "rotation");
   }
 
-  // Title
   let title: string;
   if (rot.target?.kind === "marker") {
     title = labels.marker;
@@ -791,7 +811,6 @@ function projectRotationItem(
     title = labels.rotation;
   }
 
-  // Drive summary
   let driveSummary: string;
   if (rot.conditions) {
     const conditionLeaves = leaves(rot.conditions);
@@ -839,7 +858,6 @@ function projectRotationItem(
     driveSummary = locale === "en" ? `Illustrative · ${rot.rpm} rpm` : `示意 · ${rot.rpm} rpm`;
   }
 
-  // Advanced count
   let advancedCount = 0;
   const hasIndependentSource = Boolean(
     rot.feedback?.device ||
@@ -904,15 +922,11 @@ function projectRotationItem(
 }
 
 function projectFlowItem(
+  ctx: ResolvedMotionContext,
   geometry: DeepReadonly<PathStyle>,
-  connections: DeepReadonly<EditorDocument["dataSources"]["connections"]> | undefined,
-  purposeAllowsIllustration: boolean,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary {
+  const { connections, purposeAllowsIllustration, inSimulation, locale, tracker } = ctx;
   const labels = ROTATION_FEEDBACK_LABELS[locale];
-  const inSimulation = report?.source === "simulation";
 
   let errorCode: MotionStatusReasonCode | undefined;
   if (
@@ -967,8 +981,8 @@ function projectFlowItem(
   } else if (geometry.flowPending) {
     driveSummary = locale === "en" ? "Data source pending" : "待配置数据源";
   } else {
-    const speed = geometry.flowSpeed ?? 1;
-    driveSummary = locale === "en" ? `Illustrative · ${speed}×` : `示意 · ${speed}×`;
+    const speed = geometry.flowSpeed ?? DEFAULT_PIPE_FLOW_SPEED;
+    driveSummary = locale === "en" ? `Illustrative · ${speed} px/s` : `示意 · ${speed} px/s`;
   }
 
   let advancedCount = 0;
@@ -998,17 +1012,12 @@ function projectFlowItem(
 }
 
 function projectRangeFillItem(
-  node: DeepReadonly<NodeInstance>,
+  ctx: ResolvedMotionContext,
   rule: DeepReadonly<RangeFill>,
-  ownerBinding: DeepReadonly<MotionDevice> | undefined,
-  connections: DeepReadonly<EditorDocument["dataSources"]["connections"]> | undefined,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary {
+  const { node, ownerBinding, connections, inSimulation, locale, tracker } = ctx;
   const labels = ROTATION_FEEDBACK_LABELS[locale];
   const resolvedDevice = rule.device ?? ownerBinding;
-  const inSimulation = report?.source === "simulation";
 
   let errorCode: MotionStatusReasonCode | undefined;
   if (resolvedDevice && !hasConnection(connections, resolvedDevice.connectionId)) {
@@ -1082,16 +1091,12 @@ function projectRangeFillItem(
 }
 
 function projectMechanicalItem(
+  ctx: ResolvedMotionContext,
   rule: DeepReadonly<Mechanical>,
-  ownerBinding: DeepReadonly<MotionDevice> | undefined,
-  connections: DeepReadonly<EditorDocument["dataSources"]["connections"]> | undefined,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary {
+  const { ownerBinding, connections, inSimulation, locale, tracker } = ctx;
   const labels = ROTATION_FEEDBACK_LABELS[locale];
   const resolvedDevice = rule.device ?? ownerBinding;
-  const inSimulation = report?.source === "simulation";
 
   let errorCode: MotionStatusReasonCode | undefined;
   if (resolvedDevice && !hasConnection(connections, resolvedDevice.connectionId)) {
@@ -1161,14 +1166,11 @@ function projectMechanicalItem(
 }
 
 function projectTransformItems(
+  ctx: ResolvedMotionContext,
   transform: DeepReadonly<BodyTransform>,
-  purposeAllowsIllustration: boolean,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary[] {
+  const { purposeAllowsIllustration, inSimulation, locale, tracker } = ctx;
   const labels = ROTATION_FEEDBACK_LABELS[locale];
-  const inSimulation = report?.source === "simulation";
   const effects = transformEffects(transform);
 
   return effects.map((effect: TransformEffect, index: number): NodeMotionItemSummary => {
@@ -1221,14 +1223,11 @@ function projectTransformItems(
 }
 
 function projectEmphasisItem(
+  ctx: ResolvedMotionContext,
   rule: DeepReadonly<Emphasis>,
-  purposeAllowsIllustration: boolean,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary {
+  const { purposeAllowsIllustration, inSimulation, locale, tracker } = ctx;
   const labels = ROTATION_FEEDBACK_LABELS[locale];
-  const inSimulation = report?.source === "simulation";
   const enabled = rule.enabled !== false;
 
   const resolved = resolveRuleStatus({
@@ -1271,14 +1270,11 @@ function projectEmphasisItem(
 }
 
 function projectTraceItem(
+  ctx: ResolvedMotionContext,
   rule: DeepReadonly<PathTrace>,
-  purposeAllowsIllustration: boolean,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary {
+  const { purposeAllowsIllustration, inSimulation, locale, tracker } = ctx;
   const labels = ROTATION_FEEDBACK_LABELS[locale];
-  const inSimulation = report?.source === "simulation";
   const enabled = rule.enabled !== false;
 
   const resolved = resolveRuleStatus({
@@ -1318,16 +1314,18 @@ function projectTraceItem(
 }
 
 function projectTravelItem(
+  ctx: ResolvedMotionContext,
   rule: DeepReadonly<PathTravel>,
-  ownerBinding: DeepReadonly<MotionDevice> | undefined,
-  connections: DeepReadonly<EditorDocument["dataSources"]["connections"]> | undefined,
-  nodesById: ReadonlyMap<string, DeepReadonly<NodeInstance>> | undefined,
-  purposeAllowsIllustration: boolean,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary {
-  const inSimulation = report?.source === "simulation";
+  const {
+    ownerBinding,
+    connections,
+    nodesById,
+    purposeAllowsIllustration,
+    inSimulation,
+    locale,
+    tracker,
+  } = ctx;
   const measured = rule.mode === "measured";
   const resolvedDevice = measured ? (rule.device ?? ownerBinding) : undefined;
 
@@ -1408,15 +1406,10 @@ function projectTravelItem(
 }
 
 function projectEventItems(
-  node: DeepReadonly<NodeInstance>,
+  ctx: ResolvedMotionContext,
   events: readonly DeepReadonly<MotionEventRule>[],
-  nodesById: ReadonlyMap<string, DeepReadonly<NodeInstance>> | undefined,
-  purposeAllowsIllustration: boolean,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary[] {
-  const inSimulation = report?.source === "simulation";
+  const { node, nodesById, purposeAllowsIllustration, inSimulation, locale, tracker } = ctx;
   const eventLabels = EVENT_LABELS[locale];
 
   return events.map((rule, index): NodeMotionItemSummary => {
@@ -1517,17 +1510,19 @@ function projectEventItems(
 }
 
 function projectCustomItem(
-  node: DeepReadonly<NodeInstance>,
+  ctx: ResolvedMotionContext,
   rule: DeepReadonly<CustomEffect>,
-  ownerBinding: DeepReadonly<MotionDevice> | undefined,
-  connections: DeepReadonly<EditorDocument["dataSources"]["connections"]> | undefined,
-  purposeAllowsIllustration: boolean,
-  report: MotionReport | undefined,
-  locale: NormalizedMotionLocale,
-  tracker: HealthTracker,
 ): NodeMotionItemSummary {
+  const {
+    node,
+    ownerBinding,
+    connections,
+    purposeAllowsIllustration,
+    inSimulation,
+    locale,
+    tracker,
+  } = ctx;
   const labels = ROTATION_FEEDBACK_LABELS[locale];
-  const inSimulation = report?.source === "simulation";
   const key = effectKey(rule);
   const definition = motionEffects().find((entry) => effectKey(entry) === key);
 
@@ -1535,15 +1530,9 @@ function projectCustomItem(
     .filter((value): value is { readonly propertyId: string } => typeof value !== "number")
     .map((value) => value.propertyId);
 
-  let errorCode: MotionStatusReasonCode | undefined;
-  const check = resolveEffect(rule as CustomEffect, node.type, () => 0);
-  if (check === "missingEffect") {
-    errorCode = "unregistered_custom_effect";
-  } else if (check === "wrongTarget") {
-    errorCode = "wrong_custom_target";
-  } else if (check === "invalidEffect") {
-    errorCode = "invalid_custom_effect";
-  } else if (
+  let errorCode = validateCustomEffectDefinition(rule, node.type, definition);
+  if (
+    !errorCode &&
     boundProps.length > 0 &&
     ownerBinding &&
     !hasConnection(connections, ownerBinding.connectionId)
@@ -1811,119 +1800,38 @@ export function projectNodeMotionSummary(
   const report = context?.report;
   const tracker = createHealthTracker();
 
+  const ctx: ResolvedMotionContext = {
+    node,
+    ownerBinding,
+    connections,
+    nodesById,
+    materials: context?.materials,
+    purpose,
+    purposeAllowsIllustration,
+    inSimulation: report?.source === "simulation",
+    report,
+    locale,
+    tracker,
+  };
+
   const motion = node.motion;
   const styleGroup =
-    motion?.styles && motion.styles.length > 0
-      ? projectStyleRules(node, motion.styles, ownerBinding, connections, report, locale, tracker)
-      : null;
+    motion?.styles && motion.styles.length > 0 ? projectStyleRules(ctx, motion.styles) : null;
 
   const items: NodeMotionItemSummary[] = [];
 
-  if (motion?.rotation) {
-    items.push(
-      projectRotationItem(
-        node,
-        motion.rotation,
-        ownerBinding,
-        connections,
-        context?.materials,
-        purposeAllowsIllustration,
-        report,
-        locale,
-        tracker,
-      ),
-    );
-  }
-  if (hasNodeFlowConfig(node.geometryData)) {
-    items.push(
-      projectFlowItem(
-        node.geometryData!,
-        connections,
-        purposeAllowsIllustration,
-        report,
-        locale,
-        tracker,
-      ),
-    );
-  }
-  if (motion?.rangeFill) {
-    items.push(
-      projectRangeFillItem(
-        node,
-        motion.rangeFill,
-        ownerBinding,
-        connections,
-        report,
-        locale,
-        tracker,
-      ),
-    );
-  }
-  if (motion?.mechanical) {
-    items.push(
-      projectMechanicalItem(motion.mechanical, ownerBinding, connections, report, locale, tracker),
-    );
-  }
-  if (motion?.transform) {
-    items.push(
-      ...projectTransformItems(
-        motion.transform,
-        purposeAllowsIllustration,
-        report,
-        locale,
-        tracker,
-      ),
-    );
-  }
-  if (motion?.emphasis) {
-    items.push(
-      projectEmphasisItem(motion.emphasis, purposeAllowsIllustration, report, locale, tracker),
-    );
-  }
-  if (motion?.trace) {
-    items.push(projectTraceItem(motion.trace, purposeAllowsIllustration, report, locale, tracker));
-  }
-  if (motion?.travel) {
-    items.push(
-      projectTravelItem(
-        motion.travel,
-        ownerBinding,
-        connections,
-        nodesById,
-        purposeAllowsIllustration,
-        report,
-        locale,
-        tracker,
-      ),
-    );
-  }
+  if (motion?.rotation) items.push(projectRotationItem(ctx, motion.rotation));
+  if (hasNodeFlowConfig(node.geometryData)) items.push(projectFlowItem(ctx, node.geometryData!));
+  if (motion?.rangeFill) items.push(projectRangeFillItem(ctx, motion.rangeFill));
+  if (motion?.mechanical) items.push(projectMechanicalItem(ctx, motion.mechanical));
+  if (motion?.transform) items.push(...projectTransformItems(ctx, motion.transform));
+  if (motion?.emphasis) items.push(projectEmphasisItem(ctx, motion.emphasis));
+  if (motion?.trace) items.push(projectTraceItem(ctx, motion.trace));
+  if (motion?.travel) items.push(projectTravelItem(ctx, motion.travel));
   if (motion?.events && motion.events.length > 0) {
-    items.push(
-      ...projectEventItems(
-        node,
-        motion.events,
-        nodesById,
-        purposeAllowsIllustration,
-        report,
-        locale,
-        tracker,
-      ),
-    );
+    items.push(...projectEventItems(ctx, motion.events));
   }
-  if (motion?.custom) {
-    items.push(
-      projectCustomItem(
-        node,
-        motion.custom,
-        ownerBinding,
-        connections,
-        purposeAllowsIllustration,
-        report,
-        locale,
-        tracker,
-      ),
-    );
-  }
+  if (motion?.custom) items.push(projectCustomItem(ctx, motion.custom));
 
   const entries: NodeMotionEntry[] = styleGroup ? [styleGroup, ...items] : [...items];
   const health = finalizeNodeHealth(tracker, purpose, purposeAllowsIllustration, locale);

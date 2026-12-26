@@ -30,11 +30,33 @@ import { effectKey, motionEffects, type CustomEffect, type MotionEffect } from "
 import { emphasisDefaults } from "./emphasis";
 import { mechanicalKinds } from "./mechanical";
 import type { MotionEventRule } from "./motionEvents";
-import type { MotionRuleSlot, MotionViewLocale, NodeMotionMaterialLike } from "./motionViewModel";
+import type { MotionRuleSlot, NodeMotionMaterialLike } from "./motionViewModel";
 import { defaultFlowStyle, defaultTrace, supportsTrace } from "./pathEffects";
+import { DEFAULT_PIPE_FLOW_SPEED } from "./pipeFlow";
 import { fillKinds } from "./rangeFill";
 import { DEFAULT_ROTATION, ROTATION_FEEDBACK_LABELS } from "./rotation";
 import { deviceStates } from "./styleRules";
+
+export type MotionViewLocale = "zh" | "en" | "zh-CN" | "en-US";
+export type NormalizedMotionLocale = "zh" | "en";
+
+export function normalizeMotionLocale(locale?: MotionViewLocale): NormalizedMotionLocale {
+  return locale?.toLowerCase().startsWith("en") ? "en" : "zh";
+}
+
+export function hasNodeFlowConfig(
+  geometryData?: DeepReadonly<NodeInstance["geometryData"]>,
+): boolean {
+  if (!geometryData) return false;
+  return (
+    geometryData.flowEnabled !== undefined ||
+    geometryData.flowPending === true ||
+    geometryData.flowBinding !== undefined ||
+    geometryData.flowSpeedBinding !== undefined ||
+    geometryData.flowStyle !== undefined ||
+    geometryData.signedFlow !== undefined
+  );
+}
 
 export function rotorLabels(
   type?: string,
@@ -91,6 +113,49 @@ export function motionAvailable(type: string, materials: readonly { type: string
       (!!fallbackRenderTypeForNodeType(type) || materials.some((m) => m.type === type)))
   );
 }
+
+function collectBaseMotionChoices(
+  type: string,
+  part?: MaterialItem["impeller"],
+  valve?: MaterialItem["valveHandle"],
+): {
+  recommended: MotionChoice[];
+  individual: MotionChoice[];
+  includeBlank: boolean;
+} {
+  if (type === "pipe_path" || type === "connection_route") {
+    return { recommended: [], individual: ["flow", "trace"], includeBlank: false };
+  }
+  if (!supportsBodyTransform(type)) {
+    return { recommended: [], individual: [], includeBlank: false };
+  }
+  const styles = supportsStyleRules(type);
+  const recommended: MotionChoice[] =
+    type === "rect"
+      ? ["indicator", "pulse"]
+      : type === "chiller"
+        ? ["deviceStates", "marker", "pulse"]
+        : supportsDeviceStates(type)
+          ? ["signalStates", "marker", "pulse"]
+          : valve
+            ? ["valvePercent", "valveLimits", "marker", "pulse"]
+            : part
+              ? [rotorLabels(type, undefined, part).preset, "marker", "pulse"]
+              : ["marker", "pulse"];
+  const individual: MotionChoice[] = ["breathe", "move", "scale", "opacity", "turn"];
+  if (type === "rect") individual.unshift("rotation");
+  const fills = fillKinds(type);
+  if (fills.length) {
+    individual.push(
+      fills[0] === "meter" ? "meter" : type === "air_receiver_tank" ? "pressure" : "rangeFill",
+    );
+  }
+  individual.push(...mechanicalKinds(type), "emphasis");
+  if (supportsTrace(type)) individual.push("trace");
+  if (styles) individual.push("styles");
+  return { recommended, individual, includeBlank: styles };
+}
+
 export function motionChoices(
   type: string,
   query: string,
@@ -108,34 +173,10 @@ export function motionChoices(
     );
     if (matches.length) groups.push({ title, items: matches });
   }
-  if (type === "pipe_path" || type === "connection_route")
-    group(labels.individual, "flow", "trace");
-  else if (supportsBodyTransform(type)) {
-    const styles = supportsStyleRules(type);
-    if (type === "rect") group(labels.recommended, "indicator", "pulse");
-    else if (type === "chiller") group(labels.recommended, "deviceStates", "marker", "pulse");
-    else if (supportsDeviceStates(type))
-      group(labels.recommended, "signalStates", "marker", "pulse");
-    else if (valve) group(labels.recommended, "valvePercent", "valveLimits", "marker", "pulse");
-    else if (part)
-      group(labels.recommended, rotorLabels(type, undefined, part).preset, "marker", "pulse");
-    else group(labels.recommended, "marker", "pulse");
-    const effects: MotionChoice[] = ["breathe", "move", "scale", "opacity", "turn"];
-    if (type === "rect") effects.unshift("rotation");
-    if (fillKinds(type).length)
-      effects.push(
-        fillKinds(type)[0] === "meter"
-          ? "meter"
-          : type === "air_receiver_tank"
-            ? "pressure"
-            : "rangeFill",
-      );
-    effects.push(...mechanicalKinds(type), "emphasis");
-    if (supportsTrace(type)) effects.push("trace");
-    if (styles) effects.push("styles");
-    group(labels.individual, ...effects);
-    if (styles) group("", "blank");
-  }
+  const base = collectBaseMotionChoices(type, part, valve);
+  if (base.recommended.length) group(labels.recommended, ...base.recommended);
+  if (base.individual.length) group(labels.individual, ...base.individual);
+  if (base.includeBlank) group("", "blank");
   return groups;
 }
 
@@ -159,7 +200,7 @@ export function pumpPreset(
 export function createMotionPicker(
   open: (
     nodeId: string,
-    saved?: import("../commands/types").DeepReadonly<RotationRule>,
+    saved?: DeepReadonly<RotationRule>,
     feedback?: RotationFeedback,
     preset?: RotationRule,
   ) => void,
@@ -175,7 +216,7 @@ export function createMotionPicker(
     start(
       choice: MotionChoice,
       nodeId: string,
-      saved?: import("../commands/types").DeepReadonly<RotationRule>,
+      saved?: DeepReadonly<RotationRule>,
       propertyId?: string,
       part?: MaterialItem["impeller"],
       valve?: MaterialItem["valveHandle"],
@@ -446,124 +487,56 @@ const EXTRA_CHOICE_LABELS = {
   },
 } as const;
 
-function normalizeLocale(locale?: MotionViewLocale): "zh" | "en" {
-  return locale?.toLowerCase().startsWith("en") ? "en" : "zh";
+interface MotionChoiceMeta {
+  slot: MotionRuleSlot;
+  requiresDeviceBinding: boolean;
+  illustrative: boolean;
 }
 
-function choiceLabel(choice: MotionPickerChoice, locale: "zh" | "en"): string {
+const MOTION_CHOICE_META: Readonly<Record<MotionPickerChoice, MotionChoiceMeta>> = Object.freeze({
+  valvePercent: { slot: "rotation", requiresDeviceBinding: true, illustrative: false },
+  valveLimits: { slot: "rotation", requiresDeviceBinding: true, illustrative: false },
+  bitmapRotation: { slot: "rotation", requiresDeviceBinding: true, illustrative: false },
+  svgRotation: { slot: "rotation", requiresDeviceBinding: true, illustrative: false },
+  tower: { slot: "rotation", requiresDeviceBinding: true, illustrative: false },
+  pump: { slot: "rotation", requiresDeviceBinding: true, illustrative: false },
+  marker: { slot: "rotation", requiresDeviceBinding: true, illustrative: false },
+  indicator: { slot: "rotation", requiresDeviceBinding: true, illustrative: false },
+  rotation: { slot: "rotation", requiresDeviceBinding: false, illustrative: true },
+  deviceStates: { slot: "styles", requiresDeviceBinding: true, illustrative: false },
+  signalStates: { slot: "styles", requiresDeviceBinding: true, illustrative: false },
+  styles: { slot: "styles", requiresDeviceBinding: true, illustrative: false },
+  blank: { slot: "styles", requiresDeviceBinding: true, illustrative: false },
+  pulse: { slot: "transform", requiresDeviceBinding: false, illustrative: true },
+  breathe: { slot: "transform", requiresDeviceBinding: false, illustrative: true },
+  move: { slot: "transform", requiresDeviceBinding: false, illustrative: true },
+  scale: { slot: "transform", requiresDeviceBinding: false, illustrative: true },
+  opacity: { slot: "transform", requiresDeviceBinding: false, illustrative: true },
+  turn: { slot: "transform", requiresDeviceBinding: false, illustrative: true },
+  meter: { slot: "rangeFill", requiresDeviceBinding: true, illustrative: false },
+  rangeFill: { slot: "rangeFill", requiresDeviceBinding: true, illustrative: false },
+  pressure: { slot: "rangeFill", requiresDeviceBinding: true, illustrative: false },
+  swing: { slot: "mechanical", requiresDeviceBinding: true, illustrative: false },
+  belt: { slot: "mechanical", requiresDeviceBinding: true, illustrative: false },
+  compressor: { slot: "mechanical", requiresDeviceBinding: true, illustrative: false },
+  dryer: { slot: "mechanical", requiresDeviceBinding: true, illustrative: false },
+  emphasis: { slot: "emphasis", requiresDeviceBinding: false, illustrative: true },
+  trace: { slot: "trace", requiresDeviceBinding: false, illustrative: true },
+  flow: { slot: "flow", requiresDeviceBinding: false, illustrative: false },
+  travel: { slot: "travel", requiresDeviceBinding: false, illustrative: false },
+  events: { slot: "events", requiresDeviceBinding: false, illustrative: false },
+  custom: { slot: "custom", requiresDeviceBinding: false, illustrative: true },
+});
+
+function choiceLabel(choice: MotionPickerChoice, locale: NormalizedMotionLocale): string {
   if (choice === "travel" || choice === "events" || choice === "custom") {
     return EXTRA_CHOICE_LABELS[locale][choice];
   }
   return ROTATION_FEEDBACK_LABELS[locale][choice];
 }
 
-function choiceSlot(choice: MotionPickerChoice): MotionRuleSlot {
-  switch (choice) {
-    case "valvePercent":
-    case "valveLimits":
-    case "bitmapRotation":
-    case "svgRotation":
-    case "tower":
-    case "pump":
-    case "marker":
-    case "rotation":
-    case "indicator":
-      return "rotation";
-    case "deviceStates":
-    case "signalStates":
-    case "styles":
-    case "blank":
-      return "styles";
-    case "pulse":
-    case "breathe":
-    case "move":
-    case "scale":
-    case "opacity":
-    case "turn":
-      return "transform";
-    case "meter":
-    case "rangeFill":
-    case "pressure":
-      return "rangeFill";
-    case "swing":
-    case "belt":
-    case "compressor":
-    case "dryer":
-      return "mechanical";
-    case "emphasis":
-      return "emphasis";
-    case "trace":
-      return "trace";
-    case "flow":
-      return "flow";
-    case "travel":
-      return "travel";
-    case "events":
-      return "events";
-    case "custom":
-      return "custom";
-  }
-}
-
 function isSingletonSlot(slot: MotionRuleSlot): boolean {
   return slot !== "styles" && slot !== "transform" && slot !== "events";
-}
-
-function choiceRequiresDeviceBinding(choice: MotionPickerChoice): boolean {
-  switch (choice) {
-    case "valvePercent":
-    case "valveLimits":
-    case "bitmapRotation":
-    case "svgRotation":
-    case "tower":
-    case "pump":
-    case "marker":
-    case "indicator":
-    case "deviceStates":
-    case "signalStates":
-    case "styles":
-    case "blank":
-    case "meter":
-    case "rangeFill":
-    case "pressure":
-    case "swing":
-    case "belt":
-    case "compressor":
-    case "dryer":
-      return true;
-    default:
-      return false;
-  }
-}
-
-function choiceIsIllustrative(choice: MotionPickerChoice): boolean {
-  switch (choice) {
-    case "rotation":
-    case "pulse":
-    case "breathe":
-    case "move":
-    case "scale":
-    case "opacity":
-    case "turn":
-    case "emphasis":
-    case "trace":
-    case "custom":
-      return true;
-    default:
-      return false;
-  }
-}
-
-function hasFlowGeometryConfig(geometryData?: DeepReadonly<NodeInstance["geometryData"]>): boolean {
-  if (!geometryData) return false;
-  return (
-    geometryData.flowEnabled !== undefined ||
-    geometryData.flowPending === true ||
-    geometryData.flowBinding !== undefined ||
-    geometryData.flowSpeedBinding !== undefined ||
-    geometryData.flowStyle !== undefined ||
-    geometryData.signedFlow !== undefined
-  );
 }
 
 function existingSlotState(
@@ -601,7 +574,7 @@ function existingSlotState(
         ? { configured: true, existingRuleId: "custom", existingCount: 1 }
         : { configured: false, existingRuleId: null, existingCount: 0 };
     case "flow":
-      return hasFlowGeometryConfig(node.geometryData)
+      return hasNodeFlowConfig(node.geometryData)
         ? { configured: true, existingRuleId: "flow", existingCount: 1 }
         : { configured: false, existingRuleId: null, existingCount: 0 };
     case "styles":
@@ -638,7 +611,7 @@ export function motionPickerCatalog(
   context: MotionPickerCatalogContext,
 ): MotionPickerCatalogResult {
   const { node, document, materials, query = "" } = context;
-  const locale = normalizeLocale(context.locale);
+  const locale = normalizeMotionLocale(context.locale);
   const labels = ROTATION_FEEDBACK_LABELS[locale];
   const material = resolveMaterialForNode(node, context.material, materials);
   const available = motionAvailable(node.type, materials ?? (material ? [material] : []));
@@ -649,40 +622,21 @@ export function motionPickerCatalog(
   const part = resolveImpeller(node, material);
   const valve = material?.valveHandle;
   const needle = query.trim().toLocaleLowerCase();
+  const base = collectBaseMotionChoices(node.type, part, valve);
 
-  const recommendedChoices: MotionPickerChoice[] = [];
-  const effectChoices: MotionPickerChoice[] = [];
+  const recommendedChoices: MotionPickerChoice[] =
+    node.type === "pipe_path" || node.type === "connection_route"
+      ? ["flow"]
+      : [...base.recommended];
+  const effectChoices: MotionPickerChoice[] = [...base.individual];
 
   if (node.type === "pipe_path" || node.type === "connection_route") {
-    recommendedChoices.push("flow");
-    effectChoices.push("flow", "trace");
-  } else if (supportsBodyTransform(node.type)) {
-    const styles = supportsStyleRules(node.type);
-    if (node.type === "rect") recommendedChoices.push("indicator", "pulse");
-    else if (node.type === "chiller") recommendedChoices.push("deviceStates", "marker", "pulse");
-    else if (supportsDeviceStates(node.type))
-      recommendedChoices.push("signalStates", "marker", "pulse");
-    else if (valve) recommendedChoices.push("valvePercent", "valveLimits", "marker", "pulse");
-    else if (part)
-      recommendedChoices.push(rotorLabels(node.type, undefined, part).preset, "marker", "pulse");
-    else recommendedChoices.push("marker", "pulse");
-
-    if (node.type === "rect") effectChoices.push("rotation");
-    effectChoices.push("breathe", "move", "scale", "opacity", "turn");
-    const fills = fillKinds(node.type);
-    if (fills.length) {
-      effectChoices.push(
-        fills[0] === "meter"
-          ? "meter"
-          : node.type === "air_receiver_tank"
-            ? "pressure"
-            : "rangeFill",
-      );
+    const recommendedSet = new Set<MotionPickerChoice>(recommendedChoices);
+    for (let i = effectChoices.length - 1; i >= 0; i -= 1) {
+      if (recommendedSet.has(effectChoices[i]!)) effectChoices.splice(i, 1);
     }
-    effectChoices.push(...mechanicalKinds(node.type), "emphasis");
-    if (supportsTrace(node.type)) effectChoices.push("trace");
-    if (styles) effectChoices.push("styles", "blank");
-
+  } else if (supportsBodyTransform(node.type)) {
+    if (base.includeBlank) effectChoices.push("blank");
     const hasPathNodes = document?.nodes.some((candidate) => !!candidate.geometryData) ?? false;
     if (hasPathNodes || node.motion?.travel) {
       effectChoices.push("travel");
@@ -702,16 +656,16 @@ export function motionPickerCatalog(
   ): MotionPickerCatalogItem | null {
     const zhLabel = choiceLabel(choice, "zh");
     const enLabel = choiceLabel(choice, "en");
-    const slot = choiceSlot(choice);
-    const keywords = [zhLabel, enLabel, choice, slot];
+    const meta = MOTION_CHOICE_META[choice];
+    const keywords = [zhLabel, enLabel, choice, meta.slot];
     if (needle && !keywords.some((keyword) => keyword.toLocaleLowerCase().includes(needle))) {
       return null;
     }
-    const singleton = isSingletonSlot(slot);
-    const existing = existingSlotState(node, slot);
+    const singleton = isSingletonSlot(meta.slot);
+    const existing = existingSlotState(node, meta.slot);
     return {
       choice,
-      slot,
+      slot: meta.slot,
       label: locale === "en" ? enLabel : zhLabel,
       keywords,
       group,
@@ -719,8 +673,8 @@ export function motionPickerCatalog(
       configured: singleton ? existing.configured : false,
       existingRuleId: singleton ? existing.existingRuleId : null,
       existingCount: existing.existingCount,
-      requiresDeviceBinding: choiceRequiresDeviceBinding(choice),
-      illustrative: choiceIsIllustrative(choice),
+      requiresDeviceBinding: meta.requiresDeviceBinding,
+      illustrative: meta.illustrative,
     };
   }
 
@@ -736,14 +690,7 @@ export function motionPickerCatalog(
     });
   }
 
-  // Deduplicate choices already listed in recommended for pipes ("flow") when building effects group
-  const recommendedSet = new Set<MotionPickerChoice>(recommendedChoices);
   const effectItems = effectChoices
-    .filter(
-      (choice) =>
-        !(node.type === "pipe_path" || node.type === "connection_route") ||
-        !recommendedSet.has(choice),
-    )
     .map((choice) => buildItem(choice, "effects"))
     .filter((item): item is MotionPickerCatalogItem => item !== null);
   if (effectItems.length > 0) {
@@ -819,7 +766,7 @@ export function createDefaultMotionRule(
   context: CreateDefaultMotionRuleContext,
 ): DefaultMotionRuleResult | null {
   const { node, document, materials } = context;
-  const locale = normalizeLocale(context.locale);
+  const locale = normalizeMotionLocale(context.locale);
   const labels = ROTATION_FEEDBACK_LABELS[locale];
   const createId = context.createId ?? createUuid;
   const material = resolveMaterialForNode(node, context.material, materials);
@@ -832,6 +779,14 @@ export function createDefaultMotionRule(
         ? document.dataSources.bindings[node.id]
         : undefined;
   const bound = Boolean(ownerBinding);
+  const hasValidOwnerConnection = Boolean(
+    ownerBinding &&
+    (!document ||
+      Object.prototype.hasOwnProperty.call(
+        document.dataSources.connections,
+        ownerBinding.connectionId,
+      )),
+  );
   const purpose: CanvasPurpose =
     context.canvasPurpose ?? document?.canvas.motion?.purpose ?? "monitoring";
   const prop = context.propertyId?.trim() ?? "";
@@ -1131,6 +1086,7 @@ export function createDefaultMotionRule(
       const style = node.geometryData.flowStyle
         ? { ...node.geometryData.flowStyle }
         : defaultFlowStyle(node.visual.strokeWidth);
+      const speed = node.geometryData.flowSpeed ?? DEFAULT_PIPE_FLOW_SPEED;
       if (allowsIllustration(purpose)) {
         return {
           kind: "flow",
@@ -1139,7 +1095,7 @@ export function createDefaultMotionRule(
           flowPatch: {
             flowEnabled: true,
             flowSpeedMode: "fixed",
-            flowSpeed: node.geometryData.flowSpeed ?? 1,
+            flowSpeed: speed,
             flowStyle: style,
           },
         };
@@ -1152,7 +1108,7 @@ export function createDefaultMotionRule(
           flowEnabled: false,
           flowPending: true,
           flowSpeedMode: "fixed",
-          flowSpeed: node.geometryData.flowSpeed ?? 1,
+          flowSpeed: speed,
           flowStyle: style,
         },
       };
@@ -1178,7 +1134,7 @@ export function createDefaultMotionRule(
         };
         return { kind: "travel", targetRuleId: "travel", pending: false, travel };
       }
-      if (bound && ownerBinding && prop.length > 0) {
+      if (hasValidOwnerConnection && ownerBinding && prop.length > 0) {
         const travel: PathTravel = {
           enabled: true,
           mode: "measured",

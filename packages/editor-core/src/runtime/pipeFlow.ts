@@ -12,6 +12,8 @@ export function resolvePipeFlowVelocity(
   return resolvePipeFlowState(geometry, inputs, previousDirection).velocity;
 }
 
+export const DEFAULT_PIPE_FLOW_SPEED = 120;
+
 const stopped = { direction: 0, velocity: 0 } as const;
 
 /** Feed direction back on the next sample, even at a zero-speed interpolation knot. */
@@ -24,7 +26,7 @@ export function resolvePipeFlowState(
   const configured = geometry.flowSpeed;
   const limit = Math.min(
     2000,
-    configured !== undefined && Number.isFinite(configured) ? configured : 120,
+    configured !== undefined && Number.isFinite(configured) ? configured : DEFAULT_PIPE_FLOW_SPEED,
   );
   if (geometry.flowSpeedMode !== "signed") {
     const velocity = legacyVelocity(geometry, inputs, limit);
