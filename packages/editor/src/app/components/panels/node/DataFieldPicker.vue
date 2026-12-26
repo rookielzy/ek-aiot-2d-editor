@@ -152,6 +152,7 @@ function choose(value: unknown): void {
           type="button"
           size="sm"
           variant="outline"
+          data-ek-ui-control=""
           :disabled="!editable || !selection.ready.length"
           :aria-expanded="changing"
           @click="toggleChange"
@@ -161,6 +162,7 @@ function choose(value: unknown): void {
           type="button"
           size="sm"
           variant="ghost"
+          data-ek-ui-control=""
           :disabled="!editable"
           @click="emit('change', null)"
           >{{ msg.clearField }}</Button
@@ -171,6 +173,8 @@ function choose(value: unknown): void {
       v-if="!selection.ready.length || selection.missingSource"
       type="button"
       size="sm"
+      data-ek-ui-control=""
+      class="w-full"
       :disabled="!editable"
       @click="runtime.dataSources?.openDataSourcesPanel()"
       >{{ ds.bindingOpenDataSources }}</Button
@@ -243,6 +247,7 @@ function choose(value: unknown): void {
       type="button"
       variant="ghost"
       size="sm"
+      data-ek-ui-control=""
       :disabled="!list || (!!device && !realtime)"
       @click="refresh++"
       >{{

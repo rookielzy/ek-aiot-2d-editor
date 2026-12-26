@@ -2138,8 +2138,17 @@ button.ek-manager-control:enabled:hover,
   background: var(--ek-panel-surface);
 }
 :where(.ek-motion-section-title) {
-  @apply flex items-center justify-between gap-2 text-[11px] font-semibold leading-tight;
+  @apply flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-w-0 text-[11px] font-semibold leading-tight;
   color: var(--ek-text-muted);
+}
+:where(.ek-motion-panel .ek-ui-button--small) {
+  @apply min-h-7 py-1 px-2 text-xs;
+}
+:where(.ek-motion-section-title .ek-ui-button--small) {
+  @apply min-h-6 py-0.5 px-1.5 text-[11px] max-w-full;
+}
+:where(.ek-motion-pivot-grid .ek-ui-button--small) {
+  @apply w-full min-h-7 px-0;
 }
 :where(.ek-motion-field) {
   @apply flex flex-col gap-1 min-w-0;

@@ -205,6 +205,7 @@ function handleRestorePresets(): void {
             type="button"
             size="sm"
             variant="ghost"
+            data-ek-ui-control=""
             class="h-6 px-1.5 text-[11px]"
             name="restoreStates"
             data-testid="style-restore-presets"
