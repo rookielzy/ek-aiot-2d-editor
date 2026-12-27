@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  useId,
+  watch,
+  type ComponentPublicInstance,
+} from "vue";
 import {
   AlertTriangle,
   ChevronRight,
@@ -17,6 +25,7 @@ import {
   encodeSelectValue,
   evaluateProcessTraceState,
   parseProcessTraceDwell,
+  shouldShellHandleEscape,
   traceLimits,
   type EditorModeType,
   type ReadonlyEditorDocument,
@@ -38,12 +47,14 @@ import { formatMessage } from "../dataSources/dataSourceMessages";
 
 const props = defineProps<{
   doc: ReadonlyEditorDocument;
+  steps: readonly string[];
   mode?: EditorModeType;
+  shellEl?: HTMLElement | null;
   setProcessTrace?: StageHandle["setProcessTrace"];
-  initialSteps?: readonly string[];
 }>();
 
 const emit = defineEmits<{
+  "update:steps": [steps: string[]];
   close: [];
   playingChange: [playing: boolean];
 }>();
@@ -52,16 +63,26 @@ const runtime = useEditorUiRuntime();
 const wb = computed(() => runtime.messages.motionManagerWorkbench);
 const dwellInputId = useId();
 
+type RefTarget = ComponentPublicInstance | HTMLElement | null;
+function resolveElement(target: RefTarget): HTMLElement | null {
+  if (!target) return null;
+  if (target instanceof HTMLElement) return target;
+  return target.$el instanceof HTMLElement ? target.$el : null;
+}
+
 const barRef = ref<HTMLElement | null>(null);
+const selectTriggerRef = ref<RefTarget>(null);
+const playBtnRef = ref<RefTarget>(null);
+const stopBtnRef = ref<RefTarget>(null);
+
 const selectedConnectionId = ref("");
-const chosen = ref<string[]>([...(props.initialSteps ?? [])]);
 const dwellInput = ref<string>(String(traceLimits.defaultMs));
 const playing = ref(false);
 const runtimeError = ref("");
 let playToken = 0;
 
 const dwellMs = computed(() => parseProcessTraceDwell(dwellInput.value));
-const viewModel = computed(() => evaluateProcessTraceState(props.doc, chosen.value, dwellMs.value));
+const viewModel = computed(() => evaluateProcessTraceState(props.doc, props.steps, dwellMs.value));
 const canPlay = computed(() => Boolean(props.setProcessTrace) && viewModel.value.canPlay);
 
 const statusBanner = computed<{ kind: "error" | "warning"; text: string } | null>(() => {
@@ -75,9 +96,9 @@ const statusBanner = computed<{ kind: "error" | "warning"; text: string } | null
       text: formatMessage(wb.value.processTraceBroken, { step: vm.brokenAt + 1 }),
     };
   }
-  if (vm.status === "limit") {
+  if (vm.status === "at_limit" || vm.status === "over_limit") {
     return {
-      kind: vm.overStepLimit ? "error" : "warning",
+      kind: vm.status === "over_limit" ? "error" : "warning",
       text: formatMessage(wb.value.processTraceLimit, { limit: traceLimits.steps }),
     };
   }
@@ -93,6 +114,14 @@ const statusBanner = computed<{ kind: "error" | "warning"; text: string } | null
   return null;
 });
 
+function resolveShellElement(): HTMLElement | null {
+  return (
+    props.shellEl ??
+    barRef.value?.closest<HTMLElement>(".ek-editor, .ek-editor-react") ??
+    barRef.value
+  );
+}
+
 function stopTrace(focusPlay = false): void {
   playToken += 1;
   if (!playing.value) return;
@@ -101,7 +130,7 @@ function stopTrace(focusPlay = false): void {
   props.setProcessTrace?.(null);
   if (focusPlay) {
     void nextTick(() => {
-      barRef.value?.querySelector<HTMLButtonElement>('[data-testid="trace-play-btn"]')?.focus();
+      resolveElement(playBtnRef.value)?.focus();
     });
   }
 }
@@ -110,7 +139,7 @@ function startTrace(): void {
   if (!canPlay.value || !props.setProcessTrace) return;
   runtimeError.value = "";
   const token = ++playToken;
-  const started = props.setProcessTrace([...chosen.value], dwellMs.value, () => {
+  const started = props.setProcessTrace([...props.steps], dwellMs.value, () => {
     if (playToken !== token) return;
     playing.value = false;
     emit("playingChange", false);
@@ -122,7 +151,7 @@ function startTrace(): void {
   playing.value = true;
   emit("playingChange", true);
   void nextTick(() => {
-    barRef.value?.querySelector<HTMLButtonElement>('[data-testid="trace-stop-btn"]')?.focus();
+    resolveElement(stopBtnRef.value)?.focus();
   });
 }
 
@@ -130,22 +159,22 @@ function appendStep(): void {
   if (!selectedConnectionId.value || viewModel.value.atStepLimit) return;
   stopTrace();
   runtimeError.value = "";
-  chosen.value = [...chosen.value, selectedConnectionId.value];
+  emit("update:steps", [...props.steps, selectedConnectionId.value]);
   selectedConnectionId.value = "";
 }
 
 function undoStep(): void {
-  if (chosen.value.length === 0) return;
+  if (props.steps.length === 0) return;
   stopTrace();
   runtimeError.value = "";
-  chosen.value = chosen.value.slice(0, -1);
+  emit("update:steps", props.steps.slice(0, -1));
 }
 
 function clearSteps(): void {
-  if (chosen.value.length === 0) return;
+  if (props.steps.length === 0) return;
   stopTrace();
   runtimeError.value = "";
-  chosen.value = [];
+  emit("update:steps", []);
 }
 
 function handleDwellChange(raw: string): void {
@@ -160,7 +189,8 @@ function handleClose(): void {
 }
 
 function handleWindowKeydown(event: KeyboardEvent): void {
-  if (!playing.value || event.key !== "Escape") return;
+  if (!playing.value) return;
+  if (!shouldShellHandleEscape(resolveShellElement(), event)) return;
   event.preventDefault();
   event.stopPropagation();
   stopTrace(true);
@@ -201,15 +231,8 @@ watch(canPlay, (playable) => {
 
 function handleBarKeydown(event: KeyboardEvent): void {
   if (event.key === "Escape") {
-    if (event.defaultPrevented) return;
-    if (playing.value) {
-      event.preventDefault();
-      event.stopPropagation();
-      stopTrace(true);
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('[role="listbox"]')) return;
+    if (playing.value) return;
+    if (!shouldShellHandleEscape(resolveShellElement(), event)) return;
     event.preventDefault();
     event.stopPropagation();
     handleClose();
@@ -219,11 +242,9 @@ function handleBarKeydown(event: KeyboardEvent): void {
 }
 
 function focus(): void {
-  const selectTrigger = barRef.value?.querySelector<HTMLElement>(
-    '[data-testid="trace-connection-select"]',
-  );
-  if (selectTrigger) {
-    selectTrigger.focus();
+  const triggerEl = resolveElement(selectTriggerRef.value);
+  if (triggerEl) {
+    triggerEl.focus();
   } else {
     barRef.value?.focus();
   }
@@ -265,6 +286,7 @@ defineExpose({
           @update:model-value="selectedConnectionId = decodeSelectValue(String($event))"
         >
           <SelectTrigger
+            ref="selectTriggerRef"
             size="sm"
             name="traceConnection"
             data-testid="trace-connection-select"
@@ -301,7 +323,7 @@ defineExpose({
           size="sm"
           name="undoTrace"
           data-testid="trace-undo-btn"
-          :disabled="chosen.length === 0"
+          :disabled="props.steps.length === 0"
           @click="undoStep"
         >
           <Undo2 class="size-3.5" aria-hidden="true" />
@@ -314,7 +336,7 @@ defineExpose({
           size="sm"
           name="clearTrace"
           data-testid="trace-clear-btn"
-          :disabled="chosen.length === 0"
+          :disabled="props.steps.length === 0"
           @click="clearSteps"
         >
           <Trash2 class="size-3.5" aria-hidden="true" />
@@ -349,6 +371,7 @@ defineExpose({
       <div class="ek-trace-bar-actions">
         <Button
           v-if="playing"
+          ref="stopBtnRef"
           type="button"
           variant="destructive"
           size="sm"
@@ -361,6 +384,7 @@ defineExpose({
         </Button>
         <Button
           v-else
+          ref="playBtnRef"
           type="button"
           variant="default"
           size="sm"

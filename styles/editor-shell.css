@@ -2385,9 +2385,6 @@
 :where(.ek-trace-bar-actions) {
   @apply flex flex-wrap items-center gap-1 shrink-0;
 }
-:where(.ek-trace-bar-spacer) {
-  @apply flex-1 min-w-1;
-}
 :where(.ek-trace-bar-steps-wrap) {
   @apply flex items-center gap-2 min-w-0 border-t pt-1.5;
   border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);

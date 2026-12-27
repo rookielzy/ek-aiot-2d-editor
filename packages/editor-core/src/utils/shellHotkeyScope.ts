@@ -43,6 +43,46 @@ export function createShellHotkeyScope(root: HTMLElement) {
   };
 }
 
+const MODAL_OVERLAY_SELECTOR =
+  '[role="dialog"][aria-modal="true"]:not([hidden]):not([data-state="closed"]), [role="alertdialog"][aria-modal="true"]:not([hidden]):not([data-state="closed"]), dialog[open]';
+const FLOATING_OVERLAY_SELECTOR =
+  '[data-ek-ui-overlay="popover"]:not([hidden]):not([data-state="closed"]), [data-ek-ui-overlay="dialog"]:not([hidden]):not([data-state="closed"]), [data-ek-ui-overlay="select"]:not([hidden]):not([data-state="closed"]), [data-ek-ui-overlay="dropdown"]:not([hidden]):not([data-state="closed"]), [role="menu"]:not([hidden]):not([data-state="closed"])';
+
+export function shouldShellHandleEscape(shell: HTMLElement | null, event: KeyboardEvent): boolean {
+  if (event.key !== "Escape" || event.defaultPrevented) return false;
+  if (!shell || !shell.isConnected) return false;
+  const doc = shell.ownerDocument;
+  if (doc.querySelector(MODAL_OVERLAY_SELECTOR)) return false;
+
+  const target = event.target;
+  if (target instanceof Element && target.closest(FLOATING_OVERLAY_SELECTOR)) return false;
+  if (shell.querySelector(FLOATING_OVERLAY_SELECTOR)) return false;
+
+  if (
+    target instanceof Node &&
+    target !== doc &&
+    target !== doc.documentElement &&
+    target !== doc.body
+  ) {
+    return shell.contains(target);
+  }
+
+  const activeElement = doc.activeElement;
+  if (
+    activeElement instanceof Node &&
+    activeElement !== doc.body &&
+    activeElement !== doc.documentElement
+  ) {
+    return shell.contains(activeElement);
+  }
+
+  const registry = registries.get(doc);
+  if (registry?.active && registry.active !== shell) {
+    return false;
+  }
+  return true;
+}
+
 export function restoreShellFocus(trigger: HTMLElement | null, root: HTMLElement | null): void {
   if (!root?.isConnected) return;
   if (trigger?.isConnected && root.contains(trigger) && !trigger.matches(":disabled, [hidden]")) {

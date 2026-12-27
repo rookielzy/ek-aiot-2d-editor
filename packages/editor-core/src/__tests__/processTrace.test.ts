@@ -3,12 +3,14 @@ import * as core from "../index";
 import {
   MOTION_MANAGER_LABELS,
   createHeadlessEditor,
+  createShellHotkeyScope,
   evaluateProcessTraceState,
   isValidProcessTraceDwell,
   listProcessTraceConnections,
   parseProcessTraceDwell,
   planProcessTrace,
   selectionMotionNotice,
+  shouldShellHandleEscape,
   traceLimits,
 } from "../index";
 import { processDocument } from "./pipePlaybackFixture";
@@ -105,16 +107,87 @@ describe("processTrace core planning & view model", () => {
     doc.topologicalConnections[1]!.target.nodeId = "a";
     const circuit = Array.from({ length: 128 }, () => ["ab", "bc"]).flat();
     const atLimit = evaluateProcessTraceState(doc, circuit, 500);
-    expect(atLimit.status).toBe("limit");
+    expect(atLimit.status).toBe("at_limit");
     expect(atLimit.atStepLimit).toBe(true);
     expect(atLimit.overStepLimit).toBe(false);
     expect(atLimit.canPlay).toBe(true);
 
     const overLimit = evaluateProcessTraceState(doc, [...circuit, "ab"], 500);
-    expect(overLimit.status).toBe("limit");
+    expect(overLimit.status).toBe("over_limit");
     expect(overLimit.atStepLimit).toBe(true);
     expect(overLimit.overStepLimit).toBe(true);
     expect(overLimit.canPlay).toBe(false);
+  });
+
+  it("scopes Escape handling to the owning shell and defers to open overlays or host dialogs", () => {
+    const shellA = document.createElement("div");
+    const buttonA = document.createElement("button");
+    shellA.append(buttonA);
+    const shellB = document.createElement("div");
+    const buttonB = document.createElement("button");
+    shellB.append(buttonB);
+    const hostInput = document.createElement("input");
+    document.body.append(shellA, shellB, hostInput);
+
+    const scopeA = createShellHotkeyScope(shellA);
+    const scopeB = createShellHotkeyScope(shellB);
+
+    try {
+      // Focus inside shellA -> shellA handles Escape, shellB does not
+      buttonA.focus();
+      const escInA = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      buttonA.dispatchEvent(escInA);
+      expect(shouldShellHandleEscape(shellA, escInA)).toBe(true);
+      expect(shouldShellHandleEscape(shellB, escInA)).toBe(false);
+
+      // Focus inside host input -> neither shell intercepts window Escape
+      hostInput.focus();
+      const escInHost = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(escInHost);
+      expect(shouldShellHandleEscape(shellA, escInHost)).toBe(false);
+
+      // Open Select overlay inside shellA -> defers Escape to overlay
+      buttonA.focus();
+      const selectOverlay = document.createElement("div");
+      selectOverlay.setAttribute("data-ek-ui-overlay", "select");
+      shellA.append(selectOverlay);
+      const escWithSelect = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      buttonA.dispatchEvent(escWithSelect);
+      expect(shouldShellHandleEscape(shellA, escWithSelect)).toBe(false);
+      selectOverlay.remove();
+
+      // Open host modal dialog -> defers Escape to modal
+      const hostModal = document.createElement("div");
+      hostModal.setAttribute("role", "dialog");
+      hostModal.setAttribute("aria-modal", "true");
+      document.body.append(hostModal);
+      const escWithModal = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      buttonA.dispatchEvent(escWithModal);
+      expect(shouldShellHandleEscape(shellA, escWithModal)).toBe(false);
+      hostModal.remove();
+    } finally {
+      scopeA.dispose();
+      scopeB.dispose();
+      shellA.remove();
+      shellB.remove();
+      hostInput.remove();
+    }
   });
 
   it("keeps pure motion manager labels/notice exports while retiring legacy DOM builders", () => {

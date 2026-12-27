@@ -16,11 +16,16 @@ import { processDocument } from "../../../editor-core/src/__tests__/pipePlayback
 import EditorShell from "../app/EditorShell.vue";
 import ProcessTraceBar from "../app/components/motion/ProcessTraceBar.vue";
 import { provideEditorUiRuntime } from "../app/editorUiRuntimeContext";
-import { resolveEditorMessages } from "../i18n/messages";
 import { resolveEditorUiThemeTokens, toEditorCssVars } from "../app/resolveEditorUiTheme";
+import { resolveEditorMessages } from "../i18n/messages";
 import { createEditorStore } from "../stores/editor.store";
 import { EditorLocale, EditorThemeMode } from "../types/ui";
-import { chooseShadcnSelectOption, setTextInput, settleUi } from "./shadcnTestHelpers";
+import {
+  chooseShadcnSelectOption,
+  openShadcnSelect,
+  setTextInput,
+  settleUi,
+} from "./shadcnTestHelpers";
 
 const createStageMock = vi.hoisted(() => vi.fn());
 
@@ -172,7 +177,7 @@ async function mountShell(
 }
 
 describe("Vue Canvas ProcessTraceBar (Ticket 08)", () => {
-  it("hides trigger without topologicalConnections and launches from toolbar or Motion Manager dialog", async () => {
+  it("hides trigger without topologicalConnections, launches from Motion Manager, and restores focus to toolbar trigger on close", async () => {
     const emptyUi = await mountShell({ doc: createEmptyDoc() });
     try {
       expect(emptyUi.byTestId("process-trace-trigger")).toBeNull();
@@ -186,13 +191,12 @@ describe("Vue Canvas ProcessTraceBar (Ticket 08)", () => {
       const trigger = ui.byTestId<HTMLButtonElement>("process-trace-trigger")!;
       expect(trigger).not.toBeNull();
 
-      // Launch from Motion Manager -> Orchestration closes dialog and opens canvas ProcessTraceBar
+      // Launch from Motion Manager -> Orchestration (without ever clicking toolbar trigger)
       ui.byTestId("motion-manager-trigger")!.click();
       await settleUi(20);
       expect(ui.byTestId("motion-manager-dialog")).not.toBeNull();
       ui.byTestId("motion-manager-tab-orchestration")!.click();
       await settleUi(15);
-      // Old inline trace form in dialog is retired, replaced by launcher button
       expect(ui.byTestId("trace-connection-select")).toBeNull();
       const launchBtn = ui.byTestId<HTMLButtonElement>("launch-process-trace-btn")!;
       expect(launchBtn).not.toBeNull();
@@ -203,13 +207,21 @@ describe("Vue Canvas ProcessTraceBar (Ticket 08)", () => {
       const bar = ui.byTestId("process-trace-bar")!;
       expect(bar).not.toBeNull();
       expect(ui.shell.querySelector(".ek-shell-canvas")?.contains(bar)).toBe(true);
+
+      // Closing restores focus directly to the toolbar trigger (ADR-0069 parity with React)
+      ui.byTestId("trace-close-btn")!.click();
+      await settleUi(15);
+      expect(ui.byTestId("process-trace-bar")).toBeNull();
+      expect(document.activeElement).toBe(trigger);
     } finally {
       ui.dispose();
     }
   });
 
-  it("builds connected paths, flags broken step N in red, validates dwell ms, plays and stops on Esc without mutating doc", async () => {
+  it("builds connected paths, flags broken step N in red, validates dwell ms, scopes Esc to owning shell/overlays, and keeps doc immutable", async () => {
     const ui = await mountShell();
+    const hostInput = document.createElement("input");
+    document.body.append(hostInput);
     try {
       const beforeJson = JSON.stringify(ui.store.exportDocument());
       const trigger = ui.byTestId<HTMLButtonElement>("process-trace-trigger")!;
@@ -272,13 +284,35 @@ describe("Vue Canvas ProcessTraceBar (Ticket 08)", () => {
       expect(bar.getAttribute("data-playing")).toBe("true");
       expect(ui.byTestId("trace-stop-btn")).not.toBeNull();
 
-      // Esc immediately stops trace playback while keeping bar open
-      window.dispatchEvent(
+      // Esc dispatched inside an external host input must NOT stop trace or steal focus
+      hostInput.focus();
+      hostInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+      await settleUi(10);
+      expect(bar.getAttribute("data-playing")).toBe("true");
+      expect(document.activeElement).toBe(hostInput);
+
+      // Esc while Select overlay is open dismisses Select without stopping trace
+      await openShadcnSelect(ui.shell, ui.byTestId("trace-connection-select")!);
+      await settleUi(10);
+      expect(ui.shell.querySelector('[data-ek-ui-overlay="select"]')).not.toBeNull();
+      (document.activeElement as HTMLElement).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+      await settleUi(15);
+      expect(ui.shell.querySelector('[data-ek-ui-overlay="select"]')).toBeNull();
+      expect(bar.getAttribute("data-playing")).toBe("true");
+
+      // Esc inside this shell with no overlay open immediately stops playback & focuses Play
+      ui.byTestId("trace-stop-btn")!.focus();
+      ui.byTestId("trace-stop-btn")!.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
       await settleUi(10);
       expect(ui.setProcessTrace).toHaveBeenLastCalledWith(null);
       expect(bar.getAttribute("data-playing")).toBe("false");
+      expect(document.activeElement).toBe(ui.byTestId("trace-play-btn"));
       expect(ui.byTestId("process-trace-bar")).not.toBeNull();
 
       // Clear empties steps
@@ -296,18 +330,20 @@ describe("Vue Canvas ProcessTraceBar (Ticket 08)", () => {
       expect(JSON.stringify(ui.store.exportDocument())).toBe(beforeJson);
       expect(ui.store.canUndo).toBe(false);
     } finally {
+      hostInput.remove();
       ui.dispose();
     }
   });
 
-  it("enforces the 256-step limit in UI and disables adding beyond limit", async () => {
+  it("enforces the 256-step limit and blocks playback beyond limit via controlled steps", async () => {
     installJsdomPolyfills();
     const doc = createTraceDoc();
     doc.topologicalConnections[1]!.target.nodeId = "a";
     const circuit = Array.from({ length: 128 }, () => ["ab", "bc"]).flat();
     expect(circuit).toHaveLength(traceLimits.steps);
 
-    const setProcessTrace = vi.fn(() => true);
+    const setProcessTrace = vi.fn<NonNullable<StageHandle["setProcessTrace"]>>(() => true);
+    const stepsState = reactive({ steps: [...circuit] });
     const host = document.createElement("div");
     document.body.append(host);
 
@@ -328,7 +364,10 @@ describe("Vue Canvas ProcessTraceBar (Ticket 08)", () => {
           h("div", { class: "ek-editor", "data-ek-theme": "dark" }, [
             h(ProcessTraceBar, {
               doc,
-              initialSteps: circuit,
+              steps: stepsState.steps,
+              "onUpdate:steps": (next: string[]) => {
+                stepsState.steps = next;
+              },
               setProcessTrace,
             }),
           ]);
@@ -341,11 +380,25 @@ describe("Vue Canvas ProcessTraceBar (Ticket 08)", () => {
     try {
       const status = host.querySelector('[data-testid="trace-status"]');
       expect(status?.textContent).toContain(String(traceLimits.steps));
+      expect(status?.classList.contains("ek-trace-bar-status--error")).toBe(false);
       const appendBtn = host.querySelector<HTMLButtonElement>('[data-testid="trace-append-btn"]')!;
       expect(appendBtn.disabled).toBe(true);
-      // At exactly 256 valid steps, Play is still allowed
       const playBtn = host.querySelector<HTMLButtonElement>('[data-testid="trace-play-btn"]')!;
       expect(playBtn.disabled).toBe(false);
+
+      // Exceeding 256 steps escalates status to error, flags step 257 red, and disables Play
+      stepsState.steps = [...circuit, "ab"];
+      await nextTick();
+      await settleUi(10);
+      expect(
+        host
+          .querySelector('[data-testid="trace-status"]')
+          ?.classList.contains("ek-trace-bar-status--error"),
+      ).toBe(true);
+      expect(
+        host.querySelector('[data-testid="trace-step-chip-256"]')?.getAttribute("data-broken"),
+      ).toBe("true");
+      expect(playBtn.disabled).toBe(true);
     } finally {
       app.unmount();
       host.remove();

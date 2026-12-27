@@ -71,20 +71,18 @@ export interface MotionManagerOrchestrationTabProps {
   doc: ReadonlyEditorDocument;
   revision: number;
   editable: boolean;
-  canProcessTrace?: boolean;
   locale: ReactEditorLocale;
   messages: ReactEditorMessages;
   adapter: MotionManagerDataAdapter;
   jumpTarget: OrchestrationJumpTarget | null;
   onRefresh: () => void;
-  onLaunchProcessTrace: () => void;
+  onLaunchProcessTrace?: () => void;
 }
 
 export function MotionManagerOrchestrationTab({
   doc,
   revision,
   editable,
-  canProcessTrace,
   locale,
   messages,
   adapter,
@@ -370,7 +368,7 @@ export function MotionManagerOrchestrationTab({
     }
   }, [jumpTarget]);
 
-  const hasProcessTrace = Boolean(canProcessTrace) && doc.topologicalConnections.length > 0;
+  const hasProcessTrace = doc.topologicalConnections.length > 0 && Boolean(onLaunchProcessTrace);
 
   return (
     <div className="ek-motion-mgr-stack" data-testid="motion-manager-orchestration-tab">

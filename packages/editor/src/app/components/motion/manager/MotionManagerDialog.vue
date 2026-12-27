@@ -49,7 +49,6 @@ const props = defineProps<{
   selectedNodeIds: readonly string[];
   materials: readonly MaterialItem[];
   editable: boolean;
-  canProcessTrace?: boolean;
   adapter: MotionManagerDataAdapter;
   triggerEl?: HTMLElement | null;
   shellEl?: HTMLElement | null;
@@ -349,7 +348,6 @@ function handleDialogKeydown(event: KeyboardEvent): void {
               :doc="props.doc"
               :revision="props.revision"
               :editable="props.editable"
-              :can-process-trace="props.canProcessTrace"
               :adapter="props.adapter"
               :jump-target="jumpTarget"
               @refresh="triggerRefresh"

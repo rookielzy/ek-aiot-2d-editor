@@ -637,7 +637,11 @@ export {
 } from "./utils/render";
 export { isEditableTarget } from "./utils/dom";
 
-export { createShellHotkeyScope, restoreShellFocus } from "./utils/shellHotkeyScope";
+export {
+  createShellHotkeyScope,
+  restoreShellFocus,
+  shouldShellHandleEscape,
+} from "./utils/shellHotkeyScope";
 
 export {
   usesLiveInput,

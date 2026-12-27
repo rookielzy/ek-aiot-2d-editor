@@ -17,7 +17,12 @@ import { ReactEditorShell } from "../ReactEditorShell";
 import { ProcessTraceBar } from "../components/motion/ProcessTraceBar";
 import { createEditorController } from "../controller/editorController";
 import { resolveReactEditorMessages } from "../i18n/messages";
-import { chooseShadcnSelectOption, setTextInput, settleUi } from "./shadcnTestHelpers";
+import {
+  chooseShadcnSelectOption,
+  openShadcnSelect,
+  setTextInput,
+  settleUi,
+} from "./shadcnTestHelpers";
 
 vi.mock("@ek-aiot/2d-editor-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@ek-aiot/2d-editor-core")>();
@@ -140,7 +145,7 @@ async function mountShell(
 }
 
 describe("React Canvas ProcessTraceBar (Ticket 08)", () => {
-  it("hides trigger without topologicalConnections and launches from toolbar or Motion Manager dialog", async () => {
+  it("hides trigger without topologicalConnections, launches from Motion Manager, and restores focus to toolbar trigger on close", async () => {
     const emptyUi = await mountShell({ doc: createEmptyDoc() });
     try {
       expect(emptyUi.byTestId("process-trace-trigger")).toBeNull();
@@ -154,7 +159,7 @@ describe("React Canvas ProcessTraceBar (Ticket 08)", () => {
       const trigger = ui.byTestId<HTMLButtonElement>("process-trace-trigger")!;
       expect(trigger).not.toBeNull();
 
-      // Launch from Motion Manager -> Orchestration closes dialog and opens canvas ProcessTraceBar
+      // Launch from Motion Manager -> Orchestration (without ever clicking toolbar trigger)
       await act(async () => {
         ui.byTestId("motion-manager-trigger")!.click();
       });
@@ -178,13 +183,23 @@ describe("React Canvas ProcessTraceBar (Ticket 08)", () => {
       const bar = ui.byTestId("process-trace-bar")!;
       expect(bar).not.toBeNull();
       expect(ui.shell.querySelector(".ek-shell-canvas")?.contains(bar)).toBe(true);
+
+      // Closing restores focus directly to the toolbar trigger
+      await act(async () => {
+        ui.byTestId("trace-close-btn")!.click();
+      });
+      await settleUi(15);
+      expect(ui.byTestId("process-trace-bar")).toBeNull();
+      expect(document.activeElement).toBe(trigger);
     } finally {
       await ui.dispose();
     }
   });
 
-  it("builds connected paths, flags broken step N in red, validates dwell ms, plays and stops on Esc without mutating doc", async () => {
+  it("builds connected paths, flags broken step N in red, validates dwell ms, scopes Esc to owning shell/overlays, and keeps doc immutable", async () => {
     const ui = await mountShell();
+    const hostInput = document.createElement("input");
+    document.body.append(hostInput);
     try {
       const beforeJson = JSON.stringify(ui.controller.exportDocument());
       const trigger = ui.byTestId<HTMLButtonElement>("process-trace-trigger")!;
@@ -259,15 +274,41 @@ describe("React Canvas ProcessTraceBar (Ticket 08)", () => {
       expect(bar.getAttribute("data-playing")).toBe("true");
       expect(ui.byTestId("trace-stop-btn")).not.toBeNull();
 
-      // Esc stops trace playback while keeping bar open
+      // Esc dispatched inside an external host input must NOT stop trace or steal focus
       await act(async () => {
-        window.dispatchEvent(
+        hostInput.focus();
+        hostInput.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      await settleUi(10);
+      expect(bar.getAttribute("data-playing")).toBe("true");
+      expect(document.activeElement).toBe(hostInput);
+
+      // Esc while Select overlay is open dismisses Select without stopping trace
+      await openShadcnSelect(ui.shell, ui.byTestId("trace-connection-select")!);
+      await settleUi(10);
+      expect(ui.shell.querySelector('[data-ek-ui-overlay="select"]')).not.toBeNull();
+      await act(async () => {
+        (document.activeElement as HTMLElement).dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      await settleUi(15);
+      expect(ui.shell.querySelector('[data-ek-ui-overlay="select"]')).toBeNull();
+      expect(bar.getAttribute("data-playing")).toBe("true");
+
+      // Esc inside this shell with no overlay open immediately stops playback & focuses Play
+      await act(async () => {
+        ui.byTestId("trace-stop-btn")!.focus();
+        ui.byTestId("trace-stop-btn")!.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
         );
       });
       await settleUi(10);
       expect(ui.setProcessTrace).toHaveBeenLastCalledWith(null);
       expect(bar.getAttribute("data-playing")).toBe("false");
+      expect(document.activeElement).toBe(ui.byTestId("trace-play-btn"));
       expect(ui.byTestId("process-trace-bar")).not.toBeNull();
 
       // Clear empties steps
@@ -289,44 +330,62 @@ describe("React Canvas ProcessTraceBar (Ticket 08)", () => {
       expect(JSON.stringify(ui.controller.exportDocument())).toBe(beforeJson);
       expect(ui.controller.getSnapshot().capabilities.canUndo).toBe(false);
     } finally {
+      hostInput.remove();
       await ui.dispose();
     }
   });
 
-  it("enforces the 256-step limit in UI and disables adding beyond limit", async () => {
+  it("enforces the 256-step limit and blocks playback beyond limit via controlled steps", async () => {
     const doc = createTraceDoc();
     doc.topologicalConnections[1]!.target.nodeId = "a";
     const circuit = Array.from({ length: 128 }, () => ["ab", "bc"]).flat();
     expect(circuit).toHaveLength(traceLimits.steps);
 
-    const setProcessTrace = vi.fn(() => true);
+    const setProcessTrace = vi.fn<NonNullable<StageHandle["setProcessTrace"]>>(() => true);
     const messages = resolveReactEditorMessages(undefined, "zh-CN");
     const host = document.createElement("div");
     document.body.append(host);
     const root: Root = createRoot(host);
 
-    await act(async () => {
-      root.render(
-        <div className="ek-editor-react" data-ek-theme="dark">
-          <ProcessTraceBar
-            doc={doc}
-            messages={messages}
-            initialSteps={circuit}
-            setProcessTrace={setProcessTrace}
-            onClose={() => {}}
-          />
-        </div>,
-      );
-    });
-    await settleUi(10);
+    const renderBar = async (steps: string[]) => {
+      await act(async () => {
+        root.render(
+          <div className="ek-editor-react" data-ek-theme="dark">
+            <ProcessTraceBar
+              doc={doc}
+              steps={steps}
+              onStepsChange={() => {}}
+              messages={messages}
+              setProcessTrace={setProcessTrace}
+              onClose={() => {}}
+            />
+          </div>,
+        );
+      });
+      await settleUi(10);
+    };
 
     try {
+      await renderBar(circuit);
       const status = host.querySelector('[data-testid="trace-status"]');
       expect(status?.textContent).toContain(String(traceLimits.steps));
+      expect(status?.classList.contains("ek-trace-bar-status--error")).toBe(false);
       const appendBtn = host.querySelector<HTMLButtonElement>('[data-testid="trace-append-btn"]')!;
       expect(appendBtn.disabled).toBe(true);
       const playBtn = host.querySelector<HTMLButtonElement>('[data-testid="trace-play-btn"]')!;
       expect(playBtn.disabled).toBe(false);
+
+      // Exceeding 256 steps escalates status to error, flags step 257 red, and disables Play
+      await renderBar([...circuit, "ab"]);
+      expect(
+        host
+          .querySelector('[data-testid="trace-status"]')
+          ?.classList.contains("ek-trace-bar-status--error"),
+      ).toBe(true);
+      expect(
+        host.querySelector('[data-testid="trace-step-chip-256"]')?.getAttribute("data-broken"),
+      ).toBe("true");
+      expect(playBtn.disabled).toBe(true);
     } finally {
       await act(async () => {
         root.unmount();

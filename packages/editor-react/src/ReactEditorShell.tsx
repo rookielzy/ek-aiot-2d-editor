@@ -1220,14 +1220,18 @@ function ReactEditorShellContent({
   const canProcessTrace = snapshot.document.topologicalConnections.length > 0;
   const [processTraceOpen, setProcessTraceOpen] = useState(false);
   const [processTracePlaying, setProcessTracePlaying] = useState(false);
+  const [processTraceSteps, setProcessTraceSteps] = useState<string[]>([]);
   const processTraceTriggerRef = useRef<HTMLButtonElement | null>(null);
   const processTraceBarRef = useRef<ProcessTraceBarHandle | null>(null);
 
   useEffect(() => {
-    if (!canProcessTrace && processTraceOpen) {
-      processTraceBarRef.current?.stop();
-      setProcessTraceOpen(false);
-      setProcessTracePlaying(false);
+    if (!canProcessTrace) {
+      if (processTraceOpen) {
+        processTraceBarRef.current?.stop();
+        setProcessTraceOpen(false);
+        setProcessTracePlaying(false);
+      }
+      setProcessTraceSteps([]);
     }
   }, [canProcessTrace, processTraceOpen]);
 
@@ -1576,7 +1580,6 @@ function ReactEditorShellContent({
                     selectedNodeIds={snapshot.selectedNodeIds}
                     materials={snapshot.materials}
                     editable={editable}
-                    canProcessTrace={canProcessTrace}
                     locale={locale ?? "zh-CN"}
                     messages={messages}
                     adapter={motionManagerAdapter}
@@ -1709,7 +1712,10 @@ function ReactEditorShellContent({
                     <ProcessTraceBar
                       ref={processTraceBarRef}
                       doc={snapshot.document}
+                      steps={processTraceSteps}
+                      onStepsChange={setProcessTraceSteps}
                       mode={shellMode}
+                      shellEl={shellRoot.current}
                       messages={messages}
                       setProcessTrace={stageRef.current?.setProcessTrace}
                       onClose={() => closeProcessTrace(true)}

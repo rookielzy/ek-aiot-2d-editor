@@ -27,7 +27,13 @@ export interface ProcessTraceStepView {
   readonly afterBreak: boolean;
 }
 
-export type ProcessTraceStatusKind = "empty" | "ready" | "broken" | "limit" | "invalid_dwell";
+export type ProcessTraceStatusKind =
+  | "empty"
+  | "ready"
+  | "broken"
+  | "at_limit"
+  | "over_limit"
+  | "invalid_dwell";
 
 export interface ProcessTraceViewModel {
   readonly options: readonly ProcessTraceConnectionOption[];
@@ -146,13 +152,13 @@ export function evaluateProcessTraceState(
   if (chosen.length === 0) {
     status = dwellValid ? "empty" : "invalid_dwell";
   } else if (overStepLimit) {
-    status = "limit";
+    status = "over_limit";
   } else if (brokenAt !== null) {
     status = "broken";
   } else if (!dwellValid) {
     status = "invalid_dwell";
   } else if (chosen.length === traceLimits.steps) {
-    status = "limit";
+    status = "at_limit";
   } else {
     status = "ready";
   }

@@ -26,6 +26,7 @@ import {
   encodeSelectValue,
   evaluateProcessTraceState,
   parseProcessTraceDwell,
+  shouldShellHandleEscape,
   traceLimits,
   type EditorModeType,
   type ReadonlyEditorDocument,
@@ -40,10 +41,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 
 export interface ProcessTraceBarProps {
   doc: ReadonlyEditorDocument;
+  steps: readonly string[];
+  onStepsChange: (steps: string[]) => void;
   mode?: EditorModeType;
+  shellEl?: HTMLElement | null;
   messages: ReactEditorMessages;
   setProcessTrace?: StageHandle["setProcessTrace"];
-  initialSteps?: readonly string[];
   onClose: () => void;
   onPlayingChange?: (playing: boolean) => void;
 }
@@ -55,30 +58,53 @@ export interface ProcessTraceBarHandle {
 
 export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBarProps>(
   function ProcessTraceBar(
-    { doc, mode, messages, setProcessTrace, initialSteps, onClose, onPlayingChange },
+    {
+      doc,
+      steps,
+      onStepsChange,
+      mode,
+      shellEl,
+      messages,
+      setProcessTrace,
+      onClose,
+      onPlayingChange,
+    },
     ref,
   ) {
     const wb = messages.motionManagerWorkbench;
     const dwellInputId = useId();
 
     const barRef = useRef<HTMLElement | null>(null);
+    const selectTriggerRef = useRef<HTMLButtonElement | null>(null);
+    const playBtnRef = useRef<HTMLButtonElement | null>(null);
+    const stopBtnRef = useRef<HTMLButtonElement | null>(null);
+
     const [selectedConnectionId, setSelectedConnectionId] = useState("");
-    const [chosen, setChosen] = useState<string[]>(() => [...(initialSteps ?? [])]);
     const [dwellInput, setDwellInput] = useState<string>(String(traceLimits.defaultMs));
     const [playing, setPlaying] = useState(false);
     const [runtimeError, setRuntimeError] = useState("");
 
     const playTokenRef = useRef(0);
     const playingRef = useRef(false);
+    const shellElRef = useRef(shellEl);
+    shellElRef.current = shellEl;
     const setProcessTraceRef = useRef(setProcessTrace);
     setProcessTraceRef.current = setProcessTrace;
     const onPlayingChangeRef = useRef(onPlayingChange);
     onPlayingChangeRef.current = onPlayingChange;
 
+    const resolveShellElement = useCallback((): HTMLElement | null => {
+      return (
+        shellElRef.current ??
+        barRef.current?.closest<HTMLElement>(".ek-editor, .ek-editor-react") ??
+        barRef.current
+      );
+    }, []);
+
     const dwellMs = useMemo(() => parseProcessTraceDwell(dwellInput), [dwellInput]);
     const viewModel = useMemo(
-      () => evaluateProcessTraceState(doc, chosen, dwellMs),
-      [doc, chosen, dwellMs],
+      () => evaluateProcessTraceState(doc, steps, dwellMs),
+      [doc, steps, dwellMs],
     );
     const canPlay = Boolean(setProcessTrace) && viewModel.canPlay;
 
@@ -92,9 +118,9 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
           text: formatMessage(wb.processTraceBroken, { step: viewModel.brokenAt + 1 }),
         };
       }
-      if (viewModel.status === "limit") {
+      if (viewModel.status === "at_limit" || viewModel.status === "over_limit") {
         return {
-          kind: viewModel.overStepLimit ? "error" : "warning",
+          kind: viewModel.status === "over_limit" ? "error" : "warning",
           text: formatMessage(wb.processTraceLimit, { limit: traceLimits.steps }),
         };
       }
@@ -112,7 +138,6 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
       runtimeError,
       viewModel.status,
       viewModel.brokenAt,
-      viewModel.overStepLimit,
       wb.processTraceBroken,
       wb.processTraceLimit,
       wb.processTraceDwellRangeError,
@@ -127,9 +152,7 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
       setProcessTraceRef.current?.(null);
       if (focusPlay) {
         queueMicrotask(() => {
-          barRef.current
-            ?.querySelector<HTMLButtonElement>('[data-testid="trace-play-btn"]')
-            ?.focus();
+          playBtnRef.current?.focus();
         });
       }
     }, []);
@@ -139,7 +162,7 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
       if (!canPlay || !invoke) return;
       setRuntimeError("");
       const token = ++playTokenRef.current;
-      const started = invoke([...chosen], dwellMs, () => {
+      const started = invoke([...steps], dwellMs, () => {
         if (playTokenRef.current !== token) return;
         playingRef.current = false;
         setPlaying(false);
@@ -153,31 +176,31 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
       setPlaying(true);
       onPlayingChangeRef.current?.(true);
       queueMicrotask(() => {
-        barRef.current?.querySelector<HTMLButtonElement>('[data-testid="trace-stop-btn"]')?.focus();
+        stopBtnRef.current?.focus();
       });
-    }, [canPlay, chosen, dwellMs, wb.processTraceStartFailed]);
+    }, [canPlay, steps, dwellMs, wb.processTraceStartFailed]);
 
     const appendStep = useCallback(() => {
       if (!selectedConnectionId || viewModel.atStepLimit) return;
       stopTrace();
       setRuntimeError("");
-      setChosen((prev) => [...prev, selectedConnectionId]);
+      onStepsChange([...steps, selectedConnectionId]);
       setSelectedConnectionId("");
-    }, [selectedConnectionId, viewModel.atStepLimit, stopTrace]);
+    }, [selectedConnectionId, viewModel.atStepLimit, stopTrace, onStepsChange, steps]);
 
     const undoStep = useCallback(() => {
-      if (chosen.length === 0) return;
+      if (steps.length === 0) return;
       stopTrace();
       setRuntimeError("");
-      setChosen((prev) => prev.slice(0, -1));
-    }, [chosen.length, stopTrace]);
+      onStepsChange(steps.slice(0, -1));
+    }, [steps, stopTrace, onStepsChange]);
 
     const clearSteps = useCallback(() => {
-      if (chosen.length === 0) return;
+      if (steps.length === 0) return;
       stopTrace();
       setRuntimeError("");
-      setChosen([]);
-    }, [chosen.length, stopTrace]);
+      onStepsChange([]);
+    }, [steps.length, stopTrace, onStepsChange]);
 
     const handleDwellChange = useCallback(
       (raw: string) => {
@@ -197,11 +220,8 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
       ref,
       () => ({
         focus: () => {
-          const selectTrigger = barRef.current?.querySelector<HTMLElement>(
-            '[data-testid="trace-connection-select"]',
-          );
-          if (selectTrigger) {
-            selectTrigger.focus();
+          if (selectTriggerRef.current) {
+            selectTriggerRef.current.focus();
           } else {
             barRef.current?.focus();
           }
@@ -214,7 +234,7 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
     useEffect(() => {
       if (!playing) return;
       const onWindowKeydown = (event: KeyboardEvent) => {
-        if (event.key !== "Escape") return;
+        if (!shouldShellHandleEscape(resolveShellElement(), event)) return;
         event.preventDefault();
         event.stopPropagation();
         stopTrace(true);
@@ -223,7 +243,7 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
       return () => {
         window.removeEventListener("keydown", onWindowKeydown, true);
       };
-    }, [playing, stopTrace]);
+    }, [playing, resolveShellElement, stopTrace]);
 
     useEffect(() => {
       if (playingRef.current) stopTrace();
@@ -252,15 +272,8 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
 
     const handleBarKeydown = (event: ReactKeyboardEvent<HTMLElement>) => {
       if (event.key === "Escape") {
-        if (event.defaultPrevented) return;
-        if (playingRef.current) {
-          event.preventDefault();
-          event.stopPropagation();
-          stopTrace(true);
-          return;
-        }
-        const target = event.target as HTMLElement | null;
-        if (target?.closest('[role="listbox"]')) return;
+        if (playingRef.current) return;
+        if (!shouldShellHandleEscape(resolveShellElement(), event.nativeEvent)) return;
         event.preventDefault();
         event.stopPropagation();
         handleClose();
@@ -297,6 +310,7 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
               onValueChange={(value) => setSelectedConnectionId(decodeSelectValue(value))}
             >
               <SelectTrigger
+                ref={selectTriggerRef}
                 size="sm"
                 name="traceConnection"
                 data-testid="trace-connection-select"
@@ -335,7 +349,7 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
               size="sm"
               name="undoTrace"
               data-testid="trace-undo-btn"
-              disabled={chosen.length === 0}
+              disabled={steps.length === 0}
               onClick={undoStep}
             >
               <Undo2 className="size-3.5" aria-hidden="true" />
@@ -348,7 +362,7 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
               size="sm"
               name="clearTrace"
               data-testid="trace-clear-btn"
-              disabled={chosen.length === 0}
+              disabled={steps.length === 0}
               onClick={clearSteps}
             >
               <Trash2 className="size-3.5" aria-hidden="true" />
@@ -382,6 +396,7 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
           <div className="ek-trace-bar-actions">
             {playing ? (
               <Button
+                ref={stopBtnRef}
                 type="button"
                 variant="destructive"
                 size="sm"
@@ -394,6 +409,7 @@ export const ProcessTraceBar = forwardRef<ProcessTraceBarHandle, ProcessTraceBar
               </Button>
             ) : (
               <Button
+                ref={playBtnRef}
                 type="button"
                 variant="default"
                 size="sm"

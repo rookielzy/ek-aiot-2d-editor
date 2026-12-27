@@ -48,7 +48,6 @@ export interface MotionManagerDialogProps {
   selectedNodeIds: readonly string[];
   materials: readonly MaterialItem[];
   editable: boolean;
-  canProcessTrace?: boolean;
   locale: ReactEditorLocale;
   messages: ReactEditorMessages;
   adapter: MotionManagerDataAdapter;
@@ -66,7 +65,6 @@ export function MotionManagerDialog({
   selectedNodeIds,
   materials,
   editable,
-  canProcessTrace,
   locale,
   messages,
   adapter,
@@ -361,13 +359,12 @@ export function MotionManagerDialog({
                 doc={doc}
                 revision={revision}
                 editable={editable}
-                canProcessTrace={canProcessTrace}
                 locale={locale}
                 messages={messages}
                 adapter={adapter}
                 jumpTarget={jumpTarget}
                 onRefresh={triggerRefresh}
-                onLaunchProcessTrace={handleLaunchProcessTrace}
+                onLaunchProcessTrace={onLaunchProcessTrace ? handleLaunchProcessTrace : undefined}
               />
             </TabsContent>
 

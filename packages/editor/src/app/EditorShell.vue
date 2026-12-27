@@ -52,6 +52,7 @@ import {
   shallowRef,
   toRaw,
   watch,
+  type ComponentPublicInstance,
 } from "vue";
 import {
   Bot,
@@ -1003,16 +1004,26 @@ const motionManagerTriggerEl = ref<HTMLElement | null>(null);
 const canProcessTrace = computed(() => store.document.topologicalConnections.length > 0);
 const processTraceOpen = ref(false);
 const processTracePlaying = ref(false);
-const processTraceTriggerEl = ref<HTMLElement | null>(null);
+const processTraceSteps = ref<string[]>([]);
+const processTraceTriggerRef = ref<ComponentPublicInstance | HTMLElement | null>(null);
 const processTraceBarRef = ref<{ focus(): void; stop(): void } | null>(null);
+function resolveProcessTraceTriggerEl(): HTMLElement | null {
+  const target = processTraceTriggerRef.value;
+  if (!target) return null;
+  if (target instanceof HTMLElement) return target;
+  return target.$el instanceof HTMLElement ? target.$el : null;
+}
 watch(editable, () => {
   motionManagerOpen.value = false;
 });
 watch(canProcessTrace, (available) => {
-  if (!available && processTraceOpen.value) {
-    processTraceBarRef.value?.stop();
-    processTraceOpen.value = false;
-    processTracePlaying.value = false;
+  if (!available) {
+    if (processTraceOpen.value) {
+      processTraceBarRef.value?.stop();
+      processTraceOpen.value = false;
+      processTracePlaying.value = false;
+    }
+    processTraceSteps.value = [];
   }
 });
 const motionManagerAdapter = computed<MotionManagerDataAdapter>(() => ({
@@ -1047,14 +1058,11 @@ function closeProcessTrace(restoreFocus = true): void {
   processTracePlaying.value = false;
   if (restoreFocus) {
     void nextTick(() => {
-      restoreShellFocus(processTraceTriggerEl.value ?? null, shellRoot.value ?? null);
+      restoreShellFocus(resolveProcessTraceTriggerEl(), shellRoot.value ?? null);
     });
   }
 }
-function toggleProcessTrace(event: MouseEvent): void {
-  if (event.currentTarget instanceof HTMLElement) {
-    processTraceTriggerEl.value = event.currentTarget;
-  }
+function toggleProcessTrace(): void {
   if (processTraceOpen.value) {
     closeProcessTrace(true);
   } else {
@@ -1368,6 +1376,7 @@ defineExpose({
             </Tooltip>
             <Button
               v-if="canProcessTrace"
+              ref="processTraceTriggerRef"
               type="button"
               variant="outline"
               size="sm"
@@ -1397,7 +1406,6 @@ defineExpose({
               :selected-node-ids="store.selectedNodeIds"
               :materials="store.materials"
               :editable="editable"
-              :can-process-trace="canProcessTrace"
               :adapter="motionManagerAdapter"
               :trigger-el="motionManagerTriggerEl"
               :shell-el="shellRoot ?? null"
@@ -1504,8 +1512,10 @@ defineExpose({
             <ProcessTraceBar
               v-if="processTraceOpen && canProcessTrace"
               ref="processTraceBarRef"
+              v-model:steps="processTraceSteps"
               :doc="store.document"
               :mode="props.mode"
+              :shell-el="shellRoot ?? null"
               :set-process-trace="stageHandle?.setProcessTrace"
               @close="closeProcessTrace(true)"
               @playing-change="processTracePlaying = $event"

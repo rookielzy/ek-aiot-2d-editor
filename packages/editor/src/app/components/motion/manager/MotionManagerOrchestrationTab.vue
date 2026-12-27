@@ -75,7 +75,6 @@ const props = defineProps<{
   doc: ReadonlyEditorDocument;
   revision: number;
   editable: boolean;
-  canProcessTrace?: boolean;
   adapter: MotionManagerDataAdapter;
   jumpTarget: OrchestrationJumpTarget | null;
 }>();
@@ -413,9 +412,7 @@ watch(
   { immediate: true },
 );
 
-const hasProcessTrace = computed(
-  () => Boolean(props.canProcessTrace) && props.doc.topologicalConnections.length > 0,
-);
+const hasProcessTrace = computed(() => props.doc.topologicalConnections.length > 0);
 </script>
 
 <template>
