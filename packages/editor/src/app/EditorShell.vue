@@ -2,7 +2,10 @@
 import {
   type ExportPngOptions,
   createMaterialImports,
-  showMotionManager,
+  listMotionRules,
+  motionRuleKeyToTargetRuleId,
+  planSequence,
+  projectSelectionMotionNotice,
   selectionMotionNotice,
   observeMotion,
   type InspectorView,
@@ -60,6 +63,7 @@ import {
   Minus,
   RotateCcw,
   Maximize,
+  SlidersHorizontal,
 } from "@lucide/vue";
 import {
   projectAgentHighlightCandidates,
@@ -114,12 +118,15 @@ import {
 import AgentWorkspace from "./components/agent/AgentWorkspace.vue";
 import ShellTool from "./components/ShellTool.vue";
 import { Sheet, SheetPortal, SheetOverlay, SheetContent, SheetTitle } from "../components/ui/sheet";
-import { TooltipProvider } from "../components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
+import { Badge } from "../components/ui/badge";
 import { provideShellPortalContainer } from "../components/ui/portal";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import EditorToolbar from "./components/EditorToolbar.vue";
 import CanvasPurposeBadge from "./components/CanvasPurposeBadge.vue";
 import CanvasMotionContextMenu from "./components/CanvasMotionContextMenu.vue";
+import MotionManagerDialog from "./components/motion/manager/MotionManagerDialog.vue";
+import type { MotionManagerDataAdapter } from "./components/motion/manager/types";
 import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
 import MaterialPanel from "./components/MaterialPanel.vue";
@@ -968,34 +975,65 @@ const motionNotice = computed(() =>
     resolvedMessages.value.toolbar.motionManager,
   ),
 );
-const manager = ref<HTMLDialogElement>();
-watch(editable, () => manager.value?.close?.());
-function manageMotion(event: MouseEvent) {
-  if (!manager.value) return;
-  showMotionManager(
-    manager.value,
-    event.currentTarget as HTMLButtonElement,
-    resolvedMessages.value.toolbar.motionManager,
-    {
-      read: () => ({
-        doc: store.document,
-        selection: store.selectedNodeIds,
-        materials: store.materials,
-        revision: store.documentRevision,
-        inspect: stageHandle.value?.inspectMotion,
-      }),
-      trace: stageHandle.value?.setProcessTrace,
-      editable: () => editable.value,
-      devices: (id, signal) =>
-        dataSourcesRuntime.service.readDeviceEndpoint?.(id, "deviceList", signal),
-      locale: props.locale,
-      lookup: (c, d) => dataSourcesRuntime.service.getDeviceRealtime(c, d).device,
-      copy: (command) => edit((actions) => actions.copyMotion(command))?.status,
-      apply: (keys, action) => edit((actions) => actions.manageMotion(keys, action)),
-      locate: (id) =>
-        canOpenMotion.value ? openMotion(id, undefined, true) : store.setSelectedNodeIds([id]),
-    },
-  );
+const selectionMotionSummary = computed(() =>
+  projectSelectionMotionNotice(store.document, store.selectedNodeIds),
+);
+const motionIssueBadgeCount = computed(() => {
+  void store.documentRevision;
+  const rows = listMotionRules(store.document, store.materials);
+  const brokenRules = rows.filter(
+    (row) => row.status === "error" || row.status === "pending",
+  ).length;
+  const brokenSeq = planSequence(store.document).issues.filter(
+    (issue) => issue.error !== "timeoutStop",
+  ).length;
+  return brokenRules + brokenSeq;
+});
+const motionToolbarTooltip = computed(() => {
+  const parts: string[] = [];
+  if (motionNotice.value) parts.push(motionNotice.value);
+  if (motionIssueBadgeCount.value > 0) {
+    parts.push(
+      resolvedMessages.value.motionManagerWorkbench.toolbarIssueTooltip.replace(
+        "{count}",
+        String(motionIssueBadgeCount.value),
+      ),
+    );
+  }
+  return parts.length > 0
+    ? parts.join(" · ")
+    : resolvedMessages.value.motionManagerWorkbench.toolbarTooltipDefault;
+});
+const motionManagerOpen = ref(false);
+const motionManagerTriggerEl = ref<HTMLElement | null>(null);
+watch(editable, () => {
+  motionManagerOpen.value = false;
+});
+const motionManagerAdapter = computed<MotionManagerDataAdapter>(() => ({
+  fetchDevices: (id, signal) =>
+    dataSourcesRuntime.service.readDeviceEndpoint?.(id, "deviceList", signal),
+  lookupDevice: (c, d) => dataSourcesRuntime.service.getDeviceRealtime(c, d).device,
+  inspectMotion: (id) => stageHandle.value?.inspectMotion?.(id),
+  setProcessTrace: stageHandle.value?.setProcessTrace,
+  getSimulationRows: () => rows.value ?? [],
+  executeCommand: (command) => edit((actions) => actions.copyMotion(command))?.status,
+  applyBatch: (keys, action) => edit((actions) => actions.manageMotion(keys, action))?.status,
+}));
+function openMotionManager(event: MouseEvent): void {
+  if (event.currentTarget instanceof HTMLElement) {
+    motionManagerTriggerEl.value = event.currentTarget;
+  }
+  motionManagerOpen.value = true;
+}
+function locateFromMotionManager(nodeId: string, ruleKey?: string): void {
+  motionManagerOpen.value = false;
+  if (canOpenMotion.value) {
+    targetMotionRuleId.value = ruleKey ? motionRuleKeyToTargetRuleId(ruleKey) : undefined;
+    targetMotionFocusField.value = undefined;
+    openMotion(nodeId, undefined, true);
+  } else {
+    store.setSelectedNodeIds([nodeId]);
+  }
 }
 const inspectId = ref("");
 const view = shallowRef<InspectorView>();
@@ -1169,6 +1207,7 @@ useGlobalHotkeys({
     !mobileAgentOpen.value &&
     !underlayPageDialogOpen.value &&
     !canvasContextMenu.value.open &&
+    !motionManagerOpen.value &&
     !shellRoot.value?.querySelector("dialog[open]") &&
     (hotkeyScope?.enabled() ?? false),
 });
@@ -1252,21 +1291,57 @@ defineExpose({
               :can-open-settings="canOpenCanvasSettings"
               @open-settings="openCanvasSettings"
             />
-            <button
-              type="button"
-              class="shrink-0 rounded border px-2 py-1 text-xs"
-              name="manageMotion"
-              @click="manageMotion"
-            >
-              {{ resolvedMessages.toolbar.motionManager.title }}
-              <span
-                v-if="motionNotice"
-                class="inline-block max-w-48 truncate align-middle text-amber-600"
-                :title="motionNotice"
-                >{{ motionNotice }}</span
-              >
-            </button>
-            <dialog ref="manager" />
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="ek-motion-mgr-trigger"
+                  name="manageMotion"
+                  data-testid="motion-manager-trigger"
+                  :title="motionToolbarTooltip"
+                  @keydown.stop
+                  @click="openMotionManager"
+                >
+                  <SlidersHorizontal class="size-3.5" aria-hidden="true" />
+                  <span>{{ resolvedMessages.toolbar.motionManager.title }}</span>
+                  <Badge
+                    v-if="selectionMotionSummary.hasIssues || motionIssueBadgeCount > 0"
+                    variant="error"
+                    class="ek-motion-mgr-trigger-badge"
+                    data-testid="motion-manager-toolbar-badge"
+                  >
+                    {{
+                      motionIssueBadgeCount > 0
+                        ? motionIssueBadgeCount
+                        : selectionMotionSummary.externalSources.filter((s) => s.missing).length
+                    }}
+                  </Badge>
+                  <Badge
+                    v-else-if="selectionMotionSummary.externalSources.length > 0"
+                    variant="secondary"
+                    class="ek-motion-mgr-trigger-badge"
+                    data-testid="motion-manager-toolbar-badge"
+                  >
+                    ↗ {{ selectionMotionSummary.externalSources.length }}
+                  </Badge>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{{ motionToolbarTooltip }}</TooltipContent>
+            </Tooltip>
+            <MotionManagerDialog
+              v-model:open="motionManagerOpen"
+              :doc="store.document"
+              :revision="store.documentRevision"
+              :selected-node-ids="store.selectedNodeIds"
+              :materials="store.materials"
+              :editable="editable"
+              :adapter="motionManagerAdapter"
+              :trigger-el="motionManagerTriggerEl"
+              :shell-el="shellRoot ?? null"
+              @locate="locateFromMotionManager"
+            />
             <Button
               v-for="action in visibleToolbarActions"
               :key="action.id"

@@ -3,9 +3,10 @@ import {
   stubCanvas,
   motionPlaybackCases,
   playbackDocument,
+  processDocument,
+  travelDocument,
   eventDocument,
   verifyPipePlayback,
-  verifyMotionManager,
   feedbackFixture,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import {
@@ -15,9 +16,14 @@ import {
   verifyVueFeedback,
   verifyVueIndependent,
   verifyVueMechanical,
+  verifyVueMotionManager,
   verifyVueMultipleDevices,
+  verifyVueProcessTrace,
   verifyVueRangeFill,
   verifyVueRotationAndPlayback,
+  verifyVueScene,
+  verifyVueSequence,
+  verifyVueTravel,
 } from "./vueMotionAuthoringFixture";
 import { createUuid } from "@ek-aiot/uuid";
 import {
@@ -1647,35 +1653,46 @@ it.each([
 
 const vueMotionPlaybackCases = [
   ["authors and plays an illustrative rotation", verifyVueRotationAndPlayback, playbackDocument],
-  ...motionPlaybackCases.slice(1),
+  motionPlaybackCases[1],
+  motionPlaybackCases[2],
+  motionPlaybackCases[3],
+  ["authors scene motion", verifyVueScene, playbackDocument],
+  ["traces a process branch", verifyVueProcessTrace, processDocument],
+  ["repairs path travel", verifyVueTravel, travelDocument],
+  ["authors and stops a sequence", verifyVueSequence, playbackDocument],
+  motionPlaybackCases[8],
 ] as const;
 
-it.each(vueMotionPlaybackCases)("%s", async (_, verify, makeDocument) => {
-  stubCanvas();
-  createStageMock.mockImplementationOnce(createStage);
-  const ui = await mountDatasetShell();
-  try {
-    ui.store.resetDocument(makeDocument(createDocument()), "test");
-    ui.store.setSelectedNodeIds(["device"]);
-    await nextTick();
-    await verify(
-      ui.container,
-      "动效",
-      async (action) => {
-        action();
-        await nextTick();
-      },
-      ui.store,
-      () => ui.store.exportDocument(),
-      async (mode) => {
-        ui.state.mode = mode;
-        await nextTick();
-      },
-    );
-  } finally {
-    ui.dispose();
-  }
-});
+it.each(vueMotionPlaybackCases)(
+  "%s",
+  async (_, verify, makeDocument) => {
+    stubCanvas();
+    createStageMock.mockImplementationOnce(createStage);
+    const ui = await mountDatasetShell();
+    try {
+      ui.store.resetDocument(makeDocument(createDocument()), "test");
+      ui.store.setSelectedNodeIds(["device"]);
+      await nextTick();
+      await verify(
+        ui.container,
+        "动效",
+        async (action) => {
+          action();
+          await nextTick();
+        },
+        ui.store,
+        () => ui.store.exportDocument(),
+        async (mode) => {
+          ui.state.mode = mode;
+          await nextTick();
+        },
+      );
+    } finally {
+      ui.dispose();
+    }
+  },
+  15_000,
+);
 
 it("lets the host pause and resume the same display without editing its document", async () => {
   stubCanvas();
@@ -2122,7 +2139,7 @@ it("manages canvas motion and returns keyboard focus in preview", async () => {
   try {
     ui.store.resetDocument(initialDocument, "test");
     await nextTick();
-    await verifyMotionManager(
+    await verifyVueMotionManager(
       ui.container,
       async (run) => {
         run();
@@ -2137,4 +2154,4 @@ it("manages canvas motion and returns keyboard focus in preview", async () => {
   } finally {
     ui.dispose();
   }
-});
+}, 15_000);

@@ -7,7 +7,10 @@ import {
 import {
   type ExportPngOptions,
   createMaterialImports,
-  showMotionManager,
+  listMotionRules,
+  motionRuleKeyToTargetRuleId,
+  planSequence,
+  projectSelectionMotionNotice,
   selectionMotionNotice,
   observeMotion,
   type InspectorView,
@@ -106,6 +109,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { SlidersHorizontal } from "lucide-react";
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { ReactAgentRuntime } from "./agent/ReactAgentRuntime";
 import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
@@ -116,15 +120,18 @@ import { MaterialPanel } from "./components/MaterialPanel";
 import { RightSidebar } from "./components/RightSidebar";
 import { motionAvailable } from "@ek-aiot/2d-editor-core";
 import { CanvasMotionContextMenu } from "./components/CanvasMotionContextMenu";
+import { MotionManagerDialog } from "./components/motion/manager/MotionManagerDialog";
+import type { MotionManagerDataAdapter } from "./components/motion/manager/types";
 import { MotionNavigation } from "./motionNavigation";
 import { useMotionIsolatedPreview } from "./hooks/useMotionIsolatedPreview";
 import { ShellTool } from "./components/ShellTool";
 import { DataSourcesPanel } from "./components/dataSources/DataSourcesPanel";
 import type { CanvasUnderlayPanelControls } from "./components/panels/CanvasSettingsPanel";
 import { UnderlayPageDialog } from "./components/panels/UnderlayPageDialog";
+import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
-import { TooltipProvider } from "./components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
 import { ShellPortalProvider } from "./components/ui/portal";
 import {
   createEditorController,
@@ -556,6 +563,8 @@ function ReactEditorShellContent({
     y: number;
   }>({ open: false, nodeId: "", x: 0, y: 0 });
   const [diagnosticsRevision, setDiagnosticsRevision] = useState(0);
+  const [motionManagerOpen, setMotionManagerOpen] = useState(false);
+  const motionManagerTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [targetMotionRuleId, setTargetMotionRuleId] = useState<string | undefined>(undefined);
   const [targetMotionFocusField, setTargetMotionFocusField] = useState<string | undefined>(
     undefined,
@@ -604,6 +613,7 @@ function ReactEditorShellContent({
       !mobileAgentOpen &&
       !underlayPageDialogOpen &&
       !canvasContextMenu.open &&
+      !motionManagerOpen &&
       (hotkeyScope.current?.enabled() ?? false),
   });
 
@@ -1170,6 +1180,48 @@ function ReactEditorShellContent({
       ),
     [snapshot.document, snapshot.selectedNodeIds, messages.toolbar.motionManager],
   );
+  const selectionMotionSummary = useMemo(
+    () => projectSelectionMotionNotice(snapshot.document, snapshot.selectedNodeIds),
+    [snapshot.document, snapshot.selectedNodeIds],
+  );
+  const motionIssueBadgeCount = useMemo(() => {
+    void snapshot.documentRevision;
+    const rows = listMotionRules(snapshot.document, snapshot.materials);
+    const brokenRules = rows.filter(
+      (row) => row.status === "error" || row.status === "pending",
+    ).length;
+    const brokenSeq = planSequence(snapshot.document).issues.filter(
+      (issue) => issue.error !== "timeoutStop",
+    ).length;
+    return brokenRules + brokenSeq;
+  }, [snapshot.document, snapshot.documentRevision, snapshot.materials]);
+  const motionToolbarTooltip = useMemo(() => {
+    const parts: string[] = [];
+    if (motionNotice) parts.push(motionNotice);
+    if (motionIssueBadgeCount > 0) {
+      parts.push(
+        messages.motionManagerWorkbench.toolbarIssueTooltip.replace(
+          "{count}",
+          String(motionIssueBadgeCount),
+        ),
+      );
+    }
+    return parts.length > 0
+      ? parts.join(" · ")
+      : messages.motionManagerWorkbench.toolbarTooltipDefault;
+  }, [motionNotice, motionIssueBadgeCount, messages.motionManagerWorkbench]);
+  const motionManagerAdapter = useMemo<MotionManagerDataAdapter>(
+    () => ({
+      fetchDevices: (id, signal) => dataService.readDeviceEndpoint?.(id, "deviceList", signal),
+      lookupDevice: (c, d) => dataService.getDeviceRealtime(c, d).device,
+      inspectMotion: (id) => stageRef.current?.inspectMotion?.(id),
+      setProcessTrace: stageRef.current?.setProcessTrace,
+      getSimulationRows: () => sequenceRows.current ?? [],
+      executeCommand: (command) => edit((actions) => actions.execute(command))?.status,
+      applyBatch: (keys, action) => edit((actions) => actions.manageMotion(keys, action))?.status,
+    }),
+    [dataService, edit, metricsStage],
+  );
   const diagnosticNodes = useMemo(
     () => snapshot.document.nodes.filter((n) => n.motion?.rotation || n.motion?.styles?.length),
     [snapshot.document.nodes],
@@ -1218,10 +1270,22 @@ function ReactEditorShellContent({
     setTargetMotionFocusField(index === undefined ? undefined : `style-name-${index}`);
     openMotion(id, undefined, true);
   }
-  const manager = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    manager.current?.close?.();
+    setMotionManagerOpen(false);
   }, [editable]);
+  const locateFromMotionManager = useCallback(
+    (nodeId: string, ruleKey?: string) => {
+      setMotionManagerOpen(false);
+      if (canOpenMotion) {
+        setTargetMotionRuleId(ruleKey ? motionRuleKeyToTargetRuleId(ruleKey) : undefined);
+        setTargetMotionFocusField(undefined);
+        openMotion(nodeId, undefined, true);
+      } else {
+        controller.actions.setSelectedNodeIds([nodeId]);
+      }
+    },
+    [canOpenMotion, controller.actions, openMotion],
+  );
 
   const canPublishMaterialRef = useRef(canPublishMaterial);
   canPublishMaterialRef.current = canPublishMaterial;
@@ -1401,55 +1465,61 @@ function ReactEditorShellContent({
                     messages={messages.canvasSettings}
                     onOpenSettings={openCanvasSettings}
                   />
-                  <button
-                    type="button"
-                    className="ek-editor-react__toolbar-button"
-                    name="manageMotion"
-                    onClick={(event) => {
-                      if (manager.current)
-                        showMotionManager(
-                          manager.current,
-                          event.currentTarget,
-                          messages.toolbar.motionManager,
-                          {
-                            read: () => {
-                              const s = controller.getSnapshot();
-                              return {
-                                doc: s.document,
-                                selection: s.selectedNodeIds,
-                                materials: s.materials,
-                                revision: s.documentRevision,
-                                inspect: stageRef.current?.inspectMotion,
-                              };
-                            },
-                            trace: stageRef.current?.setProcessTrace,
-                            editable: () => editableRef.current,
-                            devices: (id, signal) =>
-                              dataService.readDeviceEndpoint?.(id, "deviceList", signal),
-                            locale: locale ?? "zh-CN",
-                            lookup: (c, d) => dataService.getDeviceRealtime(c, d).device,
-                            copy: (command) => edit((actions) => actions.execute(command))?.status,
-                            apply: (keys, action) =>
-                              edit((actions) => actions.manageMotion(keys, action)),
-                            locate: (id) =>
-                              canOpenMotion
-                                ? openMotion(id, undefined, true)
-                                : controller.actions.setSelectedNodeIds([id]),
-                          },
-                        );
-                    }}
-                  >
-                    {messages.toolbar.motionManager.title}{" "}
-                    {motionNotice && (
-                      <span
-                        className="inline-block max-w-48 truncate align-middle text-amber-600"
-                        title={motionNotice}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        ref={motionManagerTriggerRef}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="ek-motion-mgr-trigger"
+                        name="manageMotion"
+                        data-testid="motion-manager-trigger"
+                        title={motionToolbarTooltip}
+                        onKeyDown={(event) => event.stopPropagation()}
+                        onClick={() => setMotionManagerOpen(true)}
                       >
-                        {motionNotice}
-                      </span>
-                    )}
-                  </button>
-                  <dialog ref={manager} />
+                        <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                        <span>{messages.toolbar.motionManager.title}</span>
+                        {selectionMotionSummary.hasIssues || motionIssueBadgeCount > 0 ? (
+                          <Badge
+                            variant="error"
+                            className="ek-motion-mgr-trigger-badge"
+                            data-testid="motion-manager-toolbar-badge"
+                          >
+                            {motionIssueBadgeCount > 0
+                              ? motionIssueBadgeCount
+                              : selectionMotionSummary.externalSources.filter((s) => s.missing)
+                                  .length}
+                          </Badge>
+                        ) : selectionMotionSummary.externalSources.length > 0 ? (
+                          <Badge
+                            variant="secondary"
+                            className="ek-motion-mgr-trigger-badge"
+                            data-testid="motion-manager-toolbar-badge"
+                          >
+                            ↗ {selectionMotionSummary.externalSources.length}
+                          </Badge>
+                        ) : null}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{motionToolbarTooltip}</TooltipContent>
+                  </Tooltip>
+                  <MotionManagerDialog
+                    open={motionManagerOpen}
+                    doc={snapshot.document}
+                    revision={snapshot.documentRevision}
+                    selectedNodeIds={snapshot.selectedNodeIds}
+                    materials={snapshot.materials}
+                    editable={editable}
+                    locale={locale ?? "zh-CN"}
+                    messages={messages}
+                    adapter={motionManagerAdapter}
+                    triggerEl={motionManagerTriggerRef.current}
+                    shellEl={shellRoot.current}
+                    onOpenChange={setMotionManagerOpen}
+                    onLocate={locateFromMotionManager}
+                  />
                   {visibleToolbarActions.map((action) => (
                     <Button
                       key={action.id}

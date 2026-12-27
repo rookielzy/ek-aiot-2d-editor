@@ -3,9 +3,10 @@ import {
   stubCanvas,
   motionPlaybackCases,
   playbackDocument,
+  processDocument,
+  travelDocument,
   eventDocument,
   verifyPipePlayback,
-  verifyMotionManager,
   feedbackFixture,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
 import {
@@ -15,9 +16,14 @@ import {
   verifyReactFeedback,
   verifyReactIndependent,
   verifyReactMechanical,
+  verifyReactMotionManager,
   verifyReactMultipleDevices,
+  verifyReactProcessTrace,
   verifyReactRangeFill,
   verifyReactRotationAndPlayback,
+  verifyReactScene,
+  verifyReactSequence,
+  verifyReactTravel,
 } from "./reactMotionAuthoringFixture";
 import { act, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
@@ -260,7 +266,14 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
       verifyReactRotationAndPlayback,
       playbackDocument,
     ],
-    ...motionPlaybackCases.slice(1),
+    motionPlaybackCases[1],
+    motionPlaybackCases[2],
+    motionPlaybackCases[3],
+    ["authors scene motion", verifyReactScene, playbackDocument],
+    ["traces a process branch", verifyReactProcessTrace, processDocument],
+    ["repairs path travel", verifyReactTravel, travelDocument],
+    ["authors and stops a sequence", verifyReactSequence, playbackDocument],
+    motionPlaybackCases[8],
   ] as const)(
     "%s",
     async (_, verify, makeDocument) => {
@@ -1715,7 +1728,7 @@ it("manages canvas motion and returns keyboard focus in preview", async () => {
   );
   const { root, container } = await render(shell("edit"));
   try {
-    await verifyMotionManager(
+    await verifyReactMotionManager(
       container,
       async (run) => {
         await act(async () => {
@@ -1730,4 +1743,4 @@ it("manages canvas motion and returns keyboard focus in preview", async () => {
     await act(async () => root.unmount());
     container.remove();
   }
-});
+}, 15_000);

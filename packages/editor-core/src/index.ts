@@ -68,12 +68,16 @@ export {
   groupMotionManagerRows,
   listEventRedirectCandidates,
   listMotionRules,
+  listSceneMotionRules,
+  listSequenceOrchestrationItems,
+  listTravelMotionRules,
   motionKey,
   motionTupleKey,
   projectMotionManagerSequenceSteps,
   projectSelectionMotionNotice,
   resolveMotionManagerBatchScope,
   summarizeMotionManagerRows,
+  summarizeMotionPublishIssues,
   type EventRedirectCandidate,
   type MotionManagerFilterOption,
   type MotionManagerFilterOptions,
@@ -84,9 +88,13 @@ export {
   type MotionManagerSequenceRow,
   type MotionManagerStatusFilter,
   type MotionManagerSummaryCounts,
+  type MotionPublishSummary,
   type MotionRow,
+  type SceneMotionSummaryItem,
   type SelectionMotionNoticeSummary,
   type SelectionRebindGroup,
+  type SequenceOrchestrationItem,
+  type TravelMotionSummaryItem,
 } from "./runtime/motionManager";
 export {
   buildSceneEventRules,
@@ -769,6 +777,7 @@ export {
   encodeSelectValue,
   decodeSelectValue,
   parseMotionRuleId,
+  motionRuleKeyToTargetRuleId,
   resolveMotionChoiceAnimation,
   reorderStyleRules,
   parsePreviewSampleText,
@@ -826,6 +835,6 @@ export { mountBitmapEditor } from "./runtime/bitmapEditor";
 export * from "./materials/projectPackage";
 export * from "./runtime/timeline";
 
-export { planProcessTrace } from "./runtime/processTrace";
+export { planProcessTrace, traceLimits } from "./runtime/processTrace";
 
 export * from "./runtime/frameExport";

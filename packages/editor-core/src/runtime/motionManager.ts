@@ -4,12 +4,14 @@ import {
   type MaterialItem,
   type MotionDevice,
   type NodeInstance,
+  type PathTravel,
 } from "../types/schema";
 import type { SequenceStep } from "../types/scenario";
 import type { DeepReadonly, ReadonlyEditorDocument } from "../commands/types";
 import { mechanicalProperties } from "./mechanical";
 import type { MotionReport } from "./motionDiagnostics";
 import { externalMotionSources, type MotionEventRule } from "./motionEvents";
+import type { MotionPublishIssue } from "./motionPublish";
 import {
   normalizeMotionLocale,
   type MotionViewLocale,
@@ -641,5 +643,121 @@ export function projectSelectionMotionNotice(
     externalSources,
     devices: [...deviceMap.values()],
     hasIssues: externalSources.some((source) => source.missing),
+  };
+}
+
+export interface SceneMotionSummaryItem {
+  nodeId: string;
+  nodeName: string;
+  rule: DeepReadonly<MotionEventRule>;
+}
+
+export function listSceneMotionRules(doc: ReadonlyEditorDocument): SceneMotionSummaryItem[] {
+  const items: SceneMotionSummaryItem[] = [];
+  for (const node of doc.nodes) {
+    for (const rule of node.motion?.events ?? []) {
+      if (rule.event === "scene-enter" || rule.event === "scene-exit") {
+        items.push({
+          nodeId: node.id,
+          nodeName: node.name,
+          rule,
+        });
+      }
+    }
+  }
+  return items;
+}
+
+export interface TravelMotionSummaryItem {
+  nodeId: string;
+  nodeName: string;
+  travel: DeepReadonly<PathTravel>;
+  pathMissing: boolean;
+  pathName?: string;
+}
+
+export function listTravelMotionRules(doc: ReadonlyEditorDocument): TravelMotionSummaryItem[] {
+  const pathNodes = new Map(
+    doc.nodes.filter((node) => Boolean(node.geometryData)).map((node) => [node.id, node]),
+  );
+  const items: TravelMotionSummaryItem[] = [];
+  for (const node of doc.nodes) {
+    const travel = node.motion?.travel;
+    if (!travel) continue;
+    const pathNode = pathNodes.get(travel.pathId);
+    items.push({
+      nodeId: node.id,
+      nodeName: node.name,
+      travel,
+      pathMissing: !pathNode,
+      pathName: pathNode?.name,
+    });
+  }
+  return items;
+}
+
+export interface SequenceOrchestrationItem {
+  nodeId: string;
+  nodeName: string;
+  step: DeepReadonly<SequenceStep>;
+  afterName?: string;
+  issue?: ReturnType<typeof planSequence>["issues"][number];
+  issueSeverity?: "error" | "warning";
+  issueReason?: string;
+  canClearPredecessor: boolean;
+}
+
+export function listSequenceOrchestrationItems(
+  doc: ReadonlyEditorDocument,
+  locale?: MotionViewLocale,
+): SequenceOrchestrationItem[] {
+  const normalized = normalizeMotionLocale(locale);
+  const sim = simulationLabels[normalized === "en" ? "en-US" : "zh-CN"];
+  const nodesById = new Map(doc.nodes.map((node) => [node.id, node]));
+  const issuesById = new Map(planSequence(doc).issues.map((issue) => [issue.id, issue]));
+
+  const items: SequenceOrchestrationItem[] = [];
+  for (const node of doc.nodes) {
+    const step = node.sequence;
+    if (!step) continue;
+    const issue = issuesById.get(node.id);
+    const issueSeverity = issue ? (issue.error === "timeoutStop" ? "warning" : "error") : undefined;
+    items.push({
+      nodeId: node.id,
+      nodeName: node.name,
+      step,
+      afterName: step.after ? nodesById.get(step.after)?.name : undefined,
+      issue,
+      issueSeverity,
+      issueReason: issue ? sequenceReason(issue, sim) : undefined,
+      canClearPredecessor: Boolean(
+        step.after &&
+        issue &&
+        (issue.error === "missing" || issue.error === "cycle" || issue.error === "unreachable"),
+      ),
+    });
+  }
+  return items;
+}
+
+export interface MotionPublishSummary {
+  errors: readonly MotionPublishIssue[];
+  warnings: readonly MotionPublishIssue[];
+  errorCount: number;
+  warningCount: number;
+  totalCount: number;
+}
+
+export function summarizeMotionPublishIssues(
+  issues: readonly MotionPublishIssue[],
+): MotionPublishSummary {
+  const errors = issues.filter((issue) => issue.severity === "error");
+  const warnings = issues.filter((issue) => issue.severity === "warning");
+  return {
+    errors,
+    warnings,
+    errorCount: errors.length,
+    warningCount: warnings.length,
+    totalCount: issues.length,
   };
 }

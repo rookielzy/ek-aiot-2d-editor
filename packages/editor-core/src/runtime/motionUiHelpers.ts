@@ -98,6 +98,22 @@ export function parseMotionRuleId(ruleId: string): ParsedMotionRuleId | null {
   return null;
 }
 
+export function motionRuleKeyToTargetRuleId(ruleKey: string): string | undefined {
+  try {
+    const parsed = JSON.parse(ruleKey) as unknown;
+    if (!Array.isArray(parsed) || parsed.length < 2) return undefined;
+    const kind = parsed[1];
+    const id = typeof parsed[2] === "string" ? parsed[2] : "";
+    if (typeof kind !== "string") return undefined;
+    if (kind === "styles" || kind === "events" || kind === "transform") {
+      return id ? `${kind}:${id}` : undefined;
+    }
+    return parseMotionRuleId(kind) ? kind : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const MOTION_CHOICE_SLOT_SPEC: Readonly<
   Record<MotionPickerChoice, readonly [slot: MotionRuleSlot, subKind?: string]>
 > = Object.freeze({

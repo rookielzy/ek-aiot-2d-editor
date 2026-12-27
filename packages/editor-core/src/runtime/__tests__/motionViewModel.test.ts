@@ -14,11 +14,17 @@ import {
   groupMotionManagerRows,
   listEventRedirectCandidates,
   listMotionRules,
+  listSceneMotionRules,
+  listSequenceOrchestrationItems,
+  listTravelMotionRules,
+  motionKey,
   projectMotionManagerSequenceSteps,
   projectSelectionMotionNotice,
   resolveMotionManagerBatchScope,
   summarizeMotionManagerRows,
+  summarizeMotionPublishIssues,
 } from "../motionManager";
+import { motionRuleKeyToTargetRuleId } from "../motionUiHelpers";
 import {
   createDefaultMotionRule,
   motionPickerCatalog,
@@ -1936,5 +1942,118 @@ describe("motionWorkbenchState pure helpers (Phase 2-4 extraction)", () => {
       };
       expect(validateEditorDocument(candidateDoc).ok).toBe(true);
     }
+  });
+
+  it("maps motion rule keys to target rule IDs and summarizes scene/travel/sequence/audit workbench views", () => {
+    expect(motionRuleKeyToTargetRuleId(motionKey("n1", "rotation"))).toBe("rotation");
+    expect(motionRuleKeyToTargetRuleId(motionKey("n1", "styles", "s-1"))).toBe("styles:s-1");
+    expect(motionRuleKeyToTargetRuleId(motionKey("n1", "events", "e-1"))).toBe("events:e-1");
+    expect(motionRuleKeyToTargetRuleId(motionKey("n1", "transform", "0"))).toBe("transform:0");
+    expect(motionRuleKeyToTargetRuleId(motionKey("n1", "flow"))).toBe("flow");
+    expect(motionRuleKeyToTargetRuleId("not-json")).toBeUndefined();
+
+    const doc = createBaseDoc("process");
+    const pipe = makeNode({
+      id: "pipe-1",
+      type: "pipe_path",
+      name: "主管道",
+      geometryData: {
+        kind: "pipe_path",
+        points: [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+        ],
+        cornerRadius: 0,
+        dashed: false,
+        arrowStart: false,
+        arrowEnd: false,
+      },
+    });
+    const pump = makeNode({
+      id: "pump-1",
+      type: "pump",
+      name: "水泵1",
+      motion: {
+        rotation: {
+          enabled: true,
+          direction: "clockwise",
+          rpm: 20,
+          pivotX: 50,
+          pivotY: 50,
+          feedback: { propertyId: "runningStatus", running: true },
+        },
+        events: [
+          {
+            id: "scene-1",
+            event: "scene-enter",
+            effect: "transition",
+            color: "#ffffff",
+            delayMs: 200,
+            durationMs: 800,
+            target: "body",
+            fade: true,
+          },
+          {
+            id: "focus-1",
+            event: "focus",
+            color: "#38bdf8",
+          },
+        ],
+        travel: {
+          enabled: true,
+          mode: "demo",
+          pathId: "missing-path",
+          follow: true,
+          offset: 0,
+          end: 100,
+          durationMs: 2000,
+          loop: false,
+        },
+      },
+      sequence: {
+        after: "ghost-step",
+        relation: "finish",
+        duration: 1000,
+        inputs: [
+          {
+            connectionId: "conn-1",
+            deviceId: "dev-1",
+            propertyId: "runningStatus",
+            kind: "boolean",
+            value: true,
+          },
+        ],
+      },
+    });
+    doc.nodes.push(pipe, pump);
+    doc.dataSources.bindings["pump-1"] = {
+      nodeId: "pump-1",
+      connectionId: "conn-1",
+      deviceId: "dev-1",
+    };
+
+    const sceneRules = listSceneMotionRules(doc);
+    expect(sceneRules).toHaveLength(1);
+    expect(sceneRules[0]).toMatchObject({ nodeId: "pump-1", rule: { id: "scene-1" } });
+
+    const travelRules = listTravelMotionRules(doc);
+    expect(travelRules).toHaveLength(1);
+    expect(travelRules[0]).toMatchObject({ nodeId: "pump-1", pathMissing: true });
+
+    const seqItems = listSequenceOrchestrationItems(doc, "zh");
+    expect(seqItems).toHaveLength(1);
+    expect(seqItems[0]).toMatchObject({
+      nodeId: "pump-1",
+      issueSeverity: "error",
+      canClearPredecessor: true,
+    });
+
+    const auditSummary = summarizeMotionPublishIssues([
+      { code: "target", severity: "error", detail: "missing-path", nodeId: "pump-1" },
+      { code: "illustration", severity: "warning", detail: "demo", nodeId: "pump-1" },
+    ]);
+    expect(auditSummary.errorCount).toBe(1);
+    expect(auditSummary.warningCount).toBe(1);
+    expect(auditSummary.totalCount).toBe(2);
   });
 });

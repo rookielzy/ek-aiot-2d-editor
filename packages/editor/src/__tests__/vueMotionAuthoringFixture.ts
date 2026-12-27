@@ -1,11 +1,15 @@
 import Konva from "konva";
 import { expect, vi } from "vitest";
-import { registerMotionEffect, type ReadonlyEditorDocument } from "@ek-aiot/2d-editor-core";
+import {
+  registerMotionEffect,
+  type EditorDocument,
+  type ReadonlyEditorDocument,
+} from "@ek-aiot/2d-editor-core";
 import {
   feedbackFixture,
   manualFrames,
 } from "../../../editor-core/src/__tests__/pipePlaybackFixture";
-import { chooseShadcnSelectOption, openShadcnSelect } from "./shadcnTestHelpers";
+import { chooseShadcnSelectOption, openShadcnSelect, setTextInput } from "./shadcnTestHelpers";
 
 type RunStep = (action: () => void) => Promise<void>;
 
@@ -951,4 +955,335 @@ export async function verifyVueRotationAndPlayback(
   await setMode("edit");
   expect(findControl("viewerPause")).toBeNull();
   expect(JSON.stringify(read())).toBe(before);
+}
+
+export async function verifyVueScene(
+  container: HTMLElement,
+  tabName: string,
+  run: RunStep,
+  _history: { undo(): void; redo(): void },
+  read: () => ReadonlyEditorDocument,
+  setMode: (mode: "edit" | "preview" | "display") => Promise<void>,
+) {
+  const { click, clickTestId, byTestId, selectByTestId, openTab, setPurpose } = createHelpers(
+    container,
+    run,
+  );
+  await openTab(tabName);
+  await setPurpose("process");
+  await clickTestId("motion-manager-trigger");
+  await clickTestId("motion-manager-tab-orchestration");
+  await setTextInput(byTestId<HTMLInputElement>("scene-delay-input"), "250");
+  await clickTestId("scene-save-btn");
+  expect(read().nodes[0]?.motion?.events?.[0]).toMatchObject({
+    event: "scene-enter",
+    effect: "transition",
+    delayMs: 250,
+  });
+  expect(byTestId<HTMLInputElement>("scene-delay-input").value).toBe("250");
+  await selectByTestId("scene-effect-select", "sweep");
+  await setTextInput(byTestId<HTMLInputElement>("scene-angle-input"), "60");
+  await setTextInput(byTestId<HTMLInputElement>("scene-mask-left-input"), "25");
+  await clickTestId("scene-save-btn");
+  expect(read().nodes[0]?.motion?.events?.[1]).toMatchObject({
+    effect: "sweep",
+    angle: 60,
+    maskLeft: 25,
+  });
+  await run(() =>
+    byTestId("motion-manager-dialog").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  await run(() => {});
+  const { frame } = manualFrames();
+  await setMode("preview");
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(stage.findOne(".scene-sweep")?.getAbsoluteOpacity()).toBe(0);
+  expect(stage.findOne(".scene-mask")?.getAttr("clipX")).toBe(25);
+  await run(() => {
+    frame(0);
+    frame(500);
+  });
+  expect(stage.findOne(".scene-sweep")?.getAbsoluteOpacity()).toBeCloseTo(0.15);
+  await click("skipEntrance");
+  expect(stage.findOne(".scene-sweep")).toBeFalsy();
+  expect(stage.findOne(".scene-transition")).toBeFalsy();
+}
+
+export async function verifyVueTravel(
+  container: HTMLElement,
+  tabName: string,
+  run: RunStep,
+  _history: { undo(): void; redo(): void },
+  read: () => ReadonlyEditorDocument,
+) {
+  const { clickTestId, byTestId, selectByTestId, openTab } = createHelpers(container, run);
+  await openTab(tabName);
+  await clickTestId("motion-manager-trigger");
+  await clickTestId("motion-manager-tab-orchestration");
+  expect(byTestId("travel-missing-path-banner").textContent).toContain("gone");
+  await selectByTestId("travel-path-select", "measured");
+  await selectByTestId("travel-mode-select", "measured");
+  await setTextInput(byTestId<HTMLInputElement>("travel-property-input"), "km");
+  await setTextInput(byTestId<HTMLInputElement>("travel-max-input"), "80");
+  await clickTestId("travel-save-btn");
+  expect(read().nodes[0]?.motion?.travel).toEqual({
+    enabled: true,
+    pathId: "measured",
+    mode: "measured",
+    propertyId: "km",
+    device: { connectionId: "station", deviceId: "pump" },
+    max: 80,
+    offset: 0,
+    follow: false,
+    end: 100,
+  });
+  expect(byTestId<HTMLInputElement>("travel-max-input").value).toBe("80");
+  await run(() =>
+    byTestId("motion-manager-dialog").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  await run(() => {});
+}
+
+export async function verifyVueProcessTrace(
+  container: HTMLElement,
+  _tabName: string,
+  run: RunStep,
+  _history: { undo(): void; redo(): void },
+  read: () => ReadonlyEditorDocument,
+) {
+  const { clickTestId, byTestId, selectByTestId } = createHelpers(container, run);
+  const before = JSON.stringify(read());
+  await clickTestId("motion-manager-trigger");
+  await clickTestId("motion-manager-tab-orchestration");
+  expect(byTestId<HTMLButtonElement>("trace-play-btn").disabled).toBe(true);
+  await selectByTestId("trace-connection-select", "ab");
+  await clickTestId("trace-append-btn");
+  await selectByTestId("trace-connection-select", "xy");
+  await clickTestId("trace-append-btn");
+  expect(byTestId<HTMLButtonElement>("trace-play-btn").disabled).toBe(true);
+  expect(container.textContent).toMatch(/断路|Disconnected/);
+  await clickTestId("trace-undo-btn");
+  await selectByTestId("trace-connection-select", "bd");
+  await clickTestId("trace-append-btn");
+  await setTextInput(byTestId<HTMLInputElement>("trace-dwell-input"), "500");
+  await clickTestId("trace-play-btn");
+  const stage = Konva.stages.find((s) => container.contains(s.container()))!;
+  expect(stage.find(".process-trace")).toHaveLength(2);
+  await run(() =>
+    byTestId("trace-stop-btn").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  await run(() => {});
+  expect(stage.find(".process-trace")).toHaveLength(0);
+  expect(JSON.stringify(read())).toBe(before);
+}
+
+export async function verifyVueSequence(
+  container: HTMLElement,
+  _tabName: string,
+  run: RunStep,
+  _history: { undo(): void; redo(): void },
+  read: () => ReadonlyEditorDocument,
+  setMode: (mode: "edit" | "preview" | "display") => Promise<void>,
+) {
+  const { click, set, findControl, clickTestId, byTestId, selectByTestId } = createHelpers(
+    container,
+    run,
+  );
+  await click("simulateInputs");
+  await set("simulationValue-0", "42");
+  await click("saveStep");
+  expect(read().nodes[0]?.sequence?.inputs[0]?.value).toBe(42);
+  await click("simulateInputs");
+  await set("sequenceTarget", "measured");
+  await set("sequenceAfter", "device");
+  await set("sequenceRelation", "start");
+  await set("sequenceDelay", "500");
+  await click("saveStep");
+  expect(read().nodes[1]?.sequence).toMatchObject({
+    after: "device",
+    relation: "start",
+    delay: 500,
+  });
+  await click("simulateInputs");
+  const { frame } = manualFrames();
+  await click("playSequence");
+  await run(() => {
+    frame(0);
+    frame(499);
+  });
+  expect(findControl("stopSequence")).not.toBeNull();
+  await click("pauseSequence");
+  await click("resumeSequence");
+  await click("stopSequence");
+  expect(container.textContent).toMatch(/已停止|Stopped/);
+  await set("sequenceRepeats", "0");
+  await click("retimeStep");
+  await click("simulateInputs");
+  await set("sequenceTarget", "measured");
+  await set("sequenceRelation", "finish");
+  await click("retimeStep");
+
+  // Open 4-Tab Motion Manager to search broken sequence & jump to repair via Audit
+  await clickTestId("motion-manager-trigger");
+  await setTextInput(byTestId<HTMLInputElement>("motion-manager-search"), "device");
+  await selectByTestId("motion-manager-filter-status", "error");
+  expect(byTestId("motion-sequence-repair-measured")).toBeTruthy();
+  expect(byTestId("motion-manager-dialog").textContent).toContain("measured");
+
+  await clickTestId("motion-manager-tab-audit");
+  const seqError = [...container.querySelectorAll<HTMLElement>('[data-severity="error"]')].find(
+    (el) => el.textContent?.includes("measured"),
+  );
+  expect(seqError).toBeTruthy();
+  await run(() => seqError!.querySelector<HTMLButtonElement>("button")!.click());
+  await run(() => {});
+
+  await selectByTestId("sequence-relation-select", "event");
+  await setTextInput(byTestId<HTMLInputElement>("sequence-signal-input"), "open");
+  await setTextInput(byTestId<HTMLInputElement>("sequence-timeout-input"), "300");
+  await clickTestId("sequence-retime-btn");
+  expect(read().nodes[1]?.sequence).toMatchObject({
+    relation: "event",
+    signal: "open",
+    timeoutMs: 300,
+  });
+  await run(() =>
+    byTestId("motion-manager-dialog").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  await run(() => {});
+  await setMode("preview");
+  await click("simulateInputs");
+  expect(findControl("saveStep")).toBeNull();
+  await click("playSequence");
+  await click("pauseSequence");
+  await setMode("display");
+  expect(findControl("playSequence")).toBeNull();
+  expect(findControl("stopSequence")).toBeNull();
+}
+
+export async function verifyVueMotionManager(
+  container: HTMLElement,
+  step: (run: () => void) => Promise<void>,
+  preview: () => void,
+  doc: () => EditorDocument,
+  selected: () => readonly string[],
+) {
+  const { clickTestId, byTestId, selectByTestId } = createHelpers(container, step);
+  await clickTestId("motion-manager-trigger");
+  expect(byTestId("motion-manager-dialog").textContent).toContain("runningStatus");
+
+  // Tab 4 Audit -> error contains "removed" -> locate closes dialog
+  await clickTestId("motion-manager-tab-audit");
+  expect(container.querySelector('[data-severity="error"]')?.textContent).toContain("removed");
+  await clickTestId("motion-audit-fix-error-0");
+  expect(container.querySelector('[data-testid="motion-manager-dialog"]')).toBeNull();
+
+  // Redirect broken event source -> audit error cleared
+  await clickTestId("motion-manager-trigger");
+  await clickTestId("motion-row-redirect-device");
+  await selectByTestId("motion-redirect-source-select", "destination");
+  await clickTestId("motion-redirect-confirm");
+  expect(doc().nodes[0]?.motion?.events?.[0]?.sourceId).toBe("destination");
+
+  await clickTestId("motion-manager-tab-audit");
+  expect(container.querySelector('[data-severity="error"]')?.textContent ?? "").not.toContain(
+    "removed",
+  );
+
+  // Tab 1 Field filter + Multi-select Batch Disable
+  await clickTestId("motion-manager-tab-rules");
+  expect(container.querySelectorAll('[data-testid^="motion-rule-row-"]')).toHaveLength(2);
+  await selectByTestId(
+    "motion-manager-filter-field",
+    JSON.stringify(["station", "pump", "runningStatus"]),
+  );
+  expect(container.querySelectorAll('[data-testid^="motion-rule-row-"]')).toHaveLength(1);
+  await clickTestId("motion-manager-select-all");
+  await clickTestId("motion-batch-disable");
+  expect(doc().nodes[0]?.motion?.rotation?.enabled).toBe(true);
+  await clickTestId("motion-batch-confirm");
+  expect(doc().nodes[0]?.motion?.rotation?.enabled).toBe(false);
+  expect(doc().nodes[0]?.motion?.events?.[0]?.enabled).toBeUndefined();
+
+  // Save shared template -> Tab 2 publish preview + detach
+  await clickTestId("motion-row-menu-device-rotation");
+  await clickTestId("motion-row-save-template-device");
+  await setTextInput(byTestId<HTMLInputElement>("motion-save-entry-name"), "Pump A");
+  await clickTestId("motion-save-entry-confirm");
+  expect(doc().nodes[0]?.motionTemplate?.id).toBe(doc().canvas.motion?.library?.[0]?.id);
+
+  await clickTestId("motion-manager-tab-library");
+  expect(byTestId("motion-library-ref-publish-device")).toBeTruthy();
+  const before = JSON.stringify(doc());
+  await clickTestId("motion-library-ref-publish-device");
+  expect(container.querySelectorAll('[data-testid^="motion-copy-target-row-"]')).toHaveLength(1);
+  await clickTestId("motion-copy-cancel");
+  expect(JSON.stringify(doc())).toBe(before);
+  await clickTestId("motion-library-ref-detach-device");
+  expect(doc().nodes[0]?.motionTemplate).toBeUndefined();
+
+  // Save preset & visual copy preflight
+  await clickTestId("motion-manager-tab-rules");
+  await clickTestId("motion-row-menu-device-rotation");
+  await clickTestId("motion-row-save-preset-device");
+  await clickTestId("motion-save-entry-confirm");
+  expect(doc().canvas.motion?.library?.[1]?.kind).toBe("preset");
+
+  await clickTestId("motion-row-menu-device-rotation");
+  await clickTestId("motion-row-copy-device");
+  expect(byTestId<HTMLButtonElement>("motion-copy-confirm").disabled).toBe(true);
+  await selectByTestId("motion-copy-mode-select", "visual");
+  await clickTestId("motion-copy-target-destination");
+  expect(doc().nodes[1]?.motion).toBeUndefined();
+  await clickTestId("motion-copy-confirm");
+  expect(doc().nodes[1]?.motion?.rotation?.feedback).toEqual({});
+  expect(doc().nodes[1]?.motion?.rotation?.enabled).toBe(false);
+
+  // Locate selects node & toolbar tooltip contains bound device
+  await clickTestId("motion-row-locate-device-rotation");
+  expect(selected()).toEqual(["device"]);
+  expect(byTestId("motion-manager-trigger").getAttribute("title")).toContain("station / old-pump");
+
+  // Rebind with async device list
+  await clickTestId("motion-manager-trigger");
+  await clickTestId("motion-manager-rebind-trigger");
+  await vi.waitFor(() => {
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[data-testid="motion-rebind-device-select"]',
+    );
+    expect(trigger).not.toBeNull();
+    expect(trigger!.disabled).toBe(false);
+  });
+  await selectByTestId("motion-rebind-device-select", "pump");
+  await clickTestId("motion-rebind-confirm");
+  expect(doc().dataSources.bindings.device?.deviceId).toBe("pump");
+
+  // Close -> switch to preview -> read-only checks & Esc focus return
+  await step(() =>
+    byTestId("motion-manager-dialog").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  await step(preview);
+  await clickTestId("motion-manager-trigger");
+  expect(container.querySelector('[data-testid="motion-row-redirect-device"]')).toBeNull();
+  expect(container.querySelector('[data-testid="motion-batch-enable"]')).toBeNull();
+  await clickTestId("motion-manager-tab-library");
+  expect(container.querySelector('[data-testid^="motion-library-apply-"]')).toBeNull();
+  await step(() =>
+    byTestId("motion-manager-dialog").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await step(() => {});
+  expect(document.activeElement).toBe(byTestId("motion-manager-trigger"));
 }

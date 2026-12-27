@@ -2136,3 +2136,290 @@ button.ek-manager-control:enabled:hover,
 :where(.ek-motion-preview-btn-row) {
   @apply flex flex-wrap items-center gap-1;
 }
+
+/* ============================================================================
+ * Global Motion Manager 4-Tab Workbench Dialog (.ek-motion-mgr-*)
+ * ============================================================================ */
+
+:where(.ek-motion-mgr-trigger) {
+  @apply inline-flex shrink-0 items-center gap-1.5 min-h-8 h-8 px-2.5 text-xs;
+}
+:where(.ek-motion-mgr-trigger-badge) {
+  @apply px-1.5 py-0 text-[10px] leading-4 tabular-nums;
+}
+
+:where(.ek-motion-mgr-dialog) {
+  @apply flex flex-col p-0 gap-0 overflow-hidden;
+  width: min(92vw, 60rem);
+  max-height: 85dvh;
+}
+:where(.ek-motion-mgr-header) {
+  @apply flex-none flex flex-col gap-2 px-5 pt-4 pb-3 pr-11;
+  border-bottom: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-motion-mgr-header-top) {
+  @apply flex flex-wrap items-center justify-between gap-2 min-w-0;
+}
+:where(.ek-motion-mgr-header-copy) {
+  @apply flex min-w-0 flex-col gap-0.5;
+}
+:where(.ek-motion-mgr-header-actions) {
+  @apply flex items-center gap-1.5 shrink-0;
+}
+:where(.ek-motion-mgr-notice-banner) {
+  @apply flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-[11px] leading-snug;
+  border-color: var(--ek-ui-badge-pending-border);
+  background: var(--ek-ui-badge-pending-bg);
+  color: var(--ek-ui-badge-pending-fg);
+}
+:where(.ek-motion-mgr-notice-banner--error) {
+  border-color: var(--ek-ui-badge-error-border);
+  background: var(--ek-ui-badge-error-bg);
+  color: var(--ek-ui-badge-error-fg);
+}
+:where(.ek-motion-mgr-notice-banner--info) {
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-secondary);
+}
+
+:where(.ek-motion-mgr-tabs) {
+  @apply flex flex-1 min-h-0 flex-col overflow-hidden;
+}
+:where(.ek-motion-mgr-tablist-wrap) {
+  @apply flex-none px-5 py-2;
+  border-bottom: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-motion-mgr-tablist) {
+  @apply grid grid-cols-4 gap-1 w-full;
+}
+:where(.ek-motion-mgr-tab-trigger) {
+  @apply inline-flex items-center justify-center gap-1.5 min-h-8 py-1 px-2 text-xs font-medium whitespace-nowrap;
+}
+:where(.ek-motion-mgr-tab-content) {
+  @apply flex-1 min-h-0 overflow-y-auto px-5 py-3.5;
+  scrollbar-gutter: stable;
+}
+:where(.ek-motion-mgr-tab-content[hidden]) {
+  display: none;
+}
+
+/* Tab 1: Filter Bar, Stats Strip, Rules Table, Batch Bar, Sub-Panels */
+:where(.ek-motion-mgr-filter-bar) {
+  @apply flex flex-wrap items-center gap-2;
+}
+:where(.ek-motion-mgr-search) {
+  @apply min-w-44 flex-1;
+}
+:where(.ek-motion-mgr-filter-select) {
+  @apply w-32 shrink-0;
+}
+:where(.ek-motion-mgr-stats) {
+  @apply flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-[11px] tabular-nums;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-mgr-stats-group) {
+  @apply flex flex-wrap items-center gap-3;
+}
+:where(.ek-motion-mgr-stat-item) {
+  @apply inline-flex items-center gap-1;
+}
+:where(.ek-motion-mgr-stat-value) {
+  @apply font-semibold tabular-nums;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-mgr-stat-value--error) {
+  color: var(--ek-ui-badge-error-fg);
+}
+
+:where(.ek-motion-mgr-subpanel) {
+  @apply flex flex-col gap-2.5 rounded-lg border p-3 text-xs;
+  border-color: color-mix(in srgb, var(--ek-accent) 45%, var(--ek-panel-border));
+  background: var(--ek-panel-surface);
+}
+:where(.ek-motion-mgr-subpanel-head) {
+  @apply flex flex-wrap items-center justify-between gap-2 min-w-0;
+}
+:where(.ek-motion-mgr-subpanel-title) {
+  @apply flex items-center gap-2 text-xs font-semibold;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-mgr-subpanel-actions) {
+  @apply flex flex-wrap items-center justify-end gap-2 pt-1.5;
+  border-top: 1px solid var(--ek-panel-border);
+}
+
+:where(.ek-motion-mgr-table-wrap) {
+  @apply flex flex-col rounded-lg border overflow-hidden;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-motion-mgr-table-head) {
+  @apply grid items-center gap-2 px-3 py-2 text-[11px] font-semibold;
+  grid-template-columns:
+    1.5rem minmax(9rem, 1.2fr) minmax(9rem, 1.2fr) minmax(9rem, 1.2fr)
+    6.5rem minmax(7.5rem, auto);
+  border-bottom: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-mgr-group-heading) {
+  @apply flex items-center justify-between gap-2 px-3 py-1.5 text-[11px] font-semibold;
+  border-bottom: 1px solid var(--ek-panel-border);
+  background: color-mix(in srgb, var(--ek-accent-soft) 50%, var(--ek-panel-surface));
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-mgr-row) {
+  @apply grid items-center gap-2 px-3 py-2 text-xs transition-colors;
+  grid-template-columns:
+    1.5rem minmax(9rem, 1.2fr) minmax(9rem, 1.2fr) minmax(9rem, 1.2fr)
+    6.5rem minmax(7.5rem, auto);
+  border-bottom: 1px solid color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
+}
+:where(.ek-motion-mgr-row:last-child) {
+  border-bottom: 0;
+}
+:where(.ek-motion-mgr-row:hover) {
+  background: var(--ek-ui-surface-hover);
+}
+:where(.ek-motion-mgr-row[data-selected="true"]) {
+  background: color-mix(in srgb, var(--ek-accent-soft) 45%, var(--ek-panel-bg));
+}
+:where(.ek-motion-mgr-cell) {
+  @apply flex flex-col gap-0.5 min-w-0;
+}
+:where(.ek-motion-mgr-cell-inline) {
+  @apply flex items-center gap-1.5 min-w-0;
+}
+:where(.ek-motion-mgr-cell-primary) {
+  @apply truncate text-xs font-medium leading-tight;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-mgr-cell-meta) {
+  @apply truncate text-[11px] leading-tight tabular-nums;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-mgr-row-actions) {
+  @apply flex items-center justify-end gap-1 shrink-0;
+}
+
+:where(.ek-motion-mgr-menu-popover) {
+  @apply flex flex-col gap-0.5 p-1;
+  min-width: 10.5rem;
+}
+:where(.ek-motion-mgr-menu-item) {
+  @apply flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs cursor-pointer bg-transparent;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-mgr-menu-item:hover:not(:disabled)) {
+  background: var(--ek-accent-soft);
+}
+:where(.ek-motion-mgr-menu-item:disabled) {
+  @apply cursor-not-allowed opacity-45;
+}
+:where(.ek-motion-mgr-menu-item--danger) {
+  color: var(--ek-danger);
+}
+
+:where(.ek-motion-mgr-batch-bar) {
+  @apply sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-md;
+  border-color: color-mix(in srgb, var(--ek-accent) 45%, var(--ek-panel-border));
+  background: var(--ek-panel-bg);
+}
+:where(.ek-motion-mgr-batch-actions) {
+  @apply flex flex-wrap items-center gap-1.5;
+}
+
+:where(.ek-motion-mgr-checklist) {
+  @apply flex flex-col divide-y rounded-md border overflow-y-auto;
+  max-height: 15rem;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-motion-mgr-checklist-row) {
+  @apply flex items-center justify-between gap-2 px-2.5 py-2 text-xs;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
+}
+:where(.ek-motion-mgr-checklist-main) {
+  @apply flex min-w-0 flex-1 items-center gap-2 cursor-pointer;
+}
+
+/* Tab 2 / Tab 3 / Tab 4 Cards & Sections */
+:where(.ek-motion-mgr-stack) {
+  @apply flex flex-col gap-3.5 min-w-0;
+}
+:where(.ek-motion-mgr-section) {
+  @apply flex flex-col gap-2.5 rounded-lg border p-3.5 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-motion-mgr-section-head) {
+  @apply flex flex-wrap items-center justify-between gap-2 min-w-0;
+}
+:where(.ek-motion-mgr-section-title) {
+  @apply flex items-center gap-2 text-xs font-semibold;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-mgr-section-desc) {
+  @apply m-0 text-[11px] leading-relaxed;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-mgr-card-list) {
+  @apply flex flex-col gap-2 min-w-0;
+}
+:where(.ek-motion-mgr-card) {
+  @apply flex flex-wrap items-center justify-between gap-2.5 rounded-md border px-3 py-2.5 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-motion-mgr-card--error) {
+  border-color: var(--ek-ui-badge-error-border);
+  background: color-mix(in srgb, var(--ek-ui-badge-error-bg) 45%, var(--ek-panel-bg));
+}
+:where(.ek-motion-mgr-card--warning) {
+  border-color: var(--ek-ui-badge-pending-border);
+  background: color-mix(in srgb, var(--ek-ui-badge-pending-bg) 45%, var(--ek-panel-bg));
+}
+:where(.ek-motion-mgr-card-body) {
+  @apply flex min-w-0 flex-1 flex-col gap-1;
+}
+:where(.ek-motion-mgr-card-title) {
+  @apply flex flex-wrap items-center gap-1.5 text-xs font-semibold;
+  color: var(--ek-text-primary);
+}
+:where(.ek-motion-mgr-card-meta) {
+  @apply flex flex-wrap items-center gap-2 text-[11px] tabular-nums;
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-mgr-card-actions) {
+  @apply flex flex-wrap items-center gap-1.5 shrink-0;
+}
+:where(.ek-motion-mgr-form-grid) {
+  @apply grid gap-2.5 min-w-0;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+}
+:where(.ek-motion-mgr-empty) {
+  @apply flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed px-4 py-6 text-center text-xs;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-muted);
+}
+:where(.ek-motion-mgr-trace-floating) {
+  @apply fixed bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs shadow-lg;
+  z-index: 125;
+  border-color: var(--ek-accent);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+}
+@media (max-width: 48rem) {
+  :where(.ek-motion-mgr-table-head) {
+    display: none;
+  }
+  :where(.ek-motion-mgr-row) {
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  }
+}

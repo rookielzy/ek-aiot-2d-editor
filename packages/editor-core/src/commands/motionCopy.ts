@@ -100,7 +100,9 @@ function mergeMotion(
   return { ...previous, ...m };
 }
 
-export function hasMotionFlow(n: { geometryData?: PathStyle }) {
+export function hasMotionFlow(n: {
+  readonly geometryData?: import("./types").DeepReadonly<PathStyle>;
+}) {
   const g = n.geometryData;
   return (
     !!g && (g.flowEnabled !== undefined || !!g.flowStyle || !!g.flowBinding || !!g.flowSpeedBinding)
@@ -512,6 +514,17 @@ export function detachMotionTemplate(nodeId: string) {
     return {};
   });
 }
+export function deleteMotionEntry(entryId: string) {
+  return issueDocumentCommand({ type: "node.motion.delete-entry" }, { entryId }, (draft, x) => {
+    const library = draft.canvas.motion?.library;
+    if (!library?.length) return {};
+    const next = library.filter((entry) => entry.id !== x.entryId);
+    if (next.length === library.length) return {};
+    if (next.length) draft.canvas.motion!.library = next;
+    else delete draft.canvas.motion!.library;
+    return {};
+  });
+}
 export function planMotionEntry(
   document: ReadonlyEditorDocument,
   id: string,
@@ -548,7 +561,15 @@ export function planMotionEntry(
   );
 }
 
-export function motionReferences(doc: ReadonlyEditorDocument) {
+export interface MotionTemplateReferenceSummary {
+  nodeId: string;
+  object: string;
+  id: string;
+  name: string;
+  status: "missing" | "linked" | "conflict";
+}
+
+export function motionReferences(doc: ReadonlyEditorDocument): MotionTemplateReferenceSummary[] {
   const library = new Map(doc.canvas.motion?.library?.map((x) => [x.id, x]));
   return doc.nodes.flatMap((node) => {
     const ref = node.motionTemplate;
@@ -563,4 +584,67 @@ export function motionReferences(doc: ReadonlyEditorDocument) {
       { nodeId: node.id, object: node.name, id: ref.id, name: entry?.name ?? ref.id, status },
     ];
   });
+}
+
+export interface MotionLibraryEntryProjection {
+  entry: import("./types").DeepReadonly<MotionEntry>;
+  linkedRefs: readonly MotionTemplateReferenceSummary[];
+  conflictRefs: readonly MotionTemplateReferenceSummary[];
+  totalRefCount: number;
+  publishCandidateNodeIds: readonly string[];
+  hasConflict: boolean;
+}
+
+export interface MotionLibraryWorkbenchProjection {
+  templates: readonly MotionLibraryEntryProjection[];
+  presets: readonly MotionLibraryEntryProjection[];
+  orphanRefs: readonly MotionTemplateReferenceSummary[];
+  allRefs: readonly MotionTemplateReferenceSummary[];
+  issueCount: number;
+}
+
+export function projectMotionLibraryWorkbench(
+  doc: ReadonlyEditorDocument,
+): MotionLibraryWorkbenchProjection {
+  const library = doc.canvas.motion?.library ?? [];
+  const allRefs = motionReferences(doc);
+  const nodesById = new Map(doc.nodes.map((node) => [node.id, node]));
+  const templates: MotionLibraryEntryProjection[] = [];
+  const presets: MotionLibraryEntryProjection[] = [];
+
+  for (const entry of library) {
+    const refs = allRefs.filter((ref) => ref.id === entry.id);
+    const linkedRefs = refs.filter((ref) => ref.status === "linked");
+    const conflictRefs = refs.filter((ref) => ref.status === "conflict");
+    const publishCandidateNodeIds =
+      entry.kind === "template"
+        ? linkedRefs
+            .filter((ref) => {
+              const node = nodesById.get(ref.nodeId);
+              return Boolean(node && (node.motion || hasMotionFlow(node)));
+            })
+            .map((ref) => ref.nodeId)
+        : [];
+    const projected: MotionLibraryEntryProjection = {
+      entry,
+      linkedRefs,
+      conflictRefs,
+      totalRefCount: refs.length,
+      publishCandidateNodeIds,
+      hasConflict: conflictRefs.length > 0,
+    };
+    if (entry.kind === "template") templates.push(projected);
+    else presets.push(projected);
+  }
+
+  const orphanRefs = allRefs.filter((ref) => ref.status === "missing");
+  const issueCount = allRefs.filter((ref) => ref.status !== "linked").length;
+
+  return {
+    templates,
+    presets,
+    orphanRefs,
+    allRefs,
+    issueCount,
+  };
 }

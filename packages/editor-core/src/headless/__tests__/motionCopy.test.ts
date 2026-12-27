@@ -6,7 +6,9 @@ import {
   createSetNodeDeviceBindingCommand,
   motionReferences,
   saveMotionEntry,
+  deleteMotionEntry,
   planMotionEntry,
+  projectMotionLibraryWorkbench,
   detachMotionTemplate,
   listMotionRules,
   checkMotionPublish,
@@ -690,4 +692,46 @@ it("lists external travel sources and strips their identity on visual copy", () 
   const rule = editor.exportDocument().nodes[1]?.motion?.travel;
   expect(rule).toMatchObject({ mode: "measured", pathId: "route", enabled: false, propertyId: "" });
   expect(rule).not.toHaveProperty("device");
+});
+
+it("deletes a library entry with full undo support and projects library workbench sections", () => {
+  const { doc, id } = linked();
+  const editor = createHeadlessEditor({ initialDocument: doc });
+
+  const initialProjection = projectMotionLibraryWorkbench(editor.exportDocument());
+  expect(initialProjection.templates).toHaveLength(1);
+  expect(initialProjection.presets).toHaveLength(1);
+  expect(initialProjection.templates[0]).toMatchObject({
+    totalRefCount: 2,
+    hasConflict: false,
+    publishCandidateNodeIds: ["device", "p1"],
+  });
+  expect(initialProjection.orphanRefs).toHaveLength(0);
+  expect(initialProjection.issueCount).toBe(0);
+
+  // Deleting the template leaves subscribers intact and flags them as orphan missing refs
+  expect(editor.execute(deleteMotionEntry(id)).status).toBe("changed");
+  const afterDelete = projectMotionLibraryWorkbench(editor.exportDocument());
+  expect(afterDelete.templates).toHaveLength(0);
+  expect(afterDelete.presets).toHaveLength(1);
+  expect(afterDelete.orphanRefs).toHaveLength(2);
+  expect(afterDelete.orphanRefs.every((ref) => ref.status === "missing")).toBe(true);
+  expect(afterDelete.issueCount).toBe(2);
+
+  // Deleting the last remaining preset removes canvas.motion.library cleanly
+  const presetId = afterDelete.presets[0]!.entry.id;
+  expect(editor.execute(deleteMotionEntry(presetId)).status).toBe("changed");
+  expect(editor.exportDocument().canvas.motion?.library).toBeUndefined();
+
+  // Undo restores both library entries and linked references
+  expect(editor.undo().status).toBe("changed");
+  expect(editor.undo().status).toBe("changed");
+  const restored = projectMotionLibraryWorkbench(editor.exportDocument());
+  expect(restored.templates).toHaveLength(1);
+  expect(restored.presets).toHaveLength(1);
+  expect(restored.orphanRefs).toHaveLength(0);
+  expect(restored.issueCount).toBe(0);
+
+  // Deleting a non-existent entry is a safe no-op
+  expect(editor.execute(deleteMotionEntry("non-existent-id")).status).toBe("no-op");
 });

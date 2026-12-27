@@ -252,10 +252,16 @@ export { listMotionRules, type MotionRow } from "../runtime/motionManager";
 export {
   motionReferences,
   saveMotionEntry,
+  deleteMotionEntry,
   planMotionEntry,
+  projectMotionLibraryWorkbench,
   detachMotionTemplate,
   planMotionCopy,
   type CopyOptions,
+  type DeviceLookup,
+  type MotionLibraryEntryProjection,
+  type MotionLibraryWorkbenchProjection,
+  type MotionTemplateReferenceSummary,
 } from "./motionCopy";
 
 export {
