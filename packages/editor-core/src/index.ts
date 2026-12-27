@@ -780,10 +780,10 @@ export type {
   MotionStyleUpsertInput,
 } from "./runtime/motionAgentMutation";
 export {
-  showMotionManager,
   selectionMotionNotice,
   MOTION_MANAGER_LABELS,
-} from "./runtime/motionManagerDialog";
+  type MotionManagerLabels,
+} from "./runtime/motionManagerView";
 export { observeMotion, type InspectorView } from "./runtime/motionInspector";
 export {
   EMPTY_SELECT_VALUE,
@@ -849,6 +849,18 @@ export { mountBitmapEditor } from "./runtime/bitmapEditor";
 export * from "./materials/projectPackage";
 export * from "./runtime/timeline";
 
-export { planProcessTrace, traceLimits } from "./runtime/processTrace";
+export {
+  planProcessTrace,
+  traceLimits,
+  listProcessTraceConnections,
+  parseProcessTraceDwell,
+  isValidProcessTraceDwell,
+  evaluateProcessTraceState,
+  type ProcessTracePlanResult,
+  type ProcessTraceConnectionOption,
+  type ProcessTraceStepView,
+  type ProcessTraceStatusKind,
+  type ProcessTraceViewModel,
+} from "./runtime/processTrace";
 
 export * from "./runtime/frameExport";

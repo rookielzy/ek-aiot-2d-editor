@@ -1060,11 +1060,14 @@ export async function verifyVueProcessTrace(
   const before = JSON.stringify(read());
   await clickTestId("motion-manager-trigger");
   await clickTestId("motion-manager-tab-orchestration");
+  await clickTestId("launch-process-trace-btn");
+  expect(byTestId("process-trace-bar")).not.toBeNull();
   expect(byTestId<HTMLButtonElement>("trace-play-btn").disabled).toBe(true);
   await selectByTestId("trace-connection-select", "ab");
   await clickTestId("trace-append-btn");
   await selectByTestId("trace-connection-select", "xy");
   await clickTestId("trace-append-btn");
+  expect(byTestId("trace-step-chip-1").getAttribute("data-broken")).toBe("true");
   expect(byTestId<HTMLButtonElement>("trace-play-btn").disabled).toBe(true);
   expect(container.textContent).toMatch(/断路|Disconnected/);
   await clickTestId("trace-undo-btn");

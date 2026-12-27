@@ -1,16 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
-  AlertTriangle,
   Compass,
   GitBranch,
-  Play,
-  Plus,
   Route,
   Save,
   Sparkles,
   Trash2,
-  Undo2,
   Wrench,
 } from "lucide-react";
 import {
@@ -32,12 +28,10 @@ import {
   listSequenceOrchestrationItems,
   listTravelEditorOptions,
   listTravelMotionRules,
-  planProcessTrace,
   resolveSequenceDraftVisibility,
   sceneTransitionTargets,
   sequenceTargets,
   simulationLabels,
-  traceLimits,
   type MotionManagerDataAdapter,
   type OrchestrationJumpTarget,
   type ReadonlyEditorDocument,
@@ -77,24 +71,26 @@ export interface MotionManagerOrchestrationTabProps {
   doc: ReadonlyEditorDocument;
   revision: number;
   editable: boolean;
+  canProcessTrace?: boolean;
   locale: ReactEditorLocale;
   messages: ReactEditorMessages;
   adapter: MotionManagerDataAdapter;
   jumpTarget: OrchestrationJumpTarget | null;
   onRefresh: () => void;
-  onStartTrace: (connectionIds: string[], dwellMs: number) => void;
+  onLaunchProcessTrace: () => void;
 }
 
 export function MotionManagerOrchestrationTab({
   doc,
   revision,
   editable,
+  canProcessTrace,
   locale,
   messages,
   adapter,
   jumpTarget,
   onRefresh,
-  onStartTrace,
+  onLaunchProcessTrace,
 }: MotionManagerOrchestrationTabProps) {
   const labels = messages.toolbar.motionManager;
   const wb = messages.motionManagerWorkbench;
@@ -374,45 +370,7 @@ export function MotionManagerOrchestrationTab({
     }
   }, [jumpTarget]);
 
-  // Temporary Process Trace Preview (bridge until Ticket 08 moves to canvas bar)
-  const canProcessTrace = Boolean(adapter.setProcessTrace && doc.topologicalConnections.length > 0);
-  const [traceConnectionId, setTraceConnectionId] = useState("");
-  const [traceChosen, setTraceChosen] = useState<string[]>([]);
-  const [traceDwellMs, setTraceDwellMs] = useState<number>(traceLimits.defaultMs);
-  const [traceFeedback, setTraceFeedback] = useState("");
-
-  const traceConnectionOptions = useMemo(() => {
-    const names = new Map(doc.nodes.map((node) => [node.id, node.name || node.id]));
-    return doc.topologicalConnections.map(({ id, source, target }) => ({
-      id,
-      label: `${names.get(source.nodeId) ?? source.nodeId} (${source.portId}) → ${names.get(target.nodeId) ?? target.nodeId} (${target.portId}) · ${id}`,
-    }));
-  }, [doc]);
-
-  const traceLabelMap = useMemo(
-    () => new Map(traceConnectionOptions.map((opt) => [opt.id, opt.label])),
-    [traceConnectionOptions],
-  );
-
-  const tracePlan = useMemo(() => planProcessTrace(doc, traceChosen), [doc, traceChosen]);
-
-  const traceStatusText = useMemo(() => {
-    if (traceFeedback) return traceFeedback;
-    if (traceChosen.length > 0 && "brokenAt" in tracePlan) {
-      return formatMessage(wb.processTraceBroken, { step: tracePlan.brokenAt + 1 });
-    }
-    if (traceChosen.length === traceLimits.steps && "routes" in tracePlan) {
-      return formatMessage(wb.processTraceLimit, { limit: traceLimits.steps });
-    }
-    return "";
-  }, [traceFeedback, traceChosen.length, tracePlan, wb.processTraceBroken, wb.processTraceLimit]);
-
-  const traceDwellValid =
-    Number.isFinite(traceDwellMs) &&
-    traceDwellMs >= traceLimits.minMs &&
-    traceDwellMs <= traceLimits.maxMs;
-
-  const canPlayTrace = traceChosen.length > 0 && !("brokenAt" in tracePlan) && traceDwellValid;
+  const hasProcessTrace = Boolean(canProcessTrace) && doc.topologicalConnections.length > 0;
 
   return (
     <div className="ek-motion-mgr-stack" data-testid="motion-manager-orchestration-tab">
@@ -1668,141 +1626,26 @@ export function MotionManagerOrchestrationTab({
         ) : null}
       </section>
 
-      {/* Temporary Process Trace Preview (migrated to canvas bar in Ticket 08) */}
-      {canProcessTrace ? (
+      {/* Canvas Process Trace Launcher (closes dialog and activates canvas ProcessTraceBar) */}
+      {hasProcessTrace ? (
         <section className="ek-motion-mgr-section" data-testid="motion-orchestration-trace-section">
           <div className="ek-motion-mgr-section-head">
             <div className="ek-motion-mgr-section-title">
               <Route className="size-3.5" aria-hidden="true" />
               <span>{wb.processTraceTitle}</span>
             </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="launch-process-trace-btn"
+              onClick={onLaunchProcessTrace}
+            >
+              <Route className="size-3.5" aria-hidden="true" />
+              <span>{wb.processTraceLaunch}</span>
+            </Button>
           </div>
           <p className="ek-motion-mgr-section-desc">{wb.processTraceDesc}</p>
-
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="ek-motion-field flex-1 min-w-48">
-              <label className="ek-motion-field-label">{wb.processTraceChoose}</label>
-              <Select
-                value={encodeSelectValue(traceConnectionId)}
-                onValueChange={(value) => setTraceConnectionId(decodeSelectValue(value))}
-              >
-                <SelectTrigger
-                  size="sm"
-                  name="traceConnection"
-                  data-testid="trace-connection-select"
-                  aria-label={wb.processTraceChoose}
-                >
-                  <SelectValue placeholder={wb.processTraceChoose} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={EMPTY_SELECT_VALUE}>{wb.processTraceChoose}</SelectItem>
-                  {traceConnectionOptions.map((opt) => (
-                    <SelectItem key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="ek-motion-field w-32">
-              <label className="ek-motion-field-label">{wb.processTraceDwell}</label>
-              <Input
-                type="number"
-                size="sm"
-                tabularNums
-                name="traceDwell"
-                data-testid="trace-dwell-input"
-                min={traceLimits.minMs}
-                max={traceLimits.maxMs}
-                value={traceDwellMs}
-                onChange={(event) => setTraceDwellMs(Number(event.target.value))}
-              />
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              name="appendTrace"
-              data-testid="trace-append-btn"
-              disabled={!traceConnectionId || traceChosen.length >= traceLimits.steps}
-              onClick={() => {
-                if (!traceConnectionId || traceChosen.length >= traceLimits.steps) return;
-                setTraceFeedback("");
-                setTraceChosen((prev) => [...prev, traceConnectionId]);
-                setTraceConnectionId("");
-              }}
-            >
-              <Plus className="size-3.5" aria-hidden="true" />
-              <span>{wb.processTraceAdd}</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              name="undoTrace"
-              data-testid="trace-undo-btn"
-              disabled={traceChosen.length === 0}
-              onClick={() => {
-                setTraceFeedback("");
-                setTraceChosen((prev) => prev.slice(0, -1));
-              }}
-            >
-              <Undo2 className="size-3.5" aria-hidden="true" />
-              <span>{wb.processTraceUndo}</span>
-            </Button>
-
-            {traceChosen.length > 0 ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-testid="trace-clear-btn"
-                onClick={() => {
-                  setTraceFeedback("");
-                  setTraceChosen([]);
-                }}
-              >
-                {wb.processTraceClear}
-              </Button>
-            ) : null}
-
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              name="playTrace"
-              data-testid="trace-play-btn"
-              disabled={!canPlayTrace}
-              onClick={() => {
-                if (!canPlayTrace) return;
-                setTraceFeedback("");
-                onStartTrace([...traceChosen], traceDwellMs);
-              }}
-            >
-              <Play className="size-3.5" aria-hidden="true" />
-              <span>{wb.processTracePlay}</span>
-            </Button>
-          </div>
-
-          {traceChosen.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {traceChosen.map((id, index) => (
-                <Badge key={`${id}-${index}`} variant="secondary">
-                  {index + 1}. {traceLabelMap.get(id) ?? id}
-                </Badge>
-              ))}
-            </div>
-          ) : null}
-
-          {traceStatusText ? (
-            <div className="ek-motion-mgr-notice-banner" role="status">
-              <AlertTriangle className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{traceStatusText}</span>
-            </div>
-          ) : null}
         </section>
       ) : null}
     </div>

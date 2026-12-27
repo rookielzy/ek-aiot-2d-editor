@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   AlertTriangle,
   ClipboardCheck,
@@ -8,7 +8,6 @@ import {
   ListFilter,
   Lock,
   RefreshCw,
-  Square,
 } from "@lucide/vue";
 import {
   checkMotionPublish,
@@ -50,6 +49,7 @@ const props = defineProps<{
   selectedNodeIds: readonly string[];
   materials: readonly MaterialItem[];
   editable: boolean;
+  canProcessTrace?: boolean;
   adapter: MotionManagerDataAdapter;
   triggerEl?: HTMLElement | null;
   shellEl?: HTMLElement | null;
@@ -58,6 +58,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:open": [open: boolean];
   locate: [nodeId: string, ruleKey?: string];
+  launchProcessTrace: [];
 }>();
 
 const runtime = useEditorUiRuntime();
@@ -69,37 +70,6 @@ const refreshTick = ref(0);
 const jumpTarget = ref<OrchestrationJumpTarget | null>(null);
 const rulesTabRef = ref<{ focusSearch(): void } | null>(null);
 const suppressTriggerRefocus = ref(false);
-
-// Process trace floating playback state (bridge until Ticket 08)
-const tracingActive = ref(false);
-const stopTraceWrapRef = ref<HTMLElement | null>(null);
-let cancelActiveTrace: (() => void) | null = null;
-
-function stopActiveTrace(): void {
-  const stop = cancelActiveTrace;
-  cancelActiveTrace = null;
-  tracingActive.value = false;
-  stop?.();
-}
-
-function handleTraceKeydown(event: KeyboardEvent): void {
-  if (!tracingActive.value) return;
-  if (event.key === "Escape") {
-    event.preventDefault();
-    event.stopPropagation();
-    stopActiveTrace();
-  }
-}
-
-watch(tracingActive, (active, _prev, onCleanup) => {
-  if (!active) return;
-  window.addEventListener("keydown", handleTraceKeydown, true);
-  onCleanup(() => {
-    window.removeEventListener("keydown", handleTraceKeydown, true);
-  });
-});
-
-onBeforeUnmount(stopActiveTrace);
 
 function triggerRefresh(): void {
   refreshTick.value += 1;
@@ -165,10 +135,7 @@ watch(
         rulesTabRef.value?.focusSearch();
       });
     } else if (wasOpen) {
-      if (!tracingActive.value) {
-        stopActiveTrace();
-      }
-      if (!suppressTriggerRefocus.value && !tracingActive.value) {
+      if (!suppressTriggerRefocus.value) {
         void nextTick(() => {
           restoreShellFocus(props.triggerEl ?? null, props.shellEl ?? null);
         });
@@ -201,27 +168,15 @@ function handleJumpOrchestration(section: "scene" | "travel" | "sequence", nodeI
   activeTab.value = "orchestration";
 }
 
-function handleStartTrace(connectionIds: string[], dwellMs: number): void {
-  const setTrace = props.adapter.setProcessTrace;
-  if (!setTrace) return;
-  const onFinished = () => {
-    cancelActiveTrace = null;
-    tracingActive.value = false;
-  };
-  const started = setTrace(connectionIds, dwellMs, onFinished);
-  if (!started) return;
-  cancelActiveTrace = () => setTrace(null);
-  tracingActive.value = true;
+function handleLaunchProcessTrace(): void {
   suppressTriggerRefocus.value = true;
   emit("update:open", false);
-  void nextTick(() => {
-    stopTraceWrapRef.value?.querySelector<HTMLButtonElement>("button")?.focus();
-  });
+  emit("launchProcessTrace");
 }
 
 function handleCloseAutoFocus(event: Event): void {
   event.preventDefault();
-  if (!suppressTriggerRefocus.value && !tracingActive.value) {
+  if (!suppressTriggerRefocus.value) {
     restoreShellFocus(props.triggerEl ?? null, props.shellEl ?? null);
   }
 }
@@ -394,10 +349,11 @@ function handleDialogKeydown(event: KeyboardEvent): void {
               :doc="props.doc"
               :revision="props.revision"
               :editable="props.editable"
+              :can-process-trace="props.canProcessTrace"
               :adapter="props.adapter"
               :jump-target="jumpTarget"
               @refresh="triggerRefresh"
-              @start-trace="handleStartTrace"
+              @launch-process-trace="handleLaunchProcessTrace"
             />
           </TabsContent>
 
@@ -415,27 +371,4 @@ function handleDialogKeydown(event: KeyboardEvent): void {
       </MotionManagerPortalScope>
     </DialogContent>
   </Dialog>
-
-  <!-- Lightweight floating stop pill while Process Trace is playing on canvas -->
-  <div
-    v-if="tracingActive"
-    ref="stopTraceWrapRef"
-    class="ek-motion-mgr-trace-floating"
-    role="status"
-    data-testid="motion-trace-floating-bar"
-  >
-    <span>{{ wb.processTraceTitle }}</span>
-    <Button
-      type="button"
-      variant="destructive"
-      size="sm"
-      name="stopTrace"
-      data-testid="trace-stop-btn"
-      @click="stopActiveTrace"
-      @keydown.esc.stop.prevent="stopActiveTrace"
-    >
-      <Square class="size-3" aria-hidden="true" />
-      <span>{{ wb.processTraceStop }}</span>
-    </Button>
-  </div>
 </template>

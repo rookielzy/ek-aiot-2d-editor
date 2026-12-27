@@ -63,6 +63,7 @@ import {
   Minus,
   RotateCcw,
   Maximize,
+  Route,
   SlidersHorizontal,
 } from "@lucide/vue";
 import {
@@ -126,6 +127,7 @@ import EditorToolbar from "./components/EditorToolbar.vue";
 import CanvasPurposeBadge from "./components/CanvasPurposeBadge.vue";
 import CanvasMotionContextMenu from "./components/CanvasMotionContextMenu.vue";
 import MotionManagerDialog from "./components/motion/manager/MotionManagerDialog.vue";
+import ProcessTraceBar from "./components/motion/ProcessTraceBar.vue";
 import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
 import MaterialPanel from "./components/MaterialPanel.vue";
@@ -998,8 +1000,20 @@ const motionToolbarTooltip = computed(() => {
 });
 const motionManagerOpen = ref(false);
 const motionManagerTriggerEl = ref<HTMLElement | null>(null);
+const canProcessTrace = computed(() => store.document.topologicalConnections.length > 0);
+const processTraceOpen = ref(false);
+const processTracePlaying = ref(false);
+const processTraceTriggerEl = ref<HTMLElement | null>(null);
+const processTraceBarRef = ref<{ focus(): void; stop(): void } | null>(null);
 watch(editable, () => {
   motionManagerOpen.value = false;
+});
+watch(canProcessTrace, (available) => {
+  if (!available && processTraceOpen.value) {
+    processTraceBarRef.value?.stop();
+    processTraceOpen.value = false;
+    processTracePlaying.value = false;
+  }
 });
 const motionManagerAdapter = computed<MotionManagerDataAdapter>(() => ({
   fetchDevices: (id, signal) =>
@@ -1009,7 +1023,6 @@ const motionManagerAdapter = computed<MotionManagerDataAdapter>(() => ({
     dataSourcesRuntime.service.getEditRealtimeSample(c)?.recordsByDeviceId[d] ??
     null,
   inspectMotion: (id) => stageHandle.value?.inspectMotion?.(id),
-  setProcessTrace: stageHandle.value?.setProcessTrace,
   getSimulationRows: () => rows.value ?? [],
   executeCommand: (command) => edit((actions) => actions.copyMotion(command))?.status,
   applyBatch: (keys, action) => edit((actions) => actions.manageMotion(keys, action))?.status,
@@ -1019,6 +1032,34 @@ function openMotionManager(event: MouseEvent): void {
     motionManagerTriggerEl.value = event.currentTarget;
   }
   motionManagerOpen.value = true;
+}
+function openProcessTrace(): void {
+  if (!canProcessTrace.value) return;
+  motionManagerOpen.value = false;
+  processTraceOpen.value = true;
+  void nextTick(() => {
+    processTraceBarRef.value?.focus();
+  });
+}
+function closeProcessTrace(restoreFocus = true): void {
+  processTraceBarRef.value?.stop();
+  processTraceOpen.value = false;
+  processTracePlaying.value = false;
+  if (restoreFocus) {
+    void nextTick(() => {
+      restoreShellFocus(processTraceTriggerEl.value ?? null, shellRoot.value ?? null);
+    });
+  }
+}
+function toggleProcessTrace(event: MouseEvent): void {
+  if (event.currentTarget instanceof HTMLElement) {
+    processTraceTriggerEl.value = event.currentTarget;
+  }
+  if (processTraceOpen.value) {
+    closeProcessTrace(true);
+  } else {
+    openProcessTrace();
+  }
 }
 function locateFromMotionManager(nodeId: string, ruleKey?: string): void {
   motionManagerOpen.value = false;
@@ -1325,6 +1366,30 @@ defineExpose({
               </TooltipTrigger>
               <TooltipContent>{{ motionToolbarTooltip }}</TooltipContent>
             </Tooltip>
+            <Button
+              v-if="canProcessTrace"
+              type="button"
+              variant="outline"
+              size="sm"
+              class="ek-motion-mgr-trigger"
+              :class="processTraceOpen ? 'ek-trace-trigger--active' : undefined"
+              name="editProcessTrace"
+              data-testid="process-trace-trigger"
+              :aria-expanded="processTraceOpen"
+              :title="resolvedMessages.motionManagerWorkbench.processTraceDesc"
+              @keydown.stop
+              @click="toggleProcessTrace"
+            >
+              <Route class="size-3.5" aria-hidden="true" />
+              <span>{{ resolvedMessages.motionManagerWorkbench.processTraceTrigger }}</span>
+              <Badge
+                v-if="processTracePlaying"
+                variant="simulated"
+                class="ek-motion-mgr-trigger-badge"
+              >
+                ●
+              </Badge>
+            </Button>
             <MotionManagerDialog
               v-model:open="motionManagerOpen"
               :doc="store.document"
@@ -1332,10 +1397,12 @@ defineExpose({
               :selected-node-ids="store.selectedNodeIds"
               :materials="store.materials"
               :editable="editable"
+              :can-process-trace="canProcessTrace"
               :adapter="motionManagerAdapter"
               :trigger-el="motionManagerTriggerEl"
               :shell-el="shellRoot ?? null"
               @locate="locateFromMotionManager"
+              @launch-process-trace="openProcessTrace"
             />
             <Button
               v-for="action in visibleToolbarActions"
@@ -1434,6 +1501,15 @@ defineExpose({
             </div>
           </section>
           <main ref="canvasMainRef" class="ek-shell-canvas">
+            <ProcessTraceBar
+              v-if="processTraceOpen && canProcessTrace"
+              ref="processTraceBarRef"
+              :doc="store.document"
+              :mode="props.mode"
+              :set-process-trace="stageHandle?.setProcessTrace"
+              @close="closeProcessTrace(true)"
+              @playing-change="processTracePlaying = $event"
+            />
             <CanvasMotionContextMenu
               v-if="canOpenMotion"
               :open="canvasContextMenu.open"

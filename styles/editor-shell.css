@@ -837,71 +837,6 @@
   }
 }
 
-.ek-motion-manager {
-  @apply m-auto overflow-auto whitespace-normal rounded-xl p-4 text-left text-sm shadow-xl;
-  background: var(--ek-panel-bg, white);
-  color: var(--ek-text-primary, #0f172a);
-  width: min(94vw, 52rem);
-  max-height: 88dvh;
-  overflow-wrap: anywhere;
-}
-.ek-motion-manager::backdrop {
-  background: #0006;
-}
-.ek-manager-bar {
-  @apply flex flex-wrap items-center gap-2 my-2;
-}
-.ek-manager-control {
-  @apply min-w-0 max-w-full rounded border px-2 py-1;
-  background: var(--ek-panel-bg, white);
-  color: inherit;
-}
-.ek-manager-control:disabled {
-  @apply opacity-50;
-}
-button.ek-manager-control:enabled:hover,
-.ek-manager-group {
-  background: var(--ek-accent-soft, #ccfbf1);
-}
-.ek-manager-title {
-  @apply mr-auto;
-}
-.ek-manager-summary {
-  @apply my-3 font-medium;
-}
-.ek-manager-scope {
-  @apply max-h-28 w-full overflow-auto;
-}
-.ek-manager-group {
-  @apply mt-3 p-2 font-semibold;
-}
-.ek-manager-row {
-  @apply border-b pb-2;
-}
-.ek-manager-body,
-.ek-motion-manager input:not([type="checkbox"]) {
-  @apply min-w-0 flex-1;
-  flex-basis: 14rem;
-}
-.ek-manager-alert {
-  color: var(--ek-warning, #b45309);
-}
-.ek-manager-muted {
-  color: var(--ek-text-muted, #64748b);
-}
-
-.ek-motion-manager:not([data-tracing]) [name="stopTrace"],
-.ek-motion-manager[data-tracing] > :not(:has([name="stopTrace"])),
-.ek-motion-manager[data-tracing] > .ek-manager-bar > :not([name="stopTrace"]) {
-  display: none;
-}
-.ek-motion-manager[data-tracing] {
-  @apply mt-auto mb-3 w-fit p-1;
-}
-.ek-motion-manager[data-tracing]::backdrop {
-  background: transparent;
-}
-
 /* ============================================================================
  * Compact Industrial Tool UI Primitives (.ek-ui-*)
  * Scoped inside .ek-editor / .ek-editor-react and driven by --ek-* tokens.
@@ -2408,12 +2343,106 @@ button.ek-manager-control:enabled:hover,
   background: var(--ek-panel-surface);
   color: var(--ek-text-muted);
 }
-:where(.ek-motion-mgr-trace-floating) {
-  @apply fixed bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs shadow-lg;
-  z-index: 125;
-  border-color: var(--ek-accent);
+/* ============================================================================
+ * Canvas Floating Process Trace Bar (.ek-trace-bar*)
+ * Docked at top-center of .ek-shell-canvas without occluding the main canvas
+ * or colliding with bottom zoom controls (.ek-shell-view-tools).
+ * ============================================================================ */
+
+:where(.ek-trace-bar) {
+  @apply absolute top-3 left-1/2 -translate-x-1/2 flex flex-col gap-2 rounded-lg border px-3 py-2 text-xs;
+  z-index: 25;
+  width: min(calc(100% - 1.5rem), 54rem);
+  border-color: var(--ek-ui-border-subtle);
   background: var(--ek-panel-bg);
   color: var(--ek-text-primary);
+  box-shadow: var(--ek-ui-shadow-popover);
+}
+:where(.ek-trace-bar[data-playing="true"]) {
+  border-color: var(--ek-accent);
+}
+:where(.ek-trace-bar-row) {
+  @apply flex flex-wrap items-center gap-1.5 min-w-0;
+}
+:where(.ek-trace-bar-brand) {
+  @apply inline-flex items-center gap-1.5 shrink-0 font-semibold text-xs pr-1;
+  color: var(--ek-text-primary);
+}
+:where(.ek-trace-bar-select) {
+  @apply min-w-44 flex-1;
+  max-width: 24rem;
+}
+:where(.ek-trace-bar-dwell) {
+  @apply inline-flex items-center gap-1.5 shrink-0;
+}
+:where(.ek-trace-bar-dwell-label) {
+  @apply text-[11px] font-medium whitespace-nowrap;
+  color: var(--ek-text-muted);
+}
+:where(.ek-trace-bar-dwell-input) {
+  @apply w-24;
+}
+:where(.ek-trace-bar-actions) {
+  @apply flex flex-wrap items-center gap-1 shrink-0;
+}
+:where(.ek-trace-bar-spacer) {
+  @apply flex-1 min-w-1;
+}
+:where(.ek-trace-bar-steps-wrap) {
+  @apply flex items-center gap-2 min-w-0 border-t pt-1.5;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
+}
+:where(.ek-trace-bar-steps) {
+  @apply m-0 p-0 list-none flex flex-1 min-w-0 items-center gap-1 overflow-x-auto;
+  scrollbar-width: thin;
+}
+:where(.ek-trace-step-item) {
+  @apply inline-flex items-center gap-1 shrink-0;
+}
+:where(.ek-trace-step-sep) {
+  @apply size-3 shrink-0;
+  color: var(--ek-text-muted);
+}
+:where(.ek-trace-step-chip) {
+  @apply inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap tabular-nums;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-primary);
+}
+:where(.ek-trace-step-chip--broken) {
+  border-color: var(--ek-ui-badge-error-border);
+  background: var(--ek-ui-badge-error-bg);
+  color: var(--ek-ui-badge-error-fg);
+}
+:where(.ek-trace-step-chip--unreachable) {
+  @apply opacity-60 border-dashed;
+}
+:where(.ek-trace-step-num) {
+  @apply inline-flex items-center justify-center rounded-sm px-1 text-[10px] font-semibold tabular-nums;
+  background: color-mix(in srgb, var(--ek-text-primary) 10%, transparent);
+}
+:where(.ek-trace-step-chip--broken .ek-trace-step-num) {
+  background: color-mix(in srgb, var(--ek-ui-badge-error-fg) 18%, transparent);
+}
+:where(.ek-trace-bar-hint) {
+  @apply text-[11px] leading-snug;
+  color: var(--ek-text-muted);
+}
+:where(.ek-trace-bar-status) {
+  @apply flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium leading-snug;
+  border-color: var(--ek-ui-badge-pending-border);
+  background: var(--ek-ui-badge-pending-bg);
+  color: var(--ek-ui-badge-pending-fg);
+}
+:where(.ek-trace-bar-status--error) {
+  border-color: var(--ek-ui-badge-error-border);
+  background: var(--ek-ui-badge-error-bg);
+  color: var(--ek-ui-badge-error-fg);
+}
+:where(.ek-trace-trigger--active) {
+  border-color: var(--ek-accent);
+  background: var(--ek-accent-soft);
+  color: var(--ek-accent);
 }
 @media (max-width: 48rem) {
   :where(.ek-motion-mgr-table-head) {

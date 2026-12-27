@@ -2,16 +2,12 @@
 import { computed, nextTick, ref, watch } from "vue";
 import {
   AlertCircle,
-  AlertTriangle,
   Compass,
   GitBranch,
-  Play,
-  Plus,
   Route,
   Save,
   Sparkles,
   Trash2,
-  Undo2,
   Wrench,
 } from "@lucide/vue";
 import {
@@ -33,12 +29,10 @@ import {
   listSequenceOrchestrationItems,
   listTravelEditorOptions,
   listTravelMotionRules,
-  planProcessTrace,
   resolveSequenceDraftVisibility,
   sceneTransitionTargets,
   sequenceTargets,
   simulationLabels,
-  traceLimits,
   type MotionManagerDataAdapter,
   type OrchestrationJumpTarget,
   type ReadonlyEditorDocument,
@@ -81,13 +75,14 @@ const props = defineProps<{
   doc: ReadonlyEditorDocument;
   revision: number;
   editable: boolean;
+  canProcessTrace?: boolean;
   adapter: MotionManagerDataAdapter;
   jumpTarget: OrchestrationJumpTarget | null;
 }>();
 
 const emit = defineEmits<{
   refresh: [];
-  startTrace: [connectionIds: string[], dwellMs: number];
+  launchProcessTrace: [];
 }>();
 
 const runtime = useEditorUiRuntime();
@@ -418,77 +413,9 @@ watch(
   { immediate: true },
 );
 
-// ============================================================================
-// Temporary Process Trace Preview (bridge until Ticket 08 moves to canvas bar)
-// ============================================================================
-const canProcessTrace = computed(() =>
-  Boolean(props.adapter.setProcessTrace && props.doc.topologicalConnections.length > 0),
+const hasProcessTrace = computed(
+  () => Boolean(props.canProcessTrace) && props.doc.topologicalConnections.length > 0,
 );
-const traceConnectionId = ref("");
-const traceChosen = ref<string[]>([]);
-const traceDwellMs = ref<number>(traceLimits.defaultMs);
-const traceFeedback = ref("");
-
-const traceConnectionOptions = computed(() => {
-  const names = new Map(props.doc.nodes.map((node) => [node.id, node.name || node.id]));
-  return props.doc.topologicalConnections.map(({ id, source, target }) => ({
-    id,
-    label: `${names.get(source.nodeId) ?? source.nodeId} (${source.portId}) → ${names.get(target.nodeId) ?? target.nodeId} (${target.portId}) · ${id}`,
-  }));
-});
-
-const traceLabelMap = computed(
-  () => new Map(traceConnectionOptions.value.map((opt) => [opt.id, opt.label])),
-);
-
-const tracePlan = computed(() => planProcessTrace(props.doc, traceChosen.value));
-
-const traceStatusText = computed(() => {
-  if (traceFeedback.value) return traceFeedback.value;
-  if (traceChosen.value.length > 0 && "brokenAt" in tracePlan.value) {
-    return formatMessage(wb.value.processTraceBroken, {
-      step: tracePlan.value.brokenAt + 1,
-    });
-  }
-  if (traceChosen.value.length === traceLimits.steps && "routes" in tracePlan.value) {
-    return formatMessage(wb.value.processTraceLimit, { limit: traceLimits.steps });
-  }
-  return "";
-});
-
-const traceDwellValid = computed(
-  () =>
-    Number.isFinite(traceDwellMs.value) &&
-    traceDwellMs.value >= traceLimits.minMs &&
-    traceDwellMs.value <= traceLimits.maxMs,
-);
-
-const canPlayTrace = computed(
-  () => traceChosen.value.length > 0 && !("brokenAt" in tracePlan.value) && traceDwellValid.value,
-);
-
-function appendTraceStep(): void {
-  if (!traceConnectionId.value || traceChosen.value.length >= traceLimits.steps) return;
-  traceFeedback.value = "";
-  traceChosen.value = [...traceChosen.value, traceConnectionId.value];
-  traceConnectionId.value = "";
-}
-
-function undoTraceStep(): void {
-  traceFeedback.value = "";
-  traceChosen.value = traceChosen.value.slice(0, -1);
-}
-
-function clearTraceSteps(): void {
-  traceFeedback.value = "";
-  traceChosen.value = [];
-}
-
-function playTrace(): void {
-  if (!canPlayTrace.value) return;
-  traceFeedback.value = "";
-  emit("startTrace", [...traceChosen.value], traceDwellMs.value);
-}
 </script>
 
 <template>
@@ -1542,9 +1469,9 @@ function playTrace(): void {
       </template>
     </section>
 
-    <!-- Temporary Process Trace Preview (migrated to canvas bar in Ticket 08) -->
+    <!-- Canvas Process Trace Launcher (closes dialog and activates canvas ProcessTraceBar) -->
     <section
-      v-if="canProcessTrace"
+      v-if="hasProcessTrace"
       class="ek-motion-mgr-section"
       data-testid="motion-orchestration-trace-section"
     >
@@ -1553,109 +1480,18 @@ function playTrace(): void {
           <Route class="size-3.5" aria-hidden="true" />
           <span>{{ wb.processTraceTitle }}</span>
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="launch-process-trace-btn"
+          @click="emit('launchProcessTrace')"
+        >
+          <Route class="size-3.5" aria-hidden="true" />
+          <span>{{ wb.processTraceLaunch }}</span>
+        </Button>
       </div>
       <p class="ek-motion-mgr-section-desc">{{ wb.processTraceDesc }}</p>
-
-      <div class="flex flex-wrap items-end gap-2">
-        <div class="ek-motion-field flex-1 min-w-48">
-          <label class="ek-motion-field-label">{{ wb.processTraceChoose }}</label>
-          <Select
-            :model-value="encodeSelectValue(traceConnectionId)"
-            @update:model-value="traceConnectionId = decodeSelectValue(String($event))"
-          >
-            <SelectTrigger
-              size="sm"
-              name="traceConnection"
-              data-testid="trace-connection-select"
-              :aria-label="wb.processTraceChoose"
-            >
-              <SelectValue :placeholder="wb.processTraceChoose" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem :value="EMPTY_SELECT_VALUE">{{ wb.processTraceChoose }}</SelectItem>
-              <SelectItem v-for="opt in traceConnectionOptions" :key="opt.id" :value="opt.id">
-                {{ opt.label }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div class="ek-motion-field w-32">
-          <label class="ek-motion-field-label">{{ wb.processTraceDwell }}</label>
-          <Input
-            type="number"
-            size="sm"
-            tabular-nums
-            name="traceDwell"
-            data-testid="trace-dwell-input"
-            :min="traceLimits.minMs"
-            :max="traceLimits.maxMs"
-            :model-value="traceDwellMs"
-            @update:model-value="traceDwellMs = Number($event)"
-          />
-        </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          name="appendTrace"
-          data-testid="trace-append-btn"
-          :disabled="!traceConnectionId || traceChosen.length >= traceLimits.steps"
-          @click="appendTraceStep"
-        >
-          <Plus class="size-3.5" aria-hidden="true" />
-          <span>{{ wb.processTraceAdd }}</span>
-        </Button>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          name="undoTrace"
-          data-testid="trace-undo-btn"
-          :disabled="traceChosen.length === 0"
-          @click="undoTraceStep"
-        >
-          <Undo2 class="size-3.5" aria-hidden="true" />
-          <span>{{ wb.processTraceUndo }}</span>
-        </Button>
-
-        <Button
-          v-if="traceChosen.length > 0"
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="trace-clear-btn"
-          @click="clearTraceSteps"
-        >
-          {{ wb.processTraceClear }}
-        </Button>
-
-        <Button
-          type="button"
-          variant="default"
-          size="sm"
-          name="playTrace"
-          data-testid="trace-play-btn"
-          :disabled="!canPlayTrace"
-          @click="playTrace"
-        >
-          <Play class="size-3.5" aria-hidden="true" />
-          <span>{{ wb.processTracePlay }}</span>
-        </Button>
-      </div>
-
-      <div v-if="traceChosen.length > 0" class="flex flex-wrap gap-1.5">
-        <Badge v-for="(id, index) in traceChosen" :key="`${id}-${index}`" variant="secondary">
-          {{ index + 1 }}. {{ traceLabelMap.get(id) ?? id }}
-        </Badge>
-      </div>
-
-      <div v-if="traceStatusText" class="ek-motion-mgr-notice-banner" role="status">
-        <AlertTriangle class="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-        <span>{{ traceStatusText }}</span>
-      </div>
     </section>
   </div>
 </template>

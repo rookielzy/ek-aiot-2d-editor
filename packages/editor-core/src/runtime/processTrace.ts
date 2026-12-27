@@ -2,11 +2,50 @@ import type { ReadonlyEditorDocument } from "../commands/types";
 
 export const traceLimits = { steps: 256, minMs: 100, maxMs: 60000, defaultMs: 1000 } as const;
 
+export type ProcessTracePlanResult = { routes: string[] } | { brokenAt: number; reason?: "limit" };
+
+export interface ProcessTraceConnectionOption {
+  readonly id: string;
+  readonly sourceNodeId: string;
+  readonly sourceNodeName: string;
+  readonly sourcePortId: string;
+  readonly sourcePortName: string;
+  readonly targetNodeId: string;
+  readonly targetNodeName: string;
+  readonly targetPortId: string;
+  readonly targetPortName: string;
+  readonly label: string;
+  readonly shortLabel: string;
+}
+
+export interface ProcessTraceStepView {
+  readonly index: number;
+  readonly connectionId: string;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly broken: boolean;
+  readonly afterBreak: boolean;
+}
+
+export type ProcessTraceStatusKind = "empty" | "ready" | "broken" | "limit" | "invalid_dwell";
+
+export interface ProcessTraceViewModel {
+  readonly options: readonly ProcessTraceConnectionOption[];
+  readonly steps: readonly ProcessTraceStepView[];
+  readonly plan: ProcessTracePlanResult;
+  readonly brokenAt: number | null;
+  readonly atStepLimit: boolean;
+  readonly overStepLimit: boolean;
+  readonly dwellValid: boolean;
+  readonly canPlay: boolean;
+  readonly status: ProcessTraceStatusKind;
+}
+
 /** Connection IDs in design direction. Never infer adjacency from drawing coordinates. */
 export function planProcessTrace(
   doc: Pick<ReadonlyEditorDocument, "nodes" | "topologicalConnections">,
   ids: readonly string[],
-): { routes: string[] } | { brokenAt: number; reason?: "limit" } {
+): ProcessTracePlanResult {
   if (ids.length > traceLimits.steps) return { brokenAt: traceLimits.steps, reason: "limit" };
   if (!ids.length) return { brokenAt: 0 };
   const nodes = new Map(doc.nodes.map((node) => [node.id, node]));
@@ -31,4 +70,102 @@ export function planProcessTrace(
     previous = link.target.nodeId;
   }
   return { routes };
+}
+
+export function listProcessTraceConnections(
+  doc: Pick<ReadonlyEditorDocument, "nodes" | "topologicalConnections">,
+): ProcessTraceConnectionOption[] {
+  const nodesById = new Map(doc.nodes.map((node) => [node.id, node]));
+  return doc.topologicalConnections.map(({ id, source, target }) => {
+    const sourceNode = nodesById.get(source.nodeId);
+    const targetNode = nodesById.get(target.nodeId);
+    const sourceNodeName = sourceNode?.name?.trim() || source.nodeId;
+    const targetNodeName = targetNode?.name?.trim() || target.nodeId;
+    const sourcePortName =
+      sourceNode?.connectionPorts?.find((port) => port.id === source.portId)?.name?.trim() ||
+      source.portId;
+    const targetPortName =
+      targetNode?.connectionPorts?.find((port) => port.id === target.portId)?.name?.trim() ||
+      target.portId;
+    const shortLabel = `${sourceNodeName} (${sourcePortName}) → ${targetNodeName} (${targetPortName})`;
+    return {
+      id,
+      sourceNodeId: source.nodeId,
+      sourceNodeName,
+      sourcePortId: source.portId,
+      sourcePortName,
+      targetNodeId: target.nodeId,
+      targetNodeName,
+      targetPortId: target.portId,
+      targetPortName,
+      shortLabel,
+      label: `${shortLabel} · ${id}`,
+    };
+  });
+}
+
+export function parseProcessTraceDwell(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return Number.NaN;
+  return Number(trimmed);
+}
+
+export function isValidProcessTraceDwell(dwellMs: number): boolean {
+  return Number.isInteger(dwellMs) && dwellMs >= traceLimits.minMs && dwellMs <= traceLimits.maxMs;
+}
+
+export function evaluateProcessTraceState(
+  doc: Pick<ReadonlyEditorDocument, "nodes" | "topologicalConnections">,
+  chosen: readonly string[],
+  dwellMs: number,
+): ProcessTraceViewModel {
+  const options = listProcessTraceConnections(doc);
+  const optionMap = new Map(options.map((opt) => [opt.id, opt]));
+  const plan = planProcessTrace(doc, chosen);
+  const dwellValid = isValidProcessTraceDwell(dwellMs);
+  const overStepLimit = chosen.length > traceLimits.steps;
+  const atStepLimit = chosen.length >= traceLimits.steps;
+  const brokenAt =
+    chosen.length > 0 && "brokenAt" in plan && plan.reason !== "limit" ? plan.brokenAt : null;
+
+  const steps: ProcessTraceStepView[] = chosen.map((connectionId, index) => {
+    const opt = optionMap.get(connectionId);
+    return {
+      index,
+      connectionId,
+      label: opt?.label ?? connectionId,
+      shortLabel: opt?.shortLabel ?? connectionId,
+      broken: brokenAt === index || (overStepLimit && index >= traceLimits.steps),
+      afterBreak: brokenAt !== null && index > brokenAt,
+    };
+  });
+
+  const canPlay = chosen.length > 0 && "routes" in plan && dwellValid;
+
+  let status: ProcessTraceStatusKind;
+  if (chosen.length === 0) {
+    status = dwellValid ? "empty" : "invalid_dwell";
+  } else if (overStepLimit) {
+    status = "limit";
+  } else if (brokenAt !== null) {
+    status = "broken";
+  } else if (!dwellValid) {
+    status = "invalid_dwell";
+  } else if (chosen.length === traceLimits.steps) {
+    status = "limit";
+  } else {
+    status = "ready";
+  }
+
+  return {
+    options,
+    steps,
+    plan,
+    brokenAt,
+    atStepLimit,
+    overStepLimit,
+    dwellValid,
+    canPlay,
+    status,
+  };
 }

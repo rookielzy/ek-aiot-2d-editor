@@ -889,14 +889,21 @@ export interface ReactEditorMessages {
     sequenceExistingInputs: string;
     sequenceNoInputs: string;
     processTraceTitle: string;
+    processTraceTrigger: string;
+    processTraceLaunch: string;
+    processTracePlaying: string;
     processTraceDesc: string;
     processTraceChoose: string;
     processTraceAdd: string;
     processTraceUndo: string;
     processTraceClear: string;
     processTraceDwell: string;
+    processTraceDwellLabel: string;
+    processTraceDwellRangeError: string;
+    processTraceStartFailed: string;
     processTracePlay: string;
     processTraceStop: string;
+    processTraceClose: string;
     processTraceBroken: string;
     processTraceLimit: string;
     auditReadyTitle: string;
@@ -1790,15 +1797,22 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     sequenceEditStep: "编辑",
     sequenceExistingInputs: "已录制输入",
     sequenceNoInputs: "该对象尚无已录制输入，请先通过模拟面板保存初始步骤。",
-    processTraceTitle: "工艺追踪预览",
+    processTraceTitle: "工艺追踪",
+    processTraceTrigger: "工艺追踪",
+    processTraceLaunch: "启动画布工艺追踪",
+    processTracePlaying: "追踪中 · 按 Esc 停止",
     processTraceDesc: "按拓扑连接顺序高亮画布路径，不修改文档与撤销历史。",
     processTraceChoose: "选择下一条连接",
     processTraceAdd: "添加",
     processTraceUndo: "移除末步",
     processTraceClear: "清空",
     processTraceDwell: "每步停留 (ms)",
+    processTraceDwellLabel: "每步停留",
+    processTraceDwellRangeError: "停留时长需为 {min}–{max} ms 的整数",
+    processTraceStartFailed: "断路或路径不可用，请重新选择",
     processTracePlay: "播放追踪",
-    processTraceStop: "停止工艺追踪",
+    processTraceStop: "停止追踪",
+    processTraceClose: "关闭工艺追踪",
     processTraceBroken: "断路，检查第 {step} 步",
     processTraceLimit: "已达到追踪上限 {limit} 步",
     auditReadyTitle: "交付检查通过",
@@ -2484,15 +2498,22 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     sequenceEditStep: "Edit",
     sequenceExistingInputs: "Captured inputs",
     sequenceNoInputs: "No captured inputs yet. Save initial inputs from simulation first.",
-    processTraceTitle: "Process Trace Preview",
+    processTraceTitle: "Process Trace",
+    processTraceTrigger: "Process trace",
+    processTraceLaunch: "Launch canvas process trace",
+    processTracePlaying: "Tracing · Press Esc to stop",
     processTraceDesc: "Highlight connected routes in sequence without mutating the document.",
     processTraceChoose: "Choose next connection",
     processTraceAdd: "Add",
     processTraceUndo: "Remove last",
     processTraceClear: "Clear",
     processTraceDwell: "Dwell (ms)",
+    processTraceDwellLabel: "Dwell",
+    processTraceDwellRangeError: "Dwell must be an integer between {min} and {max} ms",
+    processTraceStartFailed: "Disconnected or route unavailable. Check the selected steps.",
     processTracePlay: "Play trace",
-    processTraceStop: "Stop process trace",
+    processTraceStop: "Stop trace",
+    processTraceClose: "Close process trace",
     processTraceBroken: "Disconnected at step {step}",
     processTraceLimit: "Trace limit reached ({limit} steps)",
     auditReadyTitle: "Publish checks passed",

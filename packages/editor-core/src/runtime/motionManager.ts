@@ -804,7 +804,6 @@ export interface MotionManagerDataAdapter {
   readonly inspectMotion?: (
     nodeId: string,
   ) => ReturnType<NonNullable<StageHandle["inspectMotion"]>>;
-  readonly setProcessTrace?: StageHandle["setProcessTrace"];
   readonly getSimulationRows?: () => SimulationRow[];
   readonly executeCommand: (
     command: DocumentCommand,

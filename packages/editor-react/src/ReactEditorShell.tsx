@@ -109,7 +109,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { SlidersHorizontal } from "lucide-react";
+import { Route, SlidersHorizontal } from "lucide-react";
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { ReactAgentRuntime } from "./agent/ReactAgentRuntime";
 import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
@@ -121,6 +121,7 @@ import { RightSidebar } from "./components/RightSidebar";
 import { motionAvailable } from "@ek-aiot/2d-editor-core";
 import { CanvasMotionContextMenu } from "./components/CanvasMotionContextMenu";
 import { MotionManagerDialog } from "./components/motion/manager/MotionManagerDialog";
+import { ProcessTraceBar, type ProcessTraceBarHandle } from "./components/motion/ProcessTraceBar";
 import { MotionNavigation } from "./motionNavigation";
 import { useMotionIsolatedPreview } from "./hooks/useMotionIsolatedPreview";
 import { ShellTool } from "./components/ShellTool";
@@ -1210,13 +1211,53 @@ function ReactEditorShellContent({
         dataService.getEditRealtimeSample(c)?.recordsByDeviceId[d] ??
         null,
       inspectMotion: (id) => stageRef.current?.inspectMotion?.(id),
-      setProcessTrace: stageRef.current?.setProcessTrace,
       getSimulationRows: () => sequenceRows.current ?? [],
       executeCommand: (command) => edit((actions) => actions.execute(command))?.status,
       applyBatch: (keys, action) => edit((actions) => actions.manageMotion(keys, action))?.status,
     }),
     [dataService, edit, metricsStage],
   );
+  const canProcessTrace = snapshot.document.topologicalConnections.length > 0;
+  const [processTraceOpen, setProcessTraceOpen] = useState(false);
+  const [processTracePlaying, setProcessTracePlaying] = useState(false);
+  const processTraceTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const processTraceBarRef = useRef<ProcessTraceBarHandle | null>(null);
+
+  useEffect(() => {
+    if (!canProcessTrace && processTraceOpen) {
+      processTraceBarRef.current?.stop();
+      setProcessTraceOpen(false);
+      setProcessTracePlaying(false);
+    }
+  }, [canProcessTrace, processTraceOpen]);
+
+  const openProcessTrace = useCallback(() => {
+    if (!canProcessTrace) return;
+    setMotionManagerOpen(false);
+    setProcessTraceOpen(true);
+    queueMicrotask(() => {
+      processTraceBarRef.current?.focus();
+    });
+  }, [canProcessTrace]);
+
+  const closeProcessTrace = useCallback((restoreFocus = true) => {
+    processTraceBarRef.current?.stop();
+    setProcessTraceOpen(false);
+    setProcessTracePlaying(false);
+    if (restoreFocus) {
+      queueMicrotask(() => {
+        restoreShellFocus(processTraceTriggerRef.current, shellRoot.current);
+      });
+    }
+  }, []);
+
+  const toggleProcessTrace = useCallback(() => {
+    if (processTraceOpen) {
+      closeProcessTrace(true);
+    } else {
+      openProcessTrace();
+    }
+  }, [processTraceOpen, closeProcessTrace, openProcessTrace]);
   const diagnosticNodes = useMemo(
     () => snapshot.document.nodes.filter((n) => n.motion?.rotation || n.motion?.styles?.length),
     [snapshot.document.nodes],
@@ -1500,6 +1541,34 @@ function ReactEditorShellContent({
                     </TooltipTrigger>
                     <TooltipContent>{motionToolbarTooltip}</TooltipContent>
                   </Tooltip>
+                  {canProcessTrace ? (
+                    <Button
+                      ref={processTraceTriggerRef}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className={[
+                        "ek-motion-mgr-trigger",
+                        processTraceOpen ? "ek-trace-trigger--active" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      name="editProcessTrace"
+                      data-testid="process-trace-trigger"
+                      aria-expanded={processTraceOpen}
+                      title={messages.motionManagerWorkbench.processTraceDesc}
+                      onKeyDown={(event) => event.stopPropagation()}
+                      onClick={toggleProcessTrace}
+                    >
+                      <Route className="size-3.5" aria-hidden="true" />
+                      <span>{messages.motionManagerWorkbench.processTraceTrigger}</span>
+                      {processTracePlaying ? (
+                        <Badge variant="simulated" className="ek-motion-mgr-trigger-badge">
+                          ●
+                        </Badge>
+                      ) : null}
+                    </Button>
+                  ) : null}
                   <MotionManagerDialog
                     open={motionManagerOpen}
                     doc={snapshot.document}
@@ -1507,6 +1576,7 @@ function ReactEditorShellContent({
                     selectedNodeIds={snapshot.selectedNodeIds}
                     materials={snapshot.materials}
                     editable={editable}
+                    canProcessTrace={canProcessTrace}
                     locale={locale ?? "zh-CN"}
                     messages={messages}
                     adapter={motionManagerAdapter}
@@ -1514,6 +1584,7 @@ function ReactEditorShellContent({
                     shellEl={shellRoot.current}
                     onOpenChange={setMotionManagerOpen}
                     onLocate={locateFromMotionManager}
+                    onLaunchProcessTrace={openProcessTrace}
                   />
                   {visibleToolbarActions.map((action) => (
                     <Button
@@ -1634,6 +1705,17 @@ function ReactEditorShellContent({
                   </section>
                 ) : null}
                 <main ref={canvasMainRef} className="ek-shell-canvas">
+                  {processTraceOpen && canProcessTrace ? (
+                    <ProcessTraceBar
+                      ref={processTraceBarRef}
+                      doc={snapshot.document}
+                      mode={shellMode}
+                      messages={messages}
+                      setProcessTrace={stageRef.current?.setProcessTrace}
+                      onClose={() => closeProcessTrace(true)}
+                      onPlayingChange={setProcessTracePlaying}
+                    />
+                  ) : null}
                   {canOpenMotion ? (
                     <CanvasMotionContextMenu
                       open={canvasContextMenu.open}
