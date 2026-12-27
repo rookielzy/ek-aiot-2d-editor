@@ -7,7 +7,16 @@ import {
   type PathTravel,
 } from "../types/schema";
 import type { SequenceStep } from "../types/scenario";
-import type { DeepReadonly, ReadonlyEditorDocument } from "../commands/types";
+import type {
+  DeepReadonly,
+  DocumentCommand,
+  DocumentCommandExecutionResult,
+  ReadonlyEditorDocument,
+} from "../commands/types";
+import type { MotionBatchAction } from "../commands/motionCommands";
+import type { CopyIssue, DeviceLookup } from "../commands/motionCopy";
+import type { DataDeviceReadResult } from "../data-sources/service";
+import type { StageHandle } from "../stage/createStage/publicTypes";
 import { mechanicalProperties } from "./mechanical";
 import type { MotionReport } from "./motionDiagnostics";
 import { externalMotionSources, type MotionEventRule } from "./motionEvents";
@@ -18,7 +27,7 @@ import {
   type NormalizedMotionLocale,
 } from "./motionPicker";
 import { planSequence, sequenceReason } from "./sequence";
-import { simulationLabels } from "./simulation";
+import { simulationLabels, type SimulationRow } from "./simulation";
 
 type Kind = keyof NonNullable<NodeInstance["motion"]> | "flow";
 export function motionKey(node: string, kind: Kind, id = "") {
@@ -318,6 +327,13 @@ const MANAGER_STATUS_ORDER: readonly MotionRow["status"][] = [
   "pending",
   "error",
 ];
+
+export function getMotionManagerKindLabel(
+  kind: Exclude<MotionManagerKindFilter, "">,
+  locale: MotionViewLocale = "zh-CN",
+): string {
+  return MANAGER_KIND_LABELS[normalizeMotionLocale(locale)][kind];
+}
 
 export function formatMotionPath(parts: readonly string[]): string {
   return parts.map((segment) => segment || "—").join(" / ");
@@ -760,4 +776,174 @@ export function summarizeMotionPublishIssues(
     warningCount: warnings.length,
     totalCount: issues.length,
   };
+}
+
+export type MotionManagerTabId = "rules" | "library" | "orchestration" | "audit";
+
+export type CopyWizardRequest =
+  | { readonly action: "copy"; readonly object: string; readonly nodeId: string }
+  | { readonly action: "applyEntry"; readonly object: string; readonly entryId: string }
+  | {
+      readonly action: "publish";
+      readonly object: string;
+      readonly entryId: string;
+      readonly nodeId: string;
+    };
+
+export type OrchestrationJumpTarget =
+  | { readonly section: "scene"; readonly nodeId?: string; readonly nonce: number }
+  | { readonly section: "travel"; readonly nodeId?: string; readonly nonce: number }
+  | { readonly section: "sequence"; readonly nodeId?: string; readonly nonce: number };
+
+export interface MotionManagerDataAdapter {
+  readonly fetchDevices?: (
+    connectionId: string,
+    signal: AbortSignal,
+  ) => Promise<DataDeviceReadResult<"deviceList">> | undefined;
+  readonly lookupDevice: DeviceLookup;
+  readonly inspectMotion?: (
+    nodeId: string,
+  ) => ReturnType<NonNullable<StageHandle["inspectMotion"]>>;
+  readonly setProcessTrace?: StageHandle["setProcessTrace"];
+  readonly getSimulationRows?: () => SimulationRow[];
+  readonly executeCommand: (
+    command: DocumentCommand,
+  ) => DocumentCommandExecutionResult["status"] | undefined;
+  readonly applyBatch: (
+    keys: string[],
+    action: MotionBatchAction,
+  ) => DocumentCommandExecutionResult["status"] | undefined;
+}
+
+export function motionRowBadgeVariant(
+  status: MotionRow["status"],
+): "live" | "secondary" | "outline" | "pending" | "error" {
+  switch (status) {
+    case "active":
+      return "live";
+    case "enabled":
+      return "secondary";
+    case "disabled":
+      return "outline";
+    case "pending":
+      return "pending";
+    case "error":
+      return "error";
+  }
+}
+
+export function countMotionManagerTriggerIssues(
+  doc: ReadonlyEditorDocument,
+  materials?: Parameters<typeof listMotionRules>[1],
+): number {
+  const rows = listMotionRules(doc, materials);
+  const brokenRules = rows.filter(
+    (row) => row.status === "error" || row.status === "pending",
+  ).length;
+  const brokenSeq = planSequence(doc).issues.filter(
+    (issue) => issue.error !== "timeoutStop",
+  ).length;
+  return brokenRules + brokenSeq;
+}
+
+export function countMotionOrchestrationIssues(
+  doc: ReadonlyEditorDocument,
+  locale?: MotionViewLocale,
+): number {
+  const brokenTravel = listTravelMotionRules(doc).filter((item) => item.pathMissing).length;
+  const brokenSeq = listSequenceOrchestrationItems(doc, locale).filter(
+    (item) => item.issueSeverity === "error",
+  ).length;
+  return brokenTravel + brokenSeq;
+}
+
+export function clearSequenceStepPredecessor(step: DeepReadonly<SequenceStep>): SequenceStep {
+  return {
+    ...(step.groups ? { groups: [...step.groups] } : {}),
+    duration: step.duration,
+    ...(step.delay !== undefined ? { delay: step.delay } : {}),
+    ...(step.cycles !== undefined ? { cycles: step.cycles } : {}),
+    inputs: step.inputs.map(({ keyframes, ...rest }) => ({
+      ...rest,
+      ...(keyframes
+        ? {
+            keyframes: keyframes.map((kf) => ({
+              ...kf,
+              ...(typeof kf.easing === "object" ? { easing: { ...kf.easing } } : {}),
+            })),
+          }
+        : {}),
+    })),
+  };
+}
+
+export interface EventRedirectTarget {
+  readonly sourceId: string;
+  readonly sourceRuleId?: string;
+}
+
+export function encodeEventRedirectValue(candidate: EventRedirectTarget): string {
+  return candidate.sourceRuleId
+    ? JSON.stringify({ sourceId: candidate.sourceId, sourceRuleId: candidate.sourceRuleId })
+    : JSON.stringify({ sourceId: candidate.sourceId });
+}
+
+export function decodeEventRedirectValue(raw: string): EventRedirectTarget | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (typeof record.sourceId !== "string" || !record.sourceId) return null;
+    if (record.sourceRuleId !== undefined && typeof record.sourceRuleId !== "string") return null;
+    return record.sourceRuleId
+      ? { sourceId: record.sourceId, sourceRuleId: record.sourceRuleId }
+      : { sourceId: record.sourceId };
+  } catch {
+    return null;
+  }
+}
+
+export function buildRedirectedEventRules(
+  rules: readonly DeepReadonly<MotionEventRule>[],
+  eventId: string,
+  target: EventRedirectTarget,
+): MotionEventRule[] {
+  return rules.map((item) => {
+    const copy: MotionEventRule = { ...item };
+    if (item.id !== eventId) return copy;
+    copy.sourceId = target.sourceId;
+    if (target.sourceRuleId) copy.sourceRuleId = target.sourceRuleId;
+    else delete copy.sourceRuleId;
+    return copy;
+  });
+}
+
+export function areCopyPlanRowsEqual(
+  left: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly device?: string;
+    readonly issues: readonly CopyIssue[];
+  }[],
+  right: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly device?: string;
+    readonly issues: readonly CopyIssue[];
+  }[],
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]!;
+    const b = right[i]!;
+    if (a.id !== b.id || a.name !== b.name || a.device !== b.device) return false;
+    if (a.issues.length !== b.issues.length) return false;
+    for (let j = 0; j < a.issues.length; j += 1) {
+      if (a.issues[j]!.code !== b.issues[j]!.code || a.issues[j]!.detail !== b.issues[j]!.detail) {
+        return false;
+      }
+    }
+  }
+  return true;
 }

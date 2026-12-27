@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Copy, RefreshCw, X } from "lucide-react";
 import {
+  areCopyPlanRowsEqual,
   planMotionCopy,
   planMotionEntry,
+  type CopyIssue,
   type CopyOptions,
+  type CopyWizardRequest,
   type DeviceLookup,
   type DocumentCommand,
   type DocumentCommandExecutionResult,
@@ -17,7 +20,6 @@ import { Button } from "../../ui/button";
 import { Checkbox, type CheckedState } from "../../ui/checkbox";
 import { Input } from "../../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
-import type { CopyWizardRequest } from "./types";
 
 export interface MotionCopyPreflightPanelProps {
   request: CopyWizardRequest;
@@ -155,18 +157,51 @@ export function MotionCopyPreflightPanel({
         ? wb.applyWizardTitle
         : wb.copyWizardTitle;
 
+  useEffect(() => {
+    setMappingDirty(false);
+    setFeedbackMessage("");
+  }, [mode]);
+
+  const remapPending = Boolean(
+    isCopy && mode === "adapt" && planResult?.local.length && mappingDirty,
+  );
+
   const canConfirm = Boolean(
     editable &&
     planResult &&
-    !mappingDirty &&
+    !remapPending &&
     selectedIds.length > 0 &&
     (!isPublish || keepPrevious || compatibleRows.length === remainingRows.length),
   );
 
-  function formatIssue(issue: { code: string; detail?: string }): string {
-    const dict = labels as Record<string, string>;
-    const codeKey = issue.code === "type" ? "mismatch" : issue.code;
-    const label = dict[codeKey] ?? issue.code;
+  function formatIssue(issue: CopyIssue): string {
+    let label: string;
+    switch (issue.code) {
+      case "type":
+        label = labels.mismatch;
+        break;
+      case "conflict":
+        label = labels.conflict;
+        break;
+      case "part":
+        label = labels.part;
+        break;
+      case "invalid":
+        label = labels.invalid;
+        break;
+      case "missing":
+        label = labels.missing;
+        break;
+      case "pending":
+        label = labels.pending;
+        break;
+      case "unit":
+        label = labels.unit;
+        break;
+      case "enum":
+        label = labels.enum;
+        break;
+    }
     return [label, issue.detail].filter(Boolean).join(" ");
   }
 
@@ -190,7 +225,7 @@ export function MotionCopyPreflightPanel({
     if (!canConfirm || !planResult) return;
     const ids = [...selectedIds];
     const freshPlan = buildCurrentPlan();
-    if (JSON.stringify(freshPlan.rows) !== JSON.stringify(planResult.rows)) {
+    if (!areCopyPlanRowsEqual(freshPlan.rows, planResult.rows)) {
       setFeedbackMessage(labels.failed);
       return;
     }

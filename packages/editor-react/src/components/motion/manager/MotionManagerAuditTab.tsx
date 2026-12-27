@@ -15,10 +15,13 @@ import {
   type ReadonlyEditorDocument,
 } from "@ek-aiot/2d-editor-core";
 
-import type { ReactEditorLocale, ReactEditorMessages } from "../../../i18n/messages";
+import {
+  formatMessage,
+  type ReactEditorLocale,
+  type ReactEditorMessages,
+} from "../../../i18n/messages";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
-import { formatWorkbenchMessage } from "./types";
 
 export interface MotionManagerAuditTabProps {
   doc: ReadonlyEditorDocument;
@@ -47,10 +50,8 @@ export function MotionManagerAuditTab({
 
   const nodesById = useMemo(() => new Map(doc.nodes.map((node) => [node.id, node])), [doc.nodes]);
 
-  const issueCodeLabel = (issue: MotionPublishIssue): string => {
-    const dict = labels as Record<string, string>;
-    return dict[`publish_${issue.code}`] ?? issue.code;
-  };
+  const issueCodeLabel = (issue: MotionPublishIssue): string =>
+    labels[`publish_${issue.code}`] ?? issue.code;
 
   const issueReason = (issue: MotionPublishIssue): string =>
     issue.sequence ? sequenceReason(issue.sequence, simLabels) : issue.detail;
@@ -99,7 +100,7 @@ export function MotionManagerAuditTab({
             )}
             <span>
               {summary.errorCount > 0
-                ? formatWorkbenchMessage(wb.auditBlockedTitle, { count: summary.errorCount })
+                ? formatMessage(wb.auditBlockedTitle, { count: summary.errorCount })
                 : wb.auditReadyTitle}
             </span>
             <Badge variant={summary.errorCount > 0 ? "error" : "live"}>

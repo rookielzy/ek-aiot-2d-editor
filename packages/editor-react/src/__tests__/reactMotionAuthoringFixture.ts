@@ -1,6 +1,7 @@
 import Konva from "konva";
 import { expect, vi } from "vitest";
 import {
+  encodeEventRedirectValue,
   registerMotionEffect,
   type EditorDocument,
   type ReadonlyEditorDocument,
@@ -1186,7 +1187,10 @@ export async function verifyReactMotionManager(
 
   await clickTestId("motion-manager-trigger");
   await clickTestId("motion-row-redirect-device");
-  await selectByTestId("motion-redirect-source-select", "destination");
+  await selectByTestId(
+    "motion-redirect-source-select",
+    encodeEventRedirectValue({ sourceId: "destination" }),
+  );
   await clickTestId("motion-redirect-confirm");
   expect(doc().nodes[0]?.motion?.events?.[0]?.sourceId).toBe("destination");
 

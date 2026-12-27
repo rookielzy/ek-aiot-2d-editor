@@ -13,22 +13,19 @@ import {
 import {
   deleteMotionEntry,
   detachMotionTemplate,
+  type CopyWizardRequest,
   type MaterialItem,
   type MotionLibraryEntryProjection,
   type MotionLibraryWorkbenchProjection,
+  type MotionManagerDataAdapter,
   type MotionTemplateReferenceSummary,
   type ReadonlyEditorDocument,
 } from "@ek-aiot/2d-editor-core";
 
-import type { ReactEditorMessages } from "../../../i18n/messages";
+import { formatMessage, type ReactEditorMessages } from "../../../i18n/messages";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { MotionCopyPreflightPanel } from "./MotionCopyPreflightPanel";
-import {
-  formatWorkbenchMessage,
-  type CopyWizardRequest,
-  type MotionManagerDataAdapter,
-} from "./types";
 
 export interface MotionManagerLibraryTabProps {
   doc: ReadonlyEditorDocument;
@@ -158,9 +155,7 @@ export function MotionManagerLibraryTab({
         >
           <div className="ek-motion-mgr-notice-banner ek-motion-mgr-notice-banner--error">
             <AlertTriangle className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>
-              {formatWorkbenchMessage(wb.deleteEntryConfirm, { name: pendingDelete.name })}
-            </span>
+            <span>{formatMessage(wb.deleteEntryConfirm, { name: pendingDelete.name })}</span>
           </div>
           <div className="ek-motion-mgr-subpanel-actions">
             <Button
@@ -228,13 +223,13 @@ export function MotionManagerLibraryTab({
                         {wb.entryVersionLabel} {shortVersion(item.entry.version)}
                       </Badge>
                       <Badge variant="live">
-                        {formatWorkbenchMessage(wb.entryRefsCount, {
+                        {formatMessage(wb.entryRefsCount, {
                           count: item.linkedRefs.length,
                         })}
                       </Badge>
                       {item.conflictRefs.length > 0 ? (
                         <Badge variant="pending">
-                          {formatWorkbenchMessage(wb.entryConflictCount, {
+                          {formatMessage(wb.entryConflictCount, {
                             count: item.conflictRefs.length,
                           })}
                         </Badge>

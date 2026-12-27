@@ -634,7 +634,6 @@ export interface EditorMessages {
     publishWizardTitle: string;
     copyEmptyTargets: string;
     fieldRemapTitle: string;
-    saveEntryTitle: string;
     redirectSourceTitle: string;
     redirectSourcePlaceholder: string;
     sharedTemplatesTitle: string;
@@ -655,7 +654,6 @@ export interface EditorMessages {
     emptyReferences: string;
     sceneTitle: string;
     sceneDesc: string;
-    sceneConfigured: string;
     sceneNode: string;
     sceneEvent: string;
     sceneEnter: string;
@@ -690,7 +688,6 @@ export interface EditorMessages {
     sceneValidationError: string;
     travelTitle: string;
     travelDesc: string;
-    travelConfigured: string;
     travelNode: string;
     travelPath: string;
     travelMissingPath: string;
@@ -701,7 +698,6 @@ export interface EditorMessages {
     travelOffset: string;
     travelEnd: string;
     travelFollow: string;
-    travelEnabled: string;
     travelConnection: string;
     travelDevice: string;
     travelProperty: string;
@@ -714,7 +710,6 @@ export interface EditorMessages {
     travelValidationError: string;
     sequenceTitle: string;
     sequenceDesc: string;
-    sequenceChainTitle: string;
     sequenceEmpty: string;
     sequenceHealthy: string;
     sequenceQuickClearAfter: string;
@@ -732,7 +727,6 @@ export interface EditorMessages {
     processTraceStop: string;
     processTraceBroken: string;
     processTraceLimit: string;
-    processTraceFailed: string;
     auditReadyTitle: string;
     auditReadyDesc: string;
     auditBlockedTitle: string;

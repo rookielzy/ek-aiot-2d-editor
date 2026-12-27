@@ -26,7 +26,7 @@ export type CopyOptions = {
   merge?: "append" | "replace" | "overwrite";
   mapping?: ReadonlyMap<string, string>;
 };
-type CopyIssue = {
+export type CopyIssue = {
   code: "conflict" | "part" | "invalid" | "missing" | "pending" | "type" | "unit" | "enum";
   detail?: string;
 };

@@ -11,15 +11,17 @@ import {
 } from "lucide-react";
 import {
   checkMotionPublish,
+  countMotionOrchestrationIssues,
   listMotionRules,
-  listSequenceOrchestrationItems,
-  listTravelMotionRules,
   projectMotionLibraryWorkbench,
   projectMotionManagerSequenceSteps,
   restoreShellFocus,
   selectionMotionNotice,
   summarizeMotionPublishIssues,
   type MaterialItem,
+  type MotionManagerDataAdapter,
+  type MotionManagerTabId,
+  type OrchestrationJumpTarget,
   type ReadonlyEditorDocument,
 } from "@ek-aiot/2d-editor-core";
 
@@ -39,11 +41,6 @@ import { MotionManagerAuditTab } from "./MotionManagerAuditTab";
 import { MotionManagerLibraryTab } from "./MotionManagerLibraryTab";
 import { MotionManagerOrchestrationTab } from "./MotionManagerOrchestrationTab";
 import { MotionManagerRulesTab, type MotionManagerRulesTabHandle } from "./MotionManagerRulesTab";
-import type {
-  MotionManagerDataAdapter,
-  MotionManagerTabId,
-  OrchestrationJumpTarget,
-} from "./types";
 
 export interface MotionManagerDialogProps {
   open: boolean;
@@ -119,8 +116,19 @@ export function MotionManagerDialog({
     setRefreshTick((n) => n + 1);
   }, []);
 
+  const selectTab = useCallback(
+    (nextTab: MotionManagerTabId) => {
+      setActiveTab(nextTab);
+      if (nextTab === "audit") {
+        triggerRefresh();
+      }
+    },
+    [triggerRefresh],
+  );
+
   useEffect(() => {
     if (open && !wasOpenRef.current) {
+      suppressTriggerRefocusRef.current = false;
       setActiveTab("rules");
       setJumpTarget(null);
       setRefreshTick((n) => n + 1);
@@ -136,7 +144,6 @@ export function MotionManagerDialog({
           restoreShellFocus(triggerEl ?? null, shellEl ?? null);
         });
       }
-      suppressTriggerRefocusRef.current = false;
     }
     wasOpenRef.current = open;
   }, [open, tracingActive, stopActiveTrace, triggerEl, shellEl]);
@@ -183,11 +190,7 @@ export function MotionManagerDialog({
     if (!open) return 0;
     void revision;
     void refreshTick;
-    const brokenTravel = listTravelMotionRules(doc).filter((item) => item.pathMissing).length;
-    const brokenSeq = listSequenceOrchestrationItems(doc, locale).filter(
-      (item) => item.issueSeverity === "error",
-    ).length;
-    return brokenTravel + brokenSeq;
+    return countMotionOrchestrationIssues(doc, locale);
   }, [open, doc, revision, refreshTick, locale]);
 
   const selectionNotice = useMemo(() => {
@@ -295,7 +298,7 @@ export function MotionManagerDialog({
             <Tabs
               value={activeTab}
               className="ek-motion-mgr-tabs"
-              onValueChange={(value) => setActiveTab(value as MotionManagerTabId)}
+              onValueChange={(value) => selectTab(value as MotionManagerTabId)}
             >
               <div className="ek-motion-mgr-tablist-wrap">
                 <TabsList className="ek-motion-mgr-tablist" aria-label={labels.title}>
@@ -303,7 +306,7 @@ export function MotionManagerDialog({
                     value="rules"
                     className="ek-motion-mgr-tab-trigger"
                     data-testid="motion-manager-tab-rules"
-                    onClick={() => setActiveTab("rules")}
+                    onClick={() => selectTab("rules")}
                   >
                     <ListFilter className="size-3.5" aria-hidden="true" />
                     <span>{wb.tabRules}</span>
@@ -314,7 +317,7 @@ export function MotionManagerDialog({
                     value="library"
                     className="ek-motion-mgr-tab-trigger"
                     data-testid="motion-manager-tab-library"
-                    onClick={() => setActiveTab("library")}
+                    onClick={() => selectTab("library")}
                   >
                     <Layers className="size-3.5" aria-hidden="true" />
                     <span>{wb.tabLibrary}</span>
@@ -330,7 +333,7 @@ export function MotionManagerDialog({
                     value="orchestration"
                     className="ek-motion-mgr-tab-trigger"
                     data-testid="motion-manager-tab-orchestration"
-                    onClick={() => setActiveTab("orchestration")}
+                    onClick={() => selectTab("orchestration")}
                   >
                     <GitBranch className="size-3.5" aria-hidden="true" />
                     <span>{wb.tabOrchestration}</span>
@@ -343,7 +346,7 @@ export function MotionManagerDialog({
                     value="audit"
                     className="ek-motion-mgr-tab-trigger"
                     data-testid="motion-manager-tab-audit"
-                    onClick={() => setActiveTab("audit")}
+                    onClick={() => selectTab("audit")}
                   >
                     <ClipboardCheck className="size-3.5" aria-hidden="true" />
                     <span>{wb.tabAudit}</span>
@@ -435,12 +438,13 @@ export function MotionManagerDialog({
           data-testid="motion-trace-floating-bar"
         >
           <span>{wb.processTraceTitle}</span>
-          <button
+          <Button
             ref={stopTraceBtnRef}
             type="button"
+            variant="destructive"
+            size="sm"
             name="stopTrace"
             data-testid="trace-stop-btn"
-            className="ek-ui-button ek-ui-button--destructive ek-ui-button--small"
             onClick={stopActiveTrace}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -452,7 +456,7 @@ export function MotionManagerDialog({
           >
             <Square className="size-3" aria-hidden="true" />
             <span>{wb.processTraceStop}</span>
-          </button>
+          </Button>
         </div>
       ) : null}
     </>

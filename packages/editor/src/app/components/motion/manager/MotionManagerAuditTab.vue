@@ -19,7 +19,7 @@ import {
 import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
-import { formatWorkbenchMessage } from "./types";
+import { formatMessage } from "../../dataSources/dataSourceMessages";
 
 const props = defineProps<{
   doc: ReadonlyEditorDocument;
@@ -41,8 +41,7 @@ const simLabels = computed(() => simulationLabels[runtime.locale]);
 const nodesById = computed(() => new Map(props.doc.nodes.map((node) => [node.id, node])));
 
 function issueCodeLabel(issue: MotionPublishIssue): string {
-  const dict = labels.value as Record<string, string>;
-  return dict[`publish_${issue.code}`] ?? issue.code;
+  return labels.value[`publish_${issue.code}`];
 }
 
 function issueReason(issue: MotionPublishIssue): string {
@@ -97,7 +96,7 @@ function handlePrimaryFix(issue: MotionPublishIssue): void {
           <span>
             {{
               props.summary.errorCount > 0
-                ? formatWorkbenchMessage(wb.auditBlockedTitle, { count: props.summary.errorCount })
+                ? formatMessage(wb.auditBlockedTitle, { count: props.summary.errorCount })
                 : wb.auditReadyTitle
             }}
           </span>

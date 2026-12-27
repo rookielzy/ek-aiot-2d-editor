@@ -7,8 +7,15 @@ import type { EditorDocument, MaterialItem, NodeInstance } from "../../types/sch
 import { registerMotionEffect } from "../customEffect";
 import { inspectMotion } from "../motionDiagnostics";
 import {
+  areCopyPlanRowsEqual,
+  buildRedirectedEventRules,
+  clearSequenceStepPredecessor,
   collectMotionManagerFilterOptions,
   collectSelectionRebindGroups,
+  countMotionManagerTriggerIssues,
+  countMotionOrchestrationIssues,
+  decodeEventRedirectValue,
+  encodeEventRedirectValue,
   filterMotionManagerRows,
   filterMotionManagerSequenceSteps,
   groupMotionManagerRows,
@@ -2055,5 +2062,44 @@ describe("motionWorkbenchState pure helpers (Phase 2-4 extraction)", () => {
     expect(auditSummary.errorCount).toBe(1);
     expect(auditSummary.warningCount).toBe(1);
     expect(auditSummary.totalCount).toBe(2);
+
+    // Core workbench pure helpers
+    expect(countMotionManagerTriggerIssues(doc)).toBe(2);
+    expect(countMotionOrchestrationIssues(doc, "zh")).toBe(2);
+
+    const cleared = clearSequenceStepPredecessor(pump.sequence!);
+    expect(cleared.after).toBeUndefined();
+    expect(cleared.relation).toBeUndefined();
+    expect(cleared.duration).toBe(1000);
+    expect(cleared.inputs).toHaveLength(1);
+
+    const encodedNode = encodeEventRedirectValue({ sourceId: "n2" });
+    expect(decodeEventRedirectValue(encodedNode)).toEqual({ sourceId: "n2" });
+    const encodedRule = encodeEventRedirectValue({ sourceId: "n2", sourceRuleId: "ev-2" });
+    expect(decodeEventRedirectValue(encodedRule)).toEqual({
+      sourceId: "n2",
+      sourceRuleId: "ev-2",
+    });
+    expect(decodeEventRedirectValue("invalid-json")).toBeNull();
+    expect(decodeEventRedirectValue('["not","object"]')).toBeNull();
+    expect(decodeEventRedirectValue('{"sourceId":123}')).toBeNull();
+
+    const redirected = buildRedirectedEventRules(pump.motion!.events!, "focus-1", {
+      sourceId: "pipe-1",
+    });
+    expect(redirected.find((rule) => rule.id === "focus-1")?.sourceId).toBe("pipe-1");
+
+    expect(
+      areCopyPlanRowsEqual(
+        [{ id: "a", name: "A", issues: [{ code: "missing", detail: "rpm" }] }],
+        [{ id: "a", name: "A", issues: [{ code: "missing", detail: "rpm" }] }],
+      ),
+    ).toBe(true);
+    expect(
+      areCopyPlanRowsEqual(
+        [{ id: "a", name: "A", issues: [{ code: "missing", detail: "rpm" }] }],
+        [{ id: "a", name: "A", issues: [] }],
+      ),
+    ).toBe(false);
   });
 });

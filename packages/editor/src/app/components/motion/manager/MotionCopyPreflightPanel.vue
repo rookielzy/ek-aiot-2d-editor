@@ -2,9 +2,12 @@
 import { computed, ref, watch } from "vue";
 import { AlertTriangle, CheckCircle2, Copy, RefreshCw, X } from "@lucide/vue";
 import {
+  areCopyPlanRowsEqual,
   planMotionCopy,
   planMotionEntry,
+  type CopyIssue,
   type CopyOptions,
+  type CopyWizardRequest,
   type DeviceLookup,
   type DocumentCommand,
   type DocumentCommandExecutionResult,
@@ -24,7 +27,6 @@ import {
   SelectValue,
 } from "../../../../components/ui/select";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
-import type { CopyWizardRequest } from "./types";
 
 const props = defineProps<{
   request: CopyWizardRequest;
@@ -193,8 +195,19 @@ function handleKeepPreviousChange(checked: boolean | "indeterminate"): void {
   }
 }
 
+watch(mode, () => {
+  mappingDirty.value = false;
+  feedbackMessage.value = "";
+});
+
 const canConfirm = computed(() => {
-  if (!props.editable || !planResult.value || mappingDirty.value) return false;
+  if (!props.editable || !planResult.value) return false;
+  const remapPending =
+    isCopy.value &&
+    mode.value === "adapt" &&
+    planResult.value.local.length > 0 &&
+    mappingDirty.value;
+  if (remapPending) return false;
   if (selectedIds.value.length === 0) return false;
   if (
     isPublish.value &&
@@ -206,10 +219,34 @@ const canConfirm = computed(() => {
   return true;
 });
 
-function formatIssue(issue: { code: string; detail?: string }): string {
-  const dict = labels.value as Record<string, string>;
-  const codeKey = issue.code === "type" ? "mismatch" : issue.code;
-  const label = dict[codeKey] ?? issue.code;
+function formatIssue(issue: CopyIssue): string {
+  let label: string;
+  switch (issue.code) {
+    case "type":
+      label = labels.value.mismatch;
+      break;
+    case "conflict":
+      label = labels.value.conflict;
+      break;
+    case "part":
+      label = labels.value.part;
+      break;
+    case "invalid":
+      label = labels.value.invalid;
+      break;
+    case "missing":
+      label = labels.value.missing;
+      break;
+    case "pending":
+      label = labels.value.pending;
+      break;
+    case "unit":
+      label = labels.value.unit;
+      break;
+    case "enum":
+      label = labels.value.enum;
+      break;
+  }
   return [label, issue.detail].filter(Boolean).join(" ");
 }
 
@@ -217,7 +254,7 @@ function handleConfirm(): void {
   if (!canConfirm.value || !planResult.value) return;
   const ids = [...selectedIds.value];
   const freshPlan = buildCurrentPlan();
-  if (JSON.stringify(freshPlan.rows) !== JSON.stringify(planResult.value.rows)) {
+  if (!areCopyPlanRowsEqual(freshPlan.rows, planResult.value.rows)) {
     feedbackMessage.value = labels.value.failed;
     return;
   }

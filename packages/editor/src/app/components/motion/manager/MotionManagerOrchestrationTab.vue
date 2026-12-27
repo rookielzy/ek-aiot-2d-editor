@@ -18,6 +18,7 @@ import {
   buildSceneEventRules,
   buildSequenceStep,
   buildTravelRule,
+  clearSequenceStepPredecessor,
   createSceneEventDraft,
   createSequenceStepDraft,
   createSetMotionEventsCommand,
@@ -38,6 +39,8 @@ import {
   sequenceTargets,
   simulationLabels,
   traceLimits,
+  type MotionManagerDataAdapter,
+  type OrchestrationJumpTarget,
   type ReadonlyEditorDocument,
   type SceneEventDraft,
   type SceneEventEffectKind,
@@ -45,7 +48,6 @@ import {
   type SceneTransitionTarget,
   type SequenceOrchestrationItem,
   type SequenceRelationKind,
-  type SequenceStep,
   type SequenceStepDraft,
   type TravelDraft,
 } from "@ek-aiot/2d-editor-core";
@@ -63,11 +65,7 @@ import {
 } from "../../../../components/ui/select";
 import { Switch } from "../../../../components/ui/switch";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
-import {
-  formatWorkbenchMessage,
-  type MotionManagerDataAdapter,
-  type OrchestrationJumpTarget,
-} from "./types";
+import { formatMessage } from "../../dataSources/dataSourceMessages";
 
 const SEQUENCE_RELATIONS: readonly SequenceRelationKind[] = [
   "same",
@@ -384,24 +382,9 @@ function removeSequenceStep(nodeId: string): void {
 
 function quickClearPredecessor(item: SequenceOrchestrationItem): void {
   if (!props.editable || !item.canClearPredecessor) return;
-  const cleanedStep: SequenceStep = {
-    ...(item.step.groups ? { groups: [...item.step.groups] } : {}),
-    duration: item.step.duration,
-    ...(item.step.delay !== undefined ? { delay: item.step.delay } : {}),
-    ...(item.step.cycles !== undefined ? { cycles: item.step.cycles } : {}),
-    inputs: item.step.inputs.map(({ keyframes, ...rest }) => ({
-      ...rest,
-      ...(keyframes
-        ? {
-            keyframes: keyframes.map((kf) => ({
-              ...kf,
-              ...(typeof kf.easing === "object" ? { easing: { ...kf.easing } } : {}),
-            })),
-          }
-        : {}),
-    })),
-  };
-  props.adapter.executeCommand(createSetSequenceStepCommand(item.nodeId, cleanedStep));
+  props.adapter.executeCommand(
+    createSetSequenceStepCommand(item.nodeId, clearSequenceStepPredecessor(item.step)),
+  );
   emit("refresh");
 }
 
@@ -463,12 +446,12 @@ const tracePlan = computed(() => planProcessTrace(props.doc, traceChosen.value))
 const traceStatusText = computed(() => {
   if (traceFeedback.value) return traceFeedback.value;
   if (traceChosen.value.length > 0 && "brokenAt" in tracePlan.value) {
-    return formatWorkbenchMessage(wb.value.processTraceBroken, {
+    return formatMessage(wb.value.processTraceBroken, {
       step: tracePlan.value.brokenAt + 1,
     });
   }
   if (traceChosen.value.length === traceLimits.steps && "routes" in tracePlan.value) {
-    return formatWorkbenchMessage(wb.value.processTraceLimit, { limit: traceLimits.steps });
+    return formatMessage(wb.value.processTraceLimit, { limit: traceLimits.steps });
   }
   return "";
 });
@@ -944,7 +927,7 @@ function playTrace(): void {
               <Badge :variant="item.pathMissing ? 'error' : 'live'">
                 {{
                   item.pathMissing
-                    ? formatWorkbenchMessage(wb.travelMissingPath, { id: item.travel.pathId })
+                    ? formatMessage(wb.travelMissingPath, { id: item.travel.pathId })
                     : (item.pathName ?? item.travel.pathId)
                 }}
               </Badge>
@@ -978,7 +961,7 @@ function playTrace(): void {
         >
           <AlertCircle class="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            {{ formatWorkbenchMessage(wb.travelMissingPathHint, { id: missingPriorPathId }) }}
+            {{ formatMessage(wb.travelMissingPathHint, { id: missingPriorPathId }) }}
           </span>
         </div>
 
@@ -1022,16 +1005,14 @@ function playTrace(): void {
                 <SelectValue
                   :placeholder="
                     missingPriorPathId
-                      ? formatWorkbenchMessage(wb.travelMissingPath, { id: missingPriorPathId })
+                      ? formatMessage(wb.travelMissingPath, { id: missingPriorPathId })
                       : wb.travelNoPaths
                   "
                 />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem v-if="travelDraft.pathMissing" :value="EMPTY_SELECT_VALUE">
-                  {{
-                    formatWorkbenchMessage(wb.travelMissingPath, { id: missingPriorPathId || "—" })
-                  }}
+                  {{ formatMessage(wb.travelMissingPath, { id: missingPriorPathId || "—" }) }}
                 </SelectItem>
                 <SelectItem
                   v-for="pathNode in travelOptions.pathNodes"

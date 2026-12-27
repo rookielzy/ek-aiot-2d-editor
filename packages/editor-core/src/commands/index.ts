@@ -257,6 +257,7 @@ export {
   projectMotionLibraryWorkbench,
   detachMotionTemplate,
   planMotionCopy,
+  type CopyIssue,
   type CopyOptions,
   type DeviceLookup,
   type MotionLibraryEntryProjection,

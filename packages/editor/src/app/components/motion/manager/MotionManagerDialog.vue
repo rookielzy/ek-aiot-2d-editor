@@ -12,15 +12,17 @@ import {
 } from "@lucide/vue";
 import {
   checkMotionPublish,
+  countMotionOrchestrationIssues,
   listMotionRules,
-  listSequenceOrchestrationItems,
-  listTravelMotionRules,
   projectMotionLibraryWorkbench,
   projectMotionManagerSequenceSteps,
   restoreShellFocus,
   selectionMotionNotice,
   summarizeMotionPublishIssues,
   type MaterialItem,
+  type MotionManagerDataAdapter,
+  type MotionManagerTabId,
+  type OrchestrationJumpTarget,
   type ReadonlyEditorDocument,
 } from "@ek-aiot/2d-editor-core";
 
@@ -40,11 +42,6 @@ import MotionManagerLibraryTab from "./MotionManagerLibraryTab.vue";
 import MotionManagerOrchestrationTab from "./MotionManagerOrchestrationTab.vue";
 import MotionManagerPortalScope from "./MotionManagerPortalScope.vue";
 import MotionManagerRulesTab from "./MotionManagerRulesTab.vue";
-import type {
-  MotionManagerDataAdapter,
-  MotionManagerTabId,
-  OrchestrationJumpTarget,
-} from "./types";
 
 const props = defineProps<{
   open: boolean;
@@ -75,7 +72,7 @@ const suppressTriggerRefocus = ref(false);
 
 // Process trace floating playback state (bridge until Ticket 08)
 const tracingActive = ref(false);
-const stopTraceBtnRef = ref<HTMLButtonElement | null>(null);
+const stopTraceWrapRef = ref<HTMLElement | null>(null);
 let cancelActiveTrace: (() => void) | null = null;
 
 function stopActiveTrace(): void {
@@ -147,11 +144,7 @@ const orchestrationIssueCount = computed(() => {
   if (!props.open) return 0;
   void props.revision;
   void refreshTick.value;
-  const brokenTravel = listTravelMotionRules(props.doc).filter((item) => item.pathMissing).length;
-  const brokenSeq = listSequenceOrchestrationItems(props.doc, runtime.locale).filter(
-    (item) => item.issueSeverity === "error",
-  ).length;
-  return brokenTravel + brokenSeq;
+  return countMotionOrchestrationIssues(props.doc, runtime.locale);
 });
 
 const selectionNotice = computed(() => {
@@ -164,6 +157,7 @@ watch(
   () => props.open,
   (isOpen, wasOpen) => {
     if (isOpen) {
+      suppressTriggerRefocus.value = false;
       activeTab.value = "rules";
       jumpTarget.value = null;
       refreshTick.value += 1;
@@ -179,10 +173,16 @@ watch(
           restoreShellFocus(props.triggerEl ?? null, props.shellEl ?? null);
         });
       }
-      suppressTriggerRefocus.value = false;
     }
   },
 );
+
+function selectTab(nextTab: MotionManagerTabId): void {
+  activeTab.value = nextTab;
+  if (nextTab === "audit") {
+    triggerRefresh();
+  }
+}
 
 function handleDialogOpenChange(nextOpen: boolean): void {
   if (!nextOpen) {
@@ -215,7 +215,7 @@ function handleStartTrace(connectionIds: string[], dwellMs: number): void {
   suppressTriggerRefocus.value = true;
   emit("update:open", false);
   void nextTick(() => {
-    stopTraceBtnRef.value?.focus();
+    stopTraceWrapRef.value?.querySelector<HTMLButtonElement>("button")?.focus();
   });
 }
 
@@ -287,7 +287,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
         <Tabs
           :model-value="activeTab"
           class="ek-motion-mgr-tabs"
-          @update:model-value="activeTab = String($event) as MotionManagerTabId"
+          @update:model-value="selectTab(String($event) as MotionManagerTabId)"
         >
           <div class="ek-motion-mgr-tablist-wrap">
             <TabsList class="ek-motion-mgr-tablist" :aria-label="labels.title">
@@ -295,7 +295,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
                 value="rules"
                 class="ek-motion-mgr-tab-trigger"
                 data-testid="motion-manager-tab-rules"
-                @click="activeTab = 'rules'"
+                @click="selectTab('rules')"
               >
                 <ListFilter class="size-3.5" aria-hidden="true" />
                 <span>{{ wb.tabRules }}</span>
@@ -306,7 +306,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
                 value="library"
                 class="ek-motion-mgr-tab-trigger"
                 data-testid="motion-manager-tab-library"
-                @click="activeTab = 'library'"
+                @click="selectTab('library')"
               >
                 <Layers class="size-3.5" aria-hidden="true" />
                 <span>{{ wb.tabLibrary }}</span>
@@ -322,7 +322,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
                 value="orchestration"
                 class="ek-motion-mgr-tab-trigger"
                 data-testid="motion-manager-tab-orchestration"
-                @click="activeTab = 'orchestration'"
+                @click="selectTab('orchestration')"
               >
                 <GitBranch class="size-3.5" aria-hidden="true" />
                 <span>{{ wb.tabOrchestration }}</span>
@@ -335,7 +335,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
                 value="audit"
                 class="ek-motion-mgr-tab-trigger"
                 data-testid="motion-manager-tab-audit"
-                @click="activeTab = 'audit'"
+                @click="selectTab('audit')"
               >
                 <ClipboardCheck class="size-3.5" aria-hidden="true" />
                 <span>{{ wb.tabAudit }}</span>
@@ -419,22 +419,23 @@ function handleDialogKeydown(event: KeyboardEvent): void {
   <!-- Lightweight floating stop pill while Process Trace is playing on canvas -->
   <div
     v-if="tracingActive"
+    ref="stopTraceWrapRef"
     class="ek-motion-mgr-trace-floating"
     role="status"
     data-testid="motion-trace-floating-bar"
   >
     <span>{{ wb.processTraceTitle }}</span>
-    <button
-      ref="stopTraceBtnRef"
+    <Button
       type="button"
+      variant="destructive"
+      size="sm"
       name="stopTrace"
       data-testid="trace-stop-btn"
-      class="ek-ui-button ek-ui-button--destructive ek-ui-button--small"
       @click="stopActiveTrace"
       @keydown.esc.stop.prevent="stopActiveTrace"
     >
       <Square class="size-3" aria-hidden="true" />
       <span>{{ wb.processTraceStop }}</span>
-    </button>
+    </Button>
   </div>
 </template>

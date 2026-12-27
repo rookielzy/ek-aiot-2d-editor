@@ -1,52 +1,50 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
-  Activity,
   AlertTriangle,
   BookmarkPlus,
   Compass,
   Copy,
   Crosshair,
-  Gauge,
   Link2,
   Loader2,
   MoreHorizontal,
-  Move,
-  Palette,
   Play,
   Power,
   PowerOff,
   RefreshCw,
-  RotateCw,
-  Route,
   Save,
   Search,
-  Sparkles,
   Trash2,
-  Waves,
-  Wrench,
   X,
   Zap,
 } from "@lucide/vue";
 import {
+  buildRedirectedEventRules,
   collectMotionManagerFilterOptions,
   collectSelectionRebindGroups,
   createSetMotionEventsCommand,
   createSetNodeDeviceBindingCommand,
+  decodeEventRedirectValue,
   decodeSelectValue,
   EMPTY_SELECT_VALUE,
+  encodeEventRedirectValue,
   encodeSelectValue,
   filterMotionManagerRows,
   filterMotionManagerSequenceSteps,
   formatMotionPath,
+  getMotionManagerKindLabel,
   groupMotionManagerRows,
   listEventRedirectCandidates,
+  motionRowBadgeVariant,
   resolveMotionManagerBatchScope,
   saveMotionEntry,
   summarizeMotionManagerRows,
+  type CopyWizardRequest,
   type DataDeviceListItem,
   type MaterialItem,
   type MotionBatchAction,
+  type MotionManagerDataAdapter,
   type MotionManagerFilterState,
   type MotionManagerGroupBy,
   type MotionManagerKindFilter,
@@ -70,13 +68,9 @@ import {
   SelectValue,
 } from "../../../../components/ui/select";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
+import { formatMessage } from "../../dataSources/dataSourceMessages";
+import { resolveMotionSlotIcon } from "../../panels/motion/motionUiHelpers";
 import MotionCopyPreflightPanel from "./MotionCopyPreflightPanel.vue";
-import {
-  formatWorkbenchMessage,
-  motionRowBadgeVariant,
-  type CopyWizardRequest,
-  type MotionManagerDataAdapter,
-} from "./types";
 
 const props = defineProps<{
   doc: ReadonlyEditorDocument;
@@ -239,54 +233,96 @@ const rebindGroups = computed(() => {
 const nodesById = computed(() => new Map(props.doc.nodes.map((node) => [node.id, node])));
 
 function kindLabel(kind: MotionRow["kind"]): string {
-  const dict = labels.value as Record<string, string>;
-  return dict[kind] ?? kind;
+  switch (kind) {
+    case "rotation":
+      return labels.value.rotation;
+    case "styles":
+      return labels.value.styles;
+    case "events":
+      return labels.value.events;
+    case "flow":
+      return labels.value.flow;
+    case "mechanical":
+      return labels.value.mechanical;
+    case "rangeFill":
+      return labels.value.rangeFill;
+    case "transform":
+      return labels.value.transform;
+    case "travel":
+      return labels.value.travel;
+    case "trace":
+      return labels.value.trace;
+    case "emphasis":
+      return labels.value.emphasis;
+    case "custom":
+      return getMotionManagerKindLabel("custom", runtime.locale);
+  }
 }
 
 function batchActionLabel(action: MotionBatchAction): string {
-  const dict = labels.value as Record<string, string>;
-  return dict[action] ?? action;
+  switch (action) {
+    case "enable":
+      return labels.value.enable;
+    case "disable":
+      return labels.value.disable;
+    case "delete":
+      return labels.value.delete;
+  }
 }
 
 function groupByLabel(group: MotionManagerGroupBy): string {
-  const dict = labels.value as Record<string, string>;
-  return dict[group] ?? group;
+  switch (group) {
+    case "object":
+      return labels.value.object;
+    case "layer":
+      return labels.value.layer;
+    case "devices":
+      return labels.value.devices;
+    case "fields":
+      return labels.value.fields;
+    case "":
+      return "";
+  }
+}
+
+function rowStatusText(status: MotionRow["status"]): string {
+  switch (status) {
+    case "active":
+      return labels.value.active;
+    case "enabled":
+      return labels.value.enabled;
+    case "disabled":
+      return labels.value.disabled;
+    case "pending":
+      return labels.value.pending;
+    case "error":
+      return labels.value.error;
+  }
+}
+
+function playbackText(playback: string): string {
+  switch (playback) {
+    case "active":
+      return labels.value.active;
+    case "enabled":
+      return labels.value.enabled;
+    case "disabled":
+      return labels.value.disabled;
+    case "pending":
+      return labels.value.pending;
+    case "error":
+      return labels.value.error;
+    default:
+      return playback;
+  }
 }
 
 function statusLabel(row: MotionRow): string {
-  const dict = labels.value as Record<string, string>;
-  const base = dict[row.status] ?? row.status;
+  const base = rowStatusText(row.status);
   if (row.playback && row.playback !== row.status) {
-    return `${base} · ${dict[row.playback] ?? row.playback}`;
+    return `${base} · ${playbackText(row.playback)}`;
   }
   return base;
-}
-
-function kindIcon(kind: MotionRow["kind"]) {
-  switch (kind) {
-    case "rotation":
-      return RotateCw;
-    case "styles":
-      return Palette;
-    case "rangeFill":
-      return Gauge;
-    case "mechanical":
-      return Wrench;
-    case "transform":
-      return Move;
-    case "emphasis":
-      return Sparkles;
-    case "travel":
-      return Compass;
-    case "trace":
-      return Route;
-    case "events":
-      return Zap;
-    case "flow":
-      return Waves;
-    default:
-      return Activity;
-  }
 }
 
 function getRowEventRule(row: MotionRow) {
@@ -499,22 +535,13 @@ function openRedirectSource(row: MotionRow): void {
 function confirmRedirectSource(): void {
   const panel = activeSubPanel.value;
   if (!props.editable || !panel || panel.kind !== "redirect" || !redirectSelection.value) return;
+  const decoded = decodeEventRedirectValue(redirectSelection.value);
+  if (!decoded) return;
   const node = nodesById.value.get(panel.row.nodeId);
   const rules = node?.motion?.events;
-  const targetRule = rules?.find((item) => item.id === panel.row.eventId);
-  if (!rules || !targetRule) return;
-  const [sourceId, sourceRuleId] = targetRule.sourceRuleId
-    ? (JSON.parse(redirectSelection.value) as [string, string])
-    : [redirectSelection.value, undefined];
-  const nextRules = rules.map((item) =>
-    item.id === targetRule.id
-      ? {
-          ...item,
-          sourceId,
-          ...(sourceRuleId ? { sourceRuleId } : {}),
-        }
-      : { ...item },
-  );
+  const eventId = panel.row.eventId;
+  if (!rules || !eventId) return;
+  const nextRules = buildRedirectedEventRules(rules, eventId, decoded);
   const status = props.adapter.executeCommand(
     createSetMotionEventsCommand(panel.row.nodeId, nextRules),
   );
@@ -746,7 +773,7 @@ defineExpose({ focusSearch });
         <div class="ek-motion-mgr-subpanel-title">
           <span>
             {{
-              formatWorkbenchMessage(wb.batchConfirmTitle, {
+              formatMessage(wb.batchConfirmTitle, {
                 action: batchActionLabel(activeSubPanel.action),
                 count: activeSubPanel.rows.length,
               })
@@ -807,7 +834,7 @@ defineExpose({ focusSearch });
         <div>
           <div class="font-medium">
             {{
-              formatWorkbenchMessage(wb.rebindAffectedNodes, {
+              formatMessage(wb.rebindAffectedNodes, {
                 count: activeSubPanel.group.nodeIds.length,
               })
             }}: {{ activeSubPanel.group.nodeIds.join(", ") }}
@@ -1007,11 +1034,7 @@ defineExpose({ focusSearch });
                   ? `${candidate.sourceId}:${candidate.sourceRuleId}`
                   : candidate.sourceId
               "
-              :value="
-                candidate.sourceRuleId
-                  ? JSON.stringify([candidate.sourceId, candidate.sourceRuleId])
-                  : candidate.sourceId
-              "
+              :value="encodeEventRedirectValue(candidate)"
             >
               {{ candidate.label }}
             </SelectItem>
@@ -1129,7 +1152,7 @@ defineExpose({ focusSearch });
         <div class="text-right">{{ wb.colActions }}</div>
       </div>
 
-      <template v-for="group in groupedRows" :key="group.key || '__ungrouped__'">
+      <div v-for="group in groupedRows" :key="group.key || '__ungrouped__'">
         <div v-if="groupBy" class="ek-motion-mgr-group-heading">
           <span> {{ groupByLabel(groupBy) }} · {{ group.label || "—" }} </span>
           <Badge variant="outline">{{ group.rows.length }}</Badge>
@@ -1137,7 +1160,7 @@ defineExpose({ focusSearch });
 
         <div
           v-for="row in group.rows"
-          :key="row.key"
+          :key="`${group.key}::${row.key}`"
           class="ek-motion-mgr-row"
           :data-selected="selectedKeys.includes(row.key) ? 'true' : undefined"
           :data-testid="`motion-rule-row-${row.nodeId}-${row.kind}`"
@@ -1161,7 +1184,11 @@ defineExpose({ focusSearch });
           <!-- Motion Kind Icon & Detail -->
           <div class="ek-motion-mgr-cell">
             <span class="ek-motion-mgr-cell-inline">
-              <component :is="kindIcon(row.kind)" class="size-3.5 shrink-0" aria-hidden="true" />
+              <component
+                :is="resolveMotionSlotIcon(row.kind)"
+                class="size-3.5 shrink-0"
+                aria-hidden="true"
+              />
               <span class="ek-motion-mgr-cell-primary">{{ kindLabel(row.kind) }}</span>
             </span>
             <span v-if="row.detail" class="ek-motion-mgr-cell-meta" :title="row.detail">
@@ -1313,7 +1340,7 @@ defineExpose({ focusSearch });
             </Popover>
           </div>
         </div>
-      </template>
+      </div>
     </div>
 
     <!-- Floating Sticky Batch Action Bar -->
@@ -1324,7 +1351,7 @@ defineExpose({ focusSearch });
     >
       <div class="flex items-center gap-2">
         <Badge variant="default">
-          {{ formatWorkbenchMessage(wb.selectedCount, { count: selectedKeys.length }) }}
+          {{ formatMessage(wb.selectedCount, { count: selectedKeys.length }) }}
         </Badge>
         <Button type="button" variant="ghost" size="sm" @click="selectedKeys = []">
           {{ wb.clearSelection }}

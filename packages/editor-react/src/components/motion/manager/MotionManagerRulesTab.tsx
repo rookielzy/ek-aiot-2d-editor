@@ -1,51 +1,49 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef } from "react";
 import {
-  Activity,
   AlertTriangle,
   BookmarkPlus,
   Compass,
   Copy,
   Crosshair,
-  Gauge,
   Link2,
   Loader2,
   MoreHorizontal,
-  Move,
-  Palette,
   Play,
   Power,
   PowerOff,
   RefreshCw,
-  RotateCw,
-  Route,
   Save,
   Search,
-  Sparkles,
   Trash2,
-  Waves,
-  Wrench,
   X,
   Zap,
 } from "lucide-react";
 import {
+  buildRedirectedEventRules,
   collectMotionManagerFilterOptions,
   collectSelectionRebindGroups,
   createSetMotionEventsCommand,
   createSetNodeDeviceBindingCommand,
+  decodeEventRedirectValue,
   decodeSelectValue,
   EMPTY_SELECT_VALUE,
+  encodeEventRedirectValue,
   encodeSelectValue,
   filterMotionManagerRows,
   filterMotionManagerSequenceSteps,
   formatMotionPath,
+  getMotionManagerKindLabel,
   groupMotionManagerRows,
   listEventRedirectCandidates,
+  motionRowBadgeVariant,
   resolveMotionManagerBatchScope,
   saveMotionEntry,
   summarizeMotionManagerRows,
+  type CopyWizardRequest,
   type DataDeviceListItem,
   type MaterialItem,
   type MotionBatchAction,
+  type MotionManagerDataAdapter,
   type MotionManagerFilterState,
   type MotionManagerGroupBy,
   type MotionManagerKindFilter,
@@ -56,20 +54,19 @@ import {
   type SelectionRebindGroup,
 } from "@ek-aiot/2d-editor-core";
 
-import type { ReactEditorLocale, ReactEditorMessages } from "../../../i18n/messages";
+import {
+  formatMessage,
+  type ReactEditorLocale,
+  type ReactEditorMessages,
+} from "../../../i18n/messages";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Checkbox, type CheckedState } from "../../ui/checkbox";
 import { Input } from "../../ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
+import { resolveMotionSlotIcon } from "../../panels/motion/motionUiHelpers";
 import { MotionCopyPreflightPanel } from "./MotionCopyPreflightPanel";
-import {
-  formatWorkbenchMessage,
-  motionRowBadgeVariant,
-  type CopyWizardRequest,
-  type MotionManagerDataAdapter,
-} from "./types";
 
 export interface MotionManagerRulesTabHandle {
   focusSearch: () => void;
@@ -106,33 +103,6 @@ type ActiveSubPanel =
       readonly entryKind: "preset" | "template";
     }
   | { readonly kind: "redirect"; readonly row: MotionRow };
-
-function renderKindIcon(kind: MotionRow["kind"]) {
-  switch (kind) {
-    case "rotation":
-      return <RotateCw className="size-3.5 shrink-0" aria-hidden="true" />;
-    case "styles":
-      return <Palette className="size-3.5 shrink-0" aria-hidden="true" />;
-    case "rangeFill":
-      return <Gauge className="size-3.5 shrink-0" aria-hidden="true" />;
-    case "mechanical":
-      return <Wrench className="size-3.5 shrink-0" aria-hidden="true" />;
-    case "transform":
-      return <Move className="size-3.5 shrink-0" aria-hidden="true" />;
-    case "emphasis":
-      return <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />;
-    case "travel":
-      return <Compass className="size-3.5 shrink-0" aria-hidden="true" />;
-    case "trace":
-      return <Route className="size-3.5 shrink-0" aria-hidden="true" />;
-    case "events":
-      return <Zap className="size-3.5 shrink-0" aria-hidden="true" />;
-    case "flow":
-      return <Waves className="size-3.5 shrink-0" aria-hidden="true" />;
-    default:
-      return <Activity className="size-3.5 shrink-0" aria-hidden="true" />;
-  }
-}
 
 export const MotionManagerRulesTab = forwardRef<
   MotionManagerRulesTabHandle,
@@ -278,15 +248,94 @@ export const MotionManagerRulesTab = forwardRef<
   const nodesById = useMemo(() => new Map(doc.nodes.map((node) => [node.id, node])), [doc.nodes]);
 
   const kindLabel = (kind: MotionRow["kind"]): string => {
-    const dict = labels as Record<string, string>;
-    return dict[kind] ?? kind;
+    switch (kind) {
+      case "rotation":
+        return labels.rotation;
+      case "styles":
+        return labels.styles;
+      case "events":
+        return labels.events;
+      case "flow":
+        return labels.flow;
+      case "mechanical":
+        return labels.mechanical;
+      case "rangeFill":
+        return labels.rangeFill;
+      case "transform":
+        return labels.transform;
+      case "travel":
+        return labels.travel;
+      case "trace":
+        return labels.trace;
+      case "emphasis":
+        return labels.emphasis;
+      case "custom":
+        return getMotionManagerKindLabel("custom", locale);
+    }
+  };
+
+  const batchActionLabel = (action: MotionBatchAction): string => {
+    switch (action) {
+      case "enable":
+        return labels.enable;
+      case "disable":
+        return labels.disable;
+      case "delete":
+        return labels.delete;
+    }
+  };
+
+  const groupByLabel = (group: MotionManagerGroupBy): string => {
+    switch (group) {
+      case "object":
+        return labels.object;
+      case "layer":
+        return labels.layer;
+      case "devices":
+        return labels.devices;
+      case "fields":
+        return labels.fields;
+      case "":
+        return "";
+    }
+  };
+
+  const rowStatusText = (status: MotionRow["status"]): string => {
+    switch (status) {
+      case "active":
+        return labels.active;
+      case "enabled":
+        return labels.enabled;
+      case "disabled":
+        return labels.disabled;
+      case "pending":
+        return labels.pending;
+      case "error":
+        return labels.error;
+    }
+  };
+
+  const playbackText = (playback: string): string => {
+    switch (playback) {
+      case "active":
+        return labels.active;
+      case "enabled":
+        return labels.enabled;
+      case "disabled":
+        return labels.disabled;
+      case "pending":
+        return labels.pending;
+      case "error":
+        return labels.error;
+      default:
+        return playback;
+    }
   };
 
   const statusLabel = (row: MotionRow): string => {
-    const dict = labels as Record<string, string>;
-    const base = dict[row.status] ?? row.status;
+    const base = rowStatusText(row.status);
     if (row.playback && row.playback !== row.status) {
-      return `${base} · ${dict[row.playback] ?? row.playback}`;
+      return `${base} · ${playbackText(row.playback)}`;
     }
     return base;
   };
@@ -468,18 +517,14 @@ export const MotionManagerRulesTab = forwardRef<
     if (!editable || !activeSubPanel || activeSubPanel.kind !== "redirect" || !redirectSelection) {
       return;
     }
+    const target = decodeEventRedirectValue(redirectSelection);
+    if (!target) return;
     const node = nodesById.get(activeSubPanel.row.nodeId);
     const rules = node?.motion?.events;
-    const targetRule = rules?.find((item) => item.id === activeSubPanel.row.eventId);
-    if (!rules || !targetRule) return;
-    const [sourceId, sourceRuleId] = targetRule.sourceRuleId
-      ? (JSON.parse(redirectSelection) as [string, string])
-      : [redirectSelection, undefined];
-    const nextRules = rules.map((item) =>
-      item.id === targetRule.id
-        ? { ...item, sourceId, ...(sourceRuleId ? { sourceRuleId } : {}) }
-        : { ...item },
-    );
+    const eventId = activeSubPanel.row.eventId;
+    if (!rules || !eventId) return;
+    const nextRules = buildRedirectedEventRules(rules, eventId, target);
+    if (!nextRules) return;
     const status = adapter.executeCommand(
       createSetMotionEventsCommand(activeSubPanel.row.nodeId, nextRules),
     );
@@ -688,10 +733,8 @@ export const MotionManagerRulesTab = forwardRef<
           <div className="ek-motion-mgr-subpanel-head">
             <div className="ek-motion-mgr-subpanel-title">
               <span>
-                {formatWorkbenchMessage(wb.batchConfirmTitle, {
-                  action:
-                    (labels as Record<string, string>)[activeSubPanel.action] ??
-                    activeSubPanel.action,
+                {formatMessage(wb.batchConfirmTitle, {
+                  action: batchActionLabel(activeSubPanel.action),
                   count: activeSubPanel.rows.length,
                 })}
               </span>
@@ -747,7 +790,7 @@ export const MotionManagerRulesTab = forwardRef<
             <AlertTriangle className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <div className="font-medium">
-                {formatWorkbenchMessage(wb.rebindAffectedNodes, {
+                {formatMessage(wb.rebindAffectedNodes, {
                   count: activeSubPanel.group.nodeIds.length,
                 })}
                 : {activeSubPanel.group.nodeIds.join(", ")}
@@ -947,11 +990,8 @@ export const MotionManagerRulesTab = forwardRef<
                   const key = candidate.sourceRuleId
                     ? `${candidate.sourceId}:${candidate.sourceRuleId}`
                     : candidate.sourceId;
-                  const value = candidate.sourceRuleId
-                    ? JSON.stringify([candidate.sourceId, candidate.sourceRuleId])
-                    : candidate.sourceId;
                   return (
-                    <SelectItem key={key} value={value}>
+                    <SelectItem key={key} value={encodeEventRedirectValue(candidate)}>
                       {candidate.label}
                     </SelectItem>
                   );
@@ -1084,7 +1124,7 @@ export const MotionManagerRulesTab = forwardRef<
               {groupBy ? (
                 <div className="ek-motion-mgr-group-heading">
                   <span>
-                    {(labels as Record<string, string>)[groupBy] ?? groupBy} · {group.label || "—"}
+                    {groupByLabel(groupBy)} · {group.label || "—"}
                   </span>
                   <Badge variant="outline">{group.rows.length}</Badge>
                 </div>
@@ -1098,9 +1138,10 @@ export const MotionManagerRulesTab = forwardRef<
                 const extEvent = hasExternalEventSource(row);
                 const eventRule = getRowEventRule(row);
                 const isSelected = selectedKeys.includes(row.key);
+                const KindIcon = resolveMotionSlotIcon(row.kind);
                 return (
                   <div
-                    key={row.key}
+                    key={`${group.key}::${row.key}`}
                     className="ek-motion-mgr-row"
                     data-selected={isSelected ? "true" : undefined}
                     data-testid={`motion-rule-row-${row.nodeId}-${row.kind}`}
@@ -1135,7 +1176,7 @@ export const MotionManagerRulesTab = forwardRef<
 
                     <div className="ek-motion-mgr-cell">
                       <span className="ek-motion-mgr-cell-inline">
-                        {renderKindIcon(row.kind)}
+                        <KindIcon className="size-3.5 shrink-0" aria-hidden="true" />
                         <span className="ek-motion-mgr-cell-primary">{kindLabel(row.kind)}</span>
                       </span>
                       {row.detail ? (
@@ -1293,7 +1334,7 @@ export const MotionManagerRulesTab = forwardRef<
         <div className="ek-motion-mgr-batch-bar" data-testid="motion-manager-batch-bar">
           <div className="flex items-center gap-2">
             <Badge variant="default">
-              {formatWorkbenchMessage(wb.selectedCount, { count: selectedKeys.length })}
+              {formatMessage(wb.selectedCount, { count: selectedKeys.length })}
             </Badge>
             <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedKeys([])}>
               {wb.clearSelection}

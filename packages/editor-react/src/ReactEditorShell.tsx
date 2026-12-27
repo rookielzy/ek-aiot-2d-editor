@@ -6,14 +6,14 @@ import {
 } from "@ek-aiot/2d-editor-core";
 import {
   type ExportPngOptions,
+  countMotionManagerTriggerIssues,
   createMaterialImports,
-  listMotionRules,
   motionRuleKeyToTargetRuleId,
-  planSequence,
   projectSelectionMotionNotice,
   selectionMotionNotice,
   observeMotion,
   type InspectorView,
+  type MotionManagerDataAdapter,
   type MotionSources,
 } from "@ek-aiot/2d-editor-core";
 import {
@@ -121,7 +121,6 @@ import { RightSidebar } from "./components/RightSidebar";
 import { motionAvailable } from "@ek-aiot/2d-editor-core";
 import { CanvasMotionContextMenu } from "./components/CanvasMotionContextMenu";
 import { MotionManagerDialog } from "./components/motion/manager/MotionManagerDialog";
-import type { MotionManagerDataAdapter } from "./components/motion/manager/types";
 import { MotionNavigation } from "./motionNavigation";
 import { useMotionIsolatedPreview } from "./hooks/useMotionIsolatedPreview";
 import { ShellTool } from "./components/ShellTool";
@@ -1186,14 +1185,7 @@ function ReactEditorShellContent({
   );
   const motionIssueBadgeCount = useMemo(() => {
     void snapshot.documentRevision;
-    const rows = listMotionRules(snapshot.document, snapshot.materials);
-    const brokenRules = rows.filter(
-      (row) => row.status === "error" || row.status === "pending",
-    ).length;
-    const brokenSeq = planSequence(snapshot.document).issues.filter(
-      (issue) => issue.error !== "timeoutStop",
-    ).length;
-    return brokenRules + brokenSeq;
+    return countMotionManagerTriggerIssues(snapshot.document, snapshot.materials);
   }, [snapshot.document, snapshot.documentRevision, snapshot.materials]);
   const motionToolbarTooltip = useMemo(() => {
     const parts: string[] = [];
@@ -1213,7 +1205,10 @@ function ReactEditorShellContent({
   const motionManagerAdapter = useMemo<MotionManagerDataAdapter>(
     () => ({
       fetchDevices: (id, signal) => dataService.readDeviceEndpoint?.(id, "deviceList", signal),
-      lookupDevice: (c, d) => dataService.getDeviceRealtime(c, d).device,
+      lookupDevice: (c, d) =>
+        dataService.getDeviceRealtime(c, d).device ??
+        dataService.getEditRealtimeSample(c)?.recordsByDeviceId[d] ??
+        null,
       inspectMotion: (id) => stageRef.current?.inspectMotion?.(id),
       setProcessTrace: stageRef.current?.setProcessTrace,
       getSimulationRows: () => sequenceRows.current ?? [],

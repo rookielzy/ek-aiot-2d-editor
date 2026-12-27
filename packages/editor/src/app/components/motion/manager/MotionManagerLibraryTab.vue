@@ -14,9 +14,11 @@ import {
 import {
   deleteMotionEntry,
   detachMotionTemplate,
+  type CopyWizardRequest,
   type MaterialItem,
   type MotionLibraryEntryProjection,
   type MotionLibraryWorkbenchProjection,
+  type MotionManagerDataAdapter,
   type MotionTemplateReferenceSummary,
   type ReadonlyEditorDocument,
 } from "@ek-aiot/2d-editor-core";
@@ -24,12 +26,8 @@ import {
 import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
+import { formatMessage } from "../../dataSources/dataSourceMessages";
 import MotionCopyPreflightPanel from "./MotionCopyPreflightPanel.vue";
-import {
-  formatWorkbenchMessage,
-  type CopyWizardRequest,
-  type MotionManagerDataAdapter,
-} from "./types";
 
 const props = defineProps<{
   doc: ReadonlyEditorDocument;
@@ -168,7 +166,7 @@ function canPublishFromRef(refItem: MotionTemplateReferenceSummary): boolean {
       <div class="ek-motion-mgr-notice-banner ek-motion-mgr-notice-banner--error">
         <AlertTriangle class="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
         <span>
-          {{ formatWorkbenchMessage(wb.deleteEntryConfirm, { name: pendingDelete.name }) }}
+          {{ formatMessage(wb.deleteEntryConfirm, { name: pendingDelete.name }) }}
         </span>
       </div>
       <div class="ek-motion-mgr-subpanel-actions">
@@ -232,11 +230,11 @@ function canPublishFromRef(refItem: MotionTemplateReferenceSummary): boolean {
                 {{ wb.entryVersionLabel }} {{ shortVersion(item.entry.version) }}
               </Badge>
               <Badge variant="live">
-                {{ formatWorkbenchMessage(wb.entryRefsCount, { count: item.linkedRefs.length }) }}
+                {{ formatMessage(wb.entryRefsCount, { count: item.linkedRefs.length }) }}
               </Badge>
               <Badge v-if="item.conflictRefs.length > 0" variant="pending">
                 {{
-                  formatWorkbenchMessage(wb.entryConflictCount, {
+                  formatMessage(wb.entryConflictCount, {
                     count: item.conflictRefs.length,
                   })
                 }}

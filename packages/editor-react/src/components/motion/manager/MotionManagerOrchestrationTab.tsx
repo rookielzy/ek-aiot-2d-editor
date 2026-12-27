@@ -17,6 +17,7 @@ import {
   buildSceneEventRules,
   buildSequenceStep,
   buildTravelRule,
+  clearSequenceStepPredecessor,
   createSceneEventDraft,
   createSequenceStepDraft,
   createSetMotionEventsCommand,
@@ -37,6 +38,8 @@ import {
   sequenceTargets,
   simulationLabels,
   traceLimits,
+  type MotionManagerDataAdapter,
+  type OrchestrationJumpTarget,
   type ReadonlyEditorDocument,
   type SceneEventDraft,
   type SceneEventEffectKind,
@@ -44,23 +47,21 @@ import {
   type SceneTransitionTarget,
   type SequenceOrchestrationItem,
   type SequenceRelationKind,
-  type SequenceStep,
   type SequenceStepDraft,
   type TravelDraft,
 } from "@ek-aiot/2d-editor-core";
 
-import type { ReactEditorLocale, ReactEditorMessages } from "../../../i18n/messages";
+import {
+  formatMessage,
+  type ReactEditorLocale,
+  type ReactEditorMessages,
+} from "../../../i18n/messages";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { ColorSwatchInput } from "../../ui/color-swatch-input";
 import { Input } from "../../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
 import { Switch } from "../../ui/switch";
-import {
-  formatWorkbenchMessage,
-  type MotionManagerDataAdapter,
-  type OrchestrationJumpTarget,
-} from "./types";
 
 const SEQUENCE_RELATIONS: readonly SequenceRelationKind[] = [
   "same",
@@ -347,24 +348,9 @@ export function MotionManagerOrchestrationTab({
 
   const quickClearPredecessor = (item: SequenceOrchestrationItem) => {
     if (!editable || !item.canClearPredecessor) return;
-    const cleanedStep: SequenceStep = {
-      ...(item.step.groups ? { groups: [...item.step.groups] } : {}),
-      duration: item.step.duration,
-      ...(item.step.delay !== undefined ? { delay: item.step.delay } : {}),
-      ...(item.step.cycles !== undefined ? { cycles: item.step.cycles } : {}),
-      inputs: item.step.inputs.map(({ keyframes, ...rest }) => ({
-        ...rest,
-        ...(keyframes
-          ? {
-              keyframes: keyframes.map((kf) => ({
-                ...kf,
-                ...(typeof kf.easing === "object" ? { easing: { ...kf.easing } } : {}),
-              })),
-            }
-          : {}),
-      })),
-    };
-    adapter.executeCommand(createSetSequenceStepCommand(item.nodeId, cleanedStep));
+    adapter.executeCommand(
+      createSetSequenceStepCommand(item.nodeId, clearSequenceStepPredecessor(item.step)),
+    );
     onRefresh();
   };
 
@@ -413,10 +399,10 @@ export function MotionManagerOrchestrationTab({
   const traceStatusText = useMemo(() => {
     if (traceFeedback) return traceFeedback;
     if (traceChosen.length > 0 && "brokenAt" in tracePlan) {
-      return formatWorkbenchMessage(wb.processTraceBroken, { step: tracePlan.brokenAt + 1 });
+      return formatMessage(wb.processTraceBroken, { step: tracePlan.brokenAt + 1 });
     }
     if (traceChosen.length === traceLimits.steps && "routes" in tracePlan) {
-      return formatWorkbenchMessage(wb.processTraceLimit, { limit: traceLimits.steps });
+      return formatMessage(wb.processTraceLimit, { limit: traceLimits.steps });
     }
     return "";
   }, [traceFeedback, traceChosen.length, tracePlan, wb.processTraceBroken, wb.processTraceLimit]);
@@ -953,7 +939,7 @@ export function MotionManagerOrchestrationTab({
                     </span>
                     <Badge variant={item.pathMissing ? "error" : "live"}>
                       {item.pathMissing
-                        ? formatWorkbenchMessage(wb.travelMissingPath, { id: item.travel.pathId })
+                        ? formatMessage(wb.travelMissingPath, { id: item.travel.pathId })
                         : (item.pathName ?? item.travel.pathId)}
                     </Badge>
                     <Badge variant="outline">
@@ -987,9 +973,7 @@ export function MotionManagerOrchestrationTab({
                 data-testid="travel-missing-path-banner"
               >
                 <AlertCircle className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>
-                  {formatWorkbenchMessage(wb.travelMissingPathHint, { id: missingPriorPathId })}
-                </span>
+                <span>{formatMessage(wb.travelMissingPathHint, { id: missingPriorPathId })}</span>
               </div>
             ) : null}
 
@@ -1035,7 +1019,7 @@ export function MotionManagerOrchestrationTab({
                     <SelectValue
                       placeholder={
                         missingPriorPathId
-                          ? formatWorkbenchMessage(wb.travelMissingPath, { id: missingPriorPathId })
+                          ? formatMessage(wb.travelMissingPath, { id: missingPriorPathId })
                           : wb.travelNoPaths
                       }
                     />
@@ -1043,7 +1027,7 @@ export function MotionManagerOrchestrationTab({
                   <SelectContent>
                     {travelDraft.pathMissing ? (
                       <SelectItem value={EMPTY_SELECT_VALUE}>
-                        {formatWorkbenchMessage(wb.travelMissingPath, {
+                        {formatMessage(wb.travelMissingPath, {
                           id: missingPriorPathId || "—",
                         })}
                       </SelectItem>

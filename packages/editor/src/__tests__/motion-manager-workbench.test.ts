@@ -5,6 +5,7 @@ import {
   EditorMode,
   EditorSchemaVersion,
   createDefaultCanvasConfig,
+  createSetRotationRuleCommand,
   saveMotionEntry,
   type DataRequestExecutor,
   type EditorDocument,
@@ -125,7 +126,7 @@ function createWorkbenchDoc(): EditorDocument {
         rpm: 24,
         pivotX: 50,
         pivotY: 50,
-        feedback: { propertyId: "runningStatus", running: true },
+        feedback: { propertyId: "runningStatus", running: 1 },
       },
       events: [{ id: "ev-1", event: "focus", sourceId: "removed-node", color: "#38bdf8" }],
     },
@@ -138,8 +139,8 @@ function createWorkbenchDoc(): EditorDocument {
           connectionId: "station",
           deviceId: "pump-old",
           propertyId: "runningStatus",
-          kind: "boolean",
-          value: true,
+          kind: "number",
+          value: 1,
         },
       ],
     },
@@ -218,7 +219,10 @@ function createWorkbenchDoc(): EditorDocument {
   };
 }
 
-function createExecutor(options?: { deviceListGate?: () => Promise<void> }): DataRequestExecutor {
+function createExecutor(options?: {
+  deviceListGate?: () => Promise<void>;
+  realtimeGate?: () => Promise<void>;
+}): DataRequestExecutor {
   return async (request) => {
     if (request.url.endsWith("/devices")) {
       if (options?.deviceListGate) {
@@ -234,6 +238,9 @@ function createExecutor(options?: { deviceListGate?: () => Promise<void> }): Dat
         ]),
       };
     }
+    if (options?.realtimeGate) {
+      await options.realtimeGate();
+    }
     return {
       status: 200,
       contentType: "application/json",
@@ -241,13 +248,21 @@ function createExecutor(options?: { deviceListGate?: () => Promise<void> }): Dat
       body: JSON.stringify([
         {
           deviceId: "pump-old",
-          deviceName: "旧泵",
-          data: [{ key: "runningStatus", value: true, valueType: "boolean" }],
+          runningStatus: 1,
+          runningStatusEnum: [
+            { value: 1, desc: "运行" },
+            { value: 0, desc: "停机" },
+          ],
+          data: [{ key: "flow", desc: "流量", value: 42, valueType: "number", unit: "m³/h" }],
         },
         {
           deviceId: "pump-new",
-          deviceName: "新泵",
-          data: [{ key: "runningStatus", value: true, valueType: "boolean" }],
+          runningStatus: 1,
+          runningStatusEnum: [
+            { value: 1, desc: "运行" },
+            { value: 0, desc: "停机" },
+          ],
+          data: [{ key: "flow", desc: "流量", value: 42, valueType: "number", unit: "m³/h" }],
         },
       ]),
     };
@@ -367,7 +382,7 @@ describe("Vue 4-Tab Global Motion Manager Workbench (Ticket 07)", () => {
         "__empty__",
       );
 
-      // Multi-select checkboxes + Batch Disable + Undo
+      // Multi-select checkboxes + Batch Disable + Batch Enable + Batch Delete + Undo
       ui.byTestId("motion-row-checkbox-pump-a-rotation")!.click();
       await settleUi(10);
       expect(ui.byTestId("motion-manager-batch-bar")).not.toBeNull();
@@ -378,10 +393,59 @@ describe("Vue 4-Tab Global Motion Manager Workbench (Ticket 07)", () => {
       await settleUi(15);
       expect(ui.store.exportDocument().nodes[0]?.motion?.rotation?.enabled).toBe(false);
 
-      // Undo restores batch disable cleanly
+      // Re-select disabled row and run Batch Enable
+      ui.byTestId("motion-row-checkbox-pump-a-rotation")!.click();
+      await settleUi(10);
+      ui.byTestId("motion-batch-enable")!.click();
+      await settleUi(10);
+      ui.byTestId("motion-batch-confirm")!.click();
+      await settleUi(15);
+      expect(ui.store.exportDocument().nodes[0]?.motion?.rotation?.enabled).toBe(true);
+
+      // Undo restores disabled, another undo restores original enabled
+      ui.store.undo();
+      await settleUi(10);
+      expect(ui.store.exportDocument().nodes[0]?.motion?.rotation?.enabled).toBe(false);
       ui.store.undo();
       await settleUi(15);
       expect(ui.store.exportDocument().nodes[0]?.motion?.rotation?.enabled).toBe(true);
+
+      // Batch Delete + Undo
+      ui.byTestId("motion-row-checkbox-pump-a-rotation")!.click();
+      await settleUi(10);
+      ui.byTestId("motion-batch-delete")!.click();
+      await settleUi(10);
+      ui.byTestId("motion-batch-confirm")!.click();
+      await settleUi(15);
+      expect(ui.store.exportDocument().nodes[0]?.motion?.rotation).toBeUndefined();
+      ui.store.undo();
+      await settleUi(15);
+      expect(ui.store.exportDocument().nodes[0]?.motion?.rotation?.enabled).toBe(true);
+
+      // Group by devices/fields with multi-field row produces zero duplicate-key warnings
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await chooseShadcnSelectOption(
+          ui.shell,
+          ui.byTestId("motion-manager-filter-group")!,
+          "fields",
+        );
+        await chooseShadcnSelectOption(
+          ui.shell,
+          ui.byTestId("motion-manager-filter-group")!,
+          "devices",
+        );
+        await chooseShadcnSelectOption(
+          ui.shell,
+          ui.byTestId("motion-manager-filter-group")!,
+          "__empty__",
+        );
+        expect(warnSpy.mock.calls.some((args) => String(args[0]).includes("Duplicate keys"))).toBe(
+          false,
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
 
       // Batch rebind with async device loading state & caution banner
       ui.byTestId("motion-manager-rebind-trigger")!.click();
@@ -422,6 +486,9 @@ describe("Vue 4-Tab Global Motion Manager Workbench (Ticket 07)", () => {
     delete doc.nodes[0]!.motion!.events;
     const ui = await mountWorkbenchShell({ doc });
     try {
+      // Select pump-a so edit-mode realtime sample loads into dataService cache
+      ui.store.setSelectedNodeIds(["pump-a"]);
+      await settleUi(25);
       // Save shared template & preset for Tab 2
       ui.store.executeMotionCommand(saveMotionEntry("pump-a", "标准循环泵模板", "template"));
       ui.store.executeMotionCommand(saveMotionEntry("pump-a", "水泵独立预设", "preset"));
@@ -430,15 +497,21 @@ describe("Vue 4-Tab Global Motion Manager Workbench (Ticket 07)", () => {
       ui.byTestId("motion-manager-trigger")!.click();
       await settleUi(20);
 
-      // Copy preflight wizard from Tab 1 row menu (visual mode + select compatible)
+      // Copy preflight wizard from Tab 1 row menu:
+      // Edit remap input (dirtying mapping in adapt mode), then switch to visual mode -> confirm must NOT stay locked
       ui.byTestId("motion-row-menu-pump-a-rotation")!.click();
       await settleUi(15);
       ui.byTestId("motion-row-copy-pump-a")!.click();
       await settleUi(15);
       expect(ui.byTestId("motion-copy-preflight-panel")).not.toBeNull();
+      const remapInput = ui.byTestId<HTMLInputElement>("motion-copy-remap-runningStatus");
+      expect(remapInput).not.toBeNull();
+      await setTextInput(remapInput!, "otherField");
+      expect(ui.byTestId<HTMLButtonElement>("motion-copy-confirm")!.disabled).toBe(true);
       await chooseShadcnSelectOption(ui.shell, ui.byTestId("motion-copy-mode-select")!, "visual");
       ui.byTestId("motion-copy-select-compatible")!.click();
       await settleUi(10);
+      expect(ui.byTestId<HTMLButtonElement>("motion-copy-confirm")!.disabled).toBe(false);
       ui.byTestId("motion-copy-confirm")!.click();
       await settleUi(15);
       expect(ui.store.exportDocument().nodes[1]?.motion?.rotation?.enabled).toBe(false);
@@ -455,13 +528,32 @@ describe("Vue 4-Tab Global Motion Manager Workbench (Ticket 07)", () => {
         .exportDocument()
         .canvas.motion!.library!.find((e) => e.kind === "preset")!;
 
-      // Preview & publish shared template update
+      // Apply template to pump-b via applyEntry preflight wizard
+      ui.byTestId(`motion-library-apply-${templateEntry.id}`)!.click();
+      await settleUi(15);
+      ui.byTestId("motion-copy-target-pump-b")!.click();
+      await settleUi(10);
+      ui.byTestId("motion-copy-confirm")!.click();
+      await settleUi(15);
+      expect(ui.store.exportDocument().nodes[1]?.motionTemplate?.id).toBe(templateEntry.id);
+      expect(ui.store.exportDocument().nodes[1]?.motion?.rotation?.rpm).toBe(24);
+
+      // Mutate pump-a rotation rpm and publish shared template update to all subscribers
+      const pumpARot = ui.store.exportDocument().nodes[0]!.motion!.rotation!;
+      ui.store.executeMotionCommand(
+        createSetRotationRuleCommand("pump-a", { ...pumpARot, rpm: 48 }),
+      );
+      await settleUi(15);
       ui.byTestId(`motion-library-publish-${templateEntry.id}`)!.click();
       await settleUi(15);
       expect(ui.byTestId("motion-copy-preflight-panel")).not.toBeNull();
       expect(ui.byTestId("motion-publish-keep-previous")).not.toBeNull();
-      ui.byTestId("motion-copy-cancel")!.click();
-      await settleUi(10);
+      ui.byTestId("motion-copy-confirm")!.click();
+      await settleUi(15);
+      expect(ui.store.exportDocument().nodes[1]?.motion?.rotation?.rpm).toBe(48);
+      expect(ui.store.exportDocument().nodes[1]?.motionTemplate?.version).toBe(
+        ui.store.exportDocument().nodes[0]?.motionTemplate?.version,
+      );
 
       // Delete preset entry with confirmation + undo
       ui.byTestId(`motion-library-delete-${presetEntry.id}`)!.click();
@@ -513,10 +605,49 @@ describe("Vue 4-Tab Global Motion Manager Workbench (Ticket 07)", () => {
       travelErrorCard!.querySelector<HTMLButtonElement>("button")!.click();
       await settleUi(25);
 
-      // Dialog closed, cart-1 selected, and NodeMotionPanel drilled straight into Path Travel detail
+      // Dialog closed, cart-1 selected, NodeMotionPanel drilled straight into Path Travel detail,
+      // and focus was NOT stolen back to motion-manager-trigger
       expect(ui.byTestId("motion-manager-dialog")).toBeNull();
       expect(ui.store.selectedNodeIds).toEqual(["cart-1"]);
       expect(ui.byTestId("motion-rule-detail")).not.toBeNull();
+      await settleUi(40);
+      expect(document.activeElement).not.toBe(ui.byTestId("motion-manager-trigger"));
+    } finally {
+      ui.dispose();
+    }
+  });
+
+  it("auto-refreshes publish audit when switching to the Audit tab after realtime data arrives", async () => {
+    let releaseRealtime: () => void = () => {};
+    const realtimeGate = new Promise<void>((resolve) => {
+      releaseRealtime = resolve;
+    });
+    const ui = await mountWorkbenchShell({
+      executor: createExecutor({ realtimeGate: () => realtimeGate }),
+    });
+    try {
+      // Select pump-a so DataBindingsPanel starts the gated /realtime request
+      ui.store.setSelectedNodeIds(["pump-a"]);
+      await settleUi(15);
+      ui.byTestId("motion-manager-trigger")!.click();
+      await settleUi(20);
+      // Realtime not yet resolved -> unverified device warning counted in Audit tab badge
+      const initialWarnings = Number(
+        ui.byTestId("motion-manager-audit-warning-badge")?.textContent?.trim() ?? "0",
+      );
+      expect(initialWarnings).toBeGreaterThan(0);
+
+      // Realtime resolves while user stays on Tab 1 (no document revision bump)
+      releaseRealtime();
+      await settleUi(35);
+
+      // Switching directly to Audit tab automatically re-evaluates checkMotionPublish
+      ui.byTestId("motion-manager-tab-audit")!.click();
+      await settleUi(20);
+      const refreshedWarnings = Number(
+        ui.byTestId("motion-manager-audit-warning-badge")?.textContent?.trim() ?? "0",
+      );
+      expect(refreshedWarnings).toBeLessThan(initialWarnings);
     } finally {
       ui.dispose();
     }
