@@ -125,6 +125,7 @@ export {
 export {
   buildSequenceStep,
   createSequenceStepDraft,
+  formatSequenceStepError,
   resolveSequenceDraftVisibility,
   type BuildSequenceStepResult,
   type SequenceAfterOption,

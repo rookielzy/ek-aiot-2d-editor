@@ -133,6 +133,13 @@ function handleResizeKeydown(event: KeyboardEvent): void {
   customHeightPx.value = clampHeight(current + (event.key === "ArrowUp" ? 24 : -24));
 }
 
+function isGlobalUndoRedoShortcut(event: KeyboardEvent): boolean {
+  const key = event.key.toLowerCase();
+  if (event.metaKey) return key === "z";
+  if (event.ctrlKey) return key === "z" || (key === "y" && !event.shiftKey);
+  return false;
+}
+
 function handleDockKeydown(event: KeyboardEvent): void {
   if (event.key === "Escape") {
     if (timelineTabRef.value?.cancelDrag()) {
@@ -148,14 +155,9 @@ function handleDockKeydown(event: KeyboardEvent): void {
     props.onClose();
     return;
   }
+  if (isGlobalUndoRedoShortcut(event)) return;
   event.stopPropagation();
 }
-
-function focusDock(): void {
-  dockRef.value?.focus();
-}
-
-defineExpose({ focusDock });
 </script>
 
 <template>

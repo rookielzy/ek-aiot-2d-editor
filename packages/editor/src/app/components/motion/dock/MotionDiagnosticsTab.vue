@@ -185,11 +185,11 @@ const activeNode = computed(() => props.diagnosticNodes.find((n) => n.id === pro
                 <span class="ek-diag-kv-value">{{ structured.nodeId }}</span>
               </div>
               <div v-if="structured.rotation.elapsedText" class="ek-diag-kv">
-                <span class="ek-diag-kv-label">Elapsed</span>
+                <span class="ek-diag-kv-label">{{ dockMsg.diagElapsedLabel }}</span>
                 <span class="ek-diag-kv-value">{{ structured.rotation.elapsedText }}</span>
               </div>
               <div v-if="structured.rotation.degreesText" class="ek-diag-kv">
-                <span class="ek-diag-kv-label">Angle</span>
+                <span class="ek-diag-kv-label">{{ dockMsg.diagAngleLabel }}</span>
                 <span class="ek-diag-kv-value">{{ structured.rotation.degreesText }}</span>
               </div>
               <div v-if="structured.rotation.feedbackSummary" class="ek-diag-kv">

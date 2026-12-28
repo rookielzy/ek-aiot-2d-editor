@@ -2495,13 +2495,6 @@
   @apply size-1.5 shrink-0 rounded-full;
   background: currentColor;
 }
-:where(.ek-debug-capsule-stop) {
-  @apply inline-flex items-center justify-center size-5 -mr-1 rounded-full cursor-pointer bg-transparent;
-  color: inherit;
-}
-:where(.ek-debug-capsule-stop:hover) {
-  background: color-mix(in srgb, currentColor 16%, transparent);
-}
 
 :where(.ek-debug-dock) {
   @apply relative flex flex-none flex-col min-w-0 overflow-hidden text-xs;

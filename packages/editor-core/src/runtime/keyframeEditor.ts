@@ -124,28 +124,22 @@ export function validateKeyframeDraft(
   return { ok: true, key: { at, value, easing } };
 }
 
+function cloneSequenceKey(key: DeepReadonly<SequenceKey>, atOverride?: number): SequenceKey {
+  return {
+    at: atOverride ?? key.at,
+    value: key.value,
+    ...(key.easing !== undefined
+      ? { easing: typeof key.easing === "object" ? { ...key.easing } : key.easing }
+      : {}),
+  };
+}
+
 export function upsertSequenceKeyframe(
   keys: readonly DeepReadonly<SequenceKey>[],
   nextKey: SequenceKey,
 ): SequenceKey[] {
-  const cloned: SequenceKey[] = keys
-    .filter((k) => k.at !== nextKey.at)
-    .map((k) => ({
-      at: k.at,
-      value: k.value,
-      ...(k.easing !== undefined
-        ? { easing: typeof k.easing === "object" ? { ...k.easing } : k.easing }
-        : {}),
-    }));
-  cloned.push({
-    at: nextKey.at,
-    value: nextKey.value,
-    ...(nextKey.easing !== undefined
-      ? {
-          easing: typeof nextKey.easing === "object" ? { ...nextKey.easing } : nextKey.easing,
-        }
-      : {}),
-  });
+  const cloned = keys.filter((k) => k.at !== nextKey.at).map((k) => cloneSequenceKey(k));
+  cloned.push(cloneSequenceKey(nextKey));
   return cloned.sort((a, b) => a.at - b.at);
 }
 
@@ -153,15 +147,7 @@ export function deleteSequenceKeyframe(
   keys: readonly DeepReadonly<SequenceKey>[],
   at: number,
 ): SequenceKey[] {
-  return keys
-    .filter((k) => k.at !== at)
-    .map((k) => ({
-      at: k.at,
-      value: k.value,
-      ...(k.easing !== undefined
-        ? { easing: typeof k.easing === "object" ? { ...k.easing } : k.easing }
-        : {}),
-    }));
+  return keys.filter((k) => k.at !== at).map((k) => cloneSequenceKey(k));
 }
 
 export function moveSequenceKeyframe(
@@ -173,13 +159,7 @@ export function moveSequenceKeyframe(
   const prev = keys[index - 1]?.at ?? -1;
   const next = keys[index + 1]?.at ?? duration + 1;
   const clamped = Math.min(next - 1, Math.max(prev + 1, Math.round(targetAt)));
-  const updated: SequenceKey[] = keys.map((k, idx) => ({
-    at: idx === index ? clamped : k.at,
-    value: k.value,
-    ...(k.easing !== undefined
-      ? { easing: typeof k.easing === "object" ? { ...k.easing } : k.easing }
-      : {}),
-  }));
+  const updated = keys.map((k, idx) => cloneSequenceKey(k, idx === index ? clamped : k.at));
   return { at: clamped, keys: updated };
 }
 
@@ -192,13 +172,7 @@ export function withChannelKeyframes(
   const target = cloned.inputs[channelIndex];
   if (!target) return cloned;
   if (nextKeys.length > 0) {
-    target.keyframes = nextKeys.map((k) => ({
-      at: k.at,
-      value: k.value,
-      ...(k.easing !== undefined
-        ? { easing: typeof k.easing === "object" ? { ...k.easing } : k.easing }
-        : {}),
-    }));
+    target.keyframes = nextKeys.map((k) => cloneSequenceKey(k));
   } else {
     delete target.keyframes;
   }

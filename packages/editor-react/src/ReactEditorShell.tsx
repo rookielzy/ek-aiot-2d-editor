@@ -92,7 +92,7 @@ import {
   type UnderlayRenderer,
   type UploadUnderlay,
 } from "@ek-aiot/2d-editor-core";
-import type { CSSProperties, ReactNode, Ref } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, Ref } from "react";
 import {
   useCallback,
   useEffect,
@@ -947,6 +947,8 @@ function ReactEditorShellContent({
 
   const isSimulationActive =
     rows !== null || scenario.outcome === "playing" || scenario.outcome === "paused";
+  const isSimulationActiveRef = useRef(isSimulationActive);
+  isSimulationActiveRef.current = isSimulationActive;
 
   const simCapsuleText = useMemo(() => {
     const dockMsg = messages.motionDebugDock;
@@ -984,7 +986,7 @@ function ReactEditorShellContent({
         player.close();
       }
       setRows(next);
-      if (next) stageRef.current?.setMotionSimulation(simulationFrame(snapshot.document, next));
+      if (next) stageRef.current?.setMotionSimulation?.(simulationFrame(snapshot.document, next));
     },
     [player, setIsolatedPreview, snapshot.document],
   );
@@ -992,14 +994,14 @@ function ReactEditorShellContent({
   applyRowsRef.current = applyRows;
 
   useLayoutEffect(() => {
-    if (rows || scenario.outcome === "playing" || scenario.outcome === "paused") {
-      applyRows(null);
+    if (isSimulationActiveRef.current) {
+      applyRowsRef.current(null);
     }
     setDebugDockOpen(false);
   }, [allowSimulation, shellMode, effectiveViewer.previewSource]);
 
   useLayoutEffect(() => {
-    if (rows) applyRows(null);
+    if (isSimulationActiveRef.current) applyRowsRef.current(null);
   }, [snapshot.documentRevision]);
 
   function readSimulationRows() {
@@ -1012,6 +1014,8 @@ function ReactEditorShellContent({
       dataService,
     );
   }
+  const readSimulationRowsRef = useRef(readSimulationRows);
+  readSimulationRowsRef.current = readSimulationRows;
   function toggleSimulation() {
     applyRows(rows ? null : readSimulationRows());
   }
@@ -1040,6 +1044,7 @@ function ReactEditorShellContent({
         bindings: snapshot.document.dataSources.bindings,
         canRead: canReadMotionValue,
       });
+      setDiagnosticsRevision((rev) => rev + 1);
       return;
     }
 
@@ -1107,6 +1112,10 @@ function ReactEditorShellContent({
     realtimeStates,
     snapshot.document,
   ]);
+
+  useEffect(() => {
+    setDiagnosticsRevision((rev) => rev + 1);
+  }, [rows, scenario.outcome]);
 
   useEffect(() => {
     if (!editable) {
@@ -1296,8 +1305,20 @@ function ReactEditorShellContent({
     return diagnosticNodes[0]?.id ?? "";
   }, [diagnosticNodes, diagnosticSummary.firstIssueNodeId, snapshot.selectedNodeIds]);
 
+  const handleCapsuleKeydown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
+    const key = event.key.toLowerCase();
+    if (
+      (event.metaKey && key === "z") ||
+      (event.ctrlKey && (key === "z" || (key === "y" && !event.shiftKey)))
+    ) {
+      return;
+    }
+    event.stopPropagation();
+    event.nativeEvent.stopPropagation();
+  }, []);
+
   const handleSelectDockTab = useCallback(
-    (tab: MotionDebugDockTab) => {
+    (tab: MotionDebugDockTab, explicitInspectNodeId?: string) => {
       const resolvedTab: MotionDebugDockTab =
         tab === "diagnostics"
           ? diagnosticNodes.length > 0
@@ -1307,17 +1328,28 @@ function ReactEditorShellContent({
             ? tab
             : "diagnostics";
       if (resolvedTab === "timeline") {
-        if (sequenceRows.current) applyRowsRef.current(null);
+        if (isSimulationActiveRef.current) applyRowsRef.current(null);
         setIsolatedPreview(null);
       }
-      if (resolvedTab === "diagnostics") {
-        setInspectId((prev) =>
-          prev && diagnosticNodes.some((n) => n.id === prev) ? prev : resolveDefaultInspectId(),
-        );
+      if (resolvedTab === "diagnostics" && !explicitInspectNodeId) {
+        const selected = snapshot.selectedNodeIds[0];
+        if (selected && diagnosticNodes.some((n) => n.id === selected)) {
+          setInspectId(selected);
+        } else {
+          setInspectId((prev) =>
+            prev && diagnosticNodes.some((n) => n.id === prev) ? prev : resolveDefaultInspectId(),
+          );
+        }
       }
       setDebugDockTab(resolvedTab);
     },
-    [canSimulate, diagnosticNodes, resolveDefaultInspectId, setIsolatedPreview],
+    [
+      canSimulate,
+      diagnosticNodes,
+      resolveDefaultInspectId,
+      setIsolatedPreview,
+      snapshot.selectedNodeIds,
+    ],
   );
 
   const openDebugDock = useCallback(
@@ -1336,10 +1368,10 @@ function ReactEditorShellContent({
       if (options?.inspectNodeId) {
         setInspectId(options.inspectNodeId);
       }
-      handleSelectDockTab(desiredTab);
+      handleSelectDockTab(desiredTab, options?.inspectNodeId);
       setDebugDockOpen(true);
       if (options?.startSimulation && canSimulate && !sequenceRows.current) {
-        applyRowsRef.current(readSimulationRows());
+        applyRowsRef.current(readSimulationRowsRef.current());
       }
     },
     [canSimulate, handleSelectDockTab, hasDebugCapability, isSimulationActive],
@@ -1379,7 +1411,7 @@ function ReactEditorShellContent({
   const openSimulationFromDiag = useCallback(() => {
     if (!canSimulate) return;
     handleSelectDockTab("simulation");
-    if (!sequenceRows.current) applyRowsRef.current(readSimulationRows());
+    if (!sequenceRows.current) applyRowsRef.current(readSimulationRowsRef.current());
   }, [canSimulate, handleSelectDockTab]);
 
   useEffect(() => {
@@ -1960,10 +1992,7 @@ function ReactEditorShellContent({
                     />
                     {/* Collapsed Debug Dock Corner Status Capsules */}
                     {!debugDockOpen && canSimulate ? (
-                      <div
-                        className="ek-debug-capsules-left"
-                        onKeyDown={(e) => e.stopPropagation()}
-                      >
+                      <div className="ek-debug-capsules-left" onKeyDown={handleCapsuleKeydown}>
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -2009,10 +2038,7 @@ function ReactEditorShellContent({
                       </div>
                     ) : null}
                     {!debugDockOpen && diagnosticNodes.length > 0 ? (
-                      <div
-                        className="ek-debug-capsules-right"
-                        onKeyDown={(e) => e.stopPropagation()}
-                      >
+                      <div className="ek-debug-capsules-right" onKeyDown={handleCapsuleKeydown}>
                         <button
                           type="button"
                           className={`ek-debug-capsule${diagnosticSummary.issueCount > 0 ? " ek-debug-capsule--error" : ""}`}

@@ -211,3 +211,15 @@ export function buildSequenceStep(
   }
   return { ok: true, step };
 }
+
+export function formatSequenceStepError(
+  error: SequenceStepBuildError,
+  labels: { readonly input: string; readonly signal: string; readonly timeError: string },
+): string {
+  if (error.code === "missing_inputs") return labels.input;
+  if (error.code === "keyframe_exceeds_duration") {
+    return `${labels.timeError} ≥ ${error.minDuration} ms`;
+  }
+  if (error.code === "missing_signal") return labels.signal;
+  return labels.timeError;
+}

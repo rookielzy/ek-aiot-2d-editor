@@ -188,7 +188,7 @@ export function MotionDiagnosticsTab({
                       </div>
                       {structured.rotation.elapsedText ? (
                         <div className="ek-diag-kv">
-                          <span className="ek-diag-kv-label">Elapsed</span>
+                          <span className="ek-diag-kv-label">{dockMsg.diagElapsedLabel}</span>
                           <span className="ek-diag-kv-value">
                             {structured.rotation.elapsedText}
                           </span>
@@ -196,7 +196,7 @@ export function MotionDiagnosticsTab({
                       ) : null}
                       {structured.rotation.degreesText ? (
                         <div className="ek-diag-kv">
-                          <span className="ek-diag-kv-label">Angle</span>
+                          <span className="ek-diag-kv-label">{dockMsg.diagAngleLabel}</span>
                           <span className="ek-diag-kv-value">
                             {structured.rotation.degreesText}
                           </span>

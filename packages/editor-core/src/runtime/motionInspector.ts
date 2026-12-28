@@ -174,9 +174,55 @@ export const zh: Record<string, string> = {
   hidden: "不可见",
   ambiguous: "来源不明",
 };
+function diagnosticLabel(key: string, en: boolean): string {
+  return en ? key.replace(/([A-Z])/g, " $1").toLowerCase() : (zh[key] ?? key);
+}
+
+function formatConditionOperator(
+  op: NonNullable<NonNullable<MotionReport["rotation"]>["conditions"]>[number]["op"],
+  en: boolean,
+): string {
+  return op === "all" || op === "any" || op === "not"
+    ? diagnosticLabel(op, en)
+    : operators[op][en ? 1 : 0];
+}
+
+function buildRotationLocateLinks(
+  rotation: MotionReport["rotation"],
+  en: boolean,
+): DiagnosticLocateLink[] {
+  const links: DiagnosticLocateLink[] = [];
+  for (const slot of ["feedback", "parameter", "direction", "condition"] as const) {
+    const match = rotation?.inputs.find((item) => item.slot === slot);
+    if (!match) continue;
+    links.push({
+      field:
+        slot === "condition"
+          ? "rotationDriver"
+          : slot === "direction"
+            ? "directionSource"
+            : slot + "Field",
+      name: "locateInput-" + slot,
+      label: (en ? "Locate " : "定位 ") + diagnosticLabel(slot, en) + " · " + match.propertyId,
+      slot,
+      kind: "input",
+    });
+    if (slot === "feedback" || slot === "parameter") {
+      const reason = slot === "feedback" ? rotation?.feedbackIssue : rotation?.parameterIssue;
+      links.push({
+        field: slot + "-" + (reason ?? "empty"),
+        name: "locatePolicy-" + slot,
+        label: diagnosticLabel(slot, en) + (en ? " fallback" : "失效策略"),
+        slot,
+        kind: "policy",
+      });
+    }
+  }
+  return links;
+}
+
 export function describeMotion(report: MotionReport, en: boolean) {
-  const label = (key: string) =>
-    en ? key.replace(/([A-Z])/g, " $1").toLowerCase() : (zh[key] ?? key);
+  const label = (key: string) => diagnosticLabel(key, en);
   const field = (i: MotionReport["styles"][number]["field"]) =>
     [
       label(i.slot),
@@ -224,8 +270,7 @@ export function describeMotion(report: MotionReport, en: boolean) {
       );
     if (r.playback !== r.status) lines.push(label(r.playback));
     for (const { path, field, op, result } of r.conditions ?? []) {
-      const operator =
-        op === "all" || op === "any" || op === "not" ? label(op) : operators[op][en ? 1 : 0];
+      const operator = formatConditionOperator(op, en);
       const line = [path, field, operator, result === null ? "?" : result ? "✓" : "✗"]
         .filter(Boolean)
         .join(" · ");
@@ -278,29 +323,11 @@ export function describeMotion(report: MotionReport, en: boolean) {
       ),
     );
   }
-  const links: { field: string; name: string; label: string }[] = [];
-  for (const slot of ["feedback", "parameter", "direction", "condition"] as const) {
-    const i = r?.inputs.find((item) => item.slot === slot);
-    if (!i) continue;
-    links.push({
-      field:
-        slot === "condition"
-          ? "rotationDriver"
-          : slot === "direction"
-            ? "directionSource"
-            : slot + "Field",
-      name: "locateInput-" + slot,
-      label: (en ? "Locate " : "定位 ") + label(slot) + " · " + i.propertyId,
-    });
-    if (slot === "feedback" || slot === "parameter") {
-      const reason = slot === "feedback" ? r?.feedbackIssue : r?.parameterIssue;
-      links.push({
-        field: slot + "-" + (reason ?? "empty"),
-        name: "locatePolicy-" + slot,
-        label: label(slot) + (en ? " fallback" : "失效策略"),
-      });
-    }
-  }
+  const links = buildRotationLocateLinks(r, en).map(({ field, name, label: linkLabel }) => ({
+    field,
+    name,
+    label: linkLabel,
+  }));
   return { text: lines.join("\n"), state: states.join(" · "), links };
 }
 export type InspectorView = {
@@ -334,10 +361,6 @@ export function observeMotion(
 }
 
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-
-function diagnosticLabel(key: string, en: boolean): string {
-  return en ? key.replace(/([A-Z])/g, " $1").toLowerCase() : (zh[key] ?? key);
-}
 
 function qualityTone(quality: string): DiagnosticBadgeTone {
   if (quality === "ok") return "live";
@@ -431,42 +454,13 @@ export function projectMotionDiagnosticsView(
     const conditions: DiagnosticConditionItem[] = (r.conditions ?? []).map((step) => ({
       path: step.path,
       field: step.field,
-      operatorLabel:
-        step.op === "all" || step.op === "any" || step.op === "not"
-          ? label(step.op)
-          : operators[step.op][en ? 1 : 0],
+      operatorLabel: formatConditionOperator(step.op, en),
       result: step.result,
       resultSymbol: step.result === null ? "?" : step.result ? "✓" : "✗",
       resultVariant: step.result === null ? "pending" : step.result ? "live" : "secondary",
     }));
 
-    const locateLinks: DiagnosticLocateLink[] = [];
-    for (const slot of ["feedback", "parameter", "direction", "condition"] as const) {
-      const match = r.inputs.find((item) => item.slot === slot);
-      if (!match) continue;
-      locateLinks.push({
-        field:
-          slot === "condition"
-            ? "rotationDriver"
-            : slot === "direction"
-              ? "directionSource"
-              : slot + "Field",
-        name: "locateInput-" + slot,
-        label: (en ? "Locate " : "定位 ") + label(slot) + " · " + match.propertyId,
-        slot,
-        kind: "input",
-      });
-      if (slot === "feedback" || slot === "parameter") {
-        const reason = slot === "feedback" ? r.feedbackIssue : r.parameterIssue;
-        locateLinks.push({
-          field: slot + "-" + (reason ?? "empty"),
-          name: "locatePolicy-" + slot,
-          label: label(slot) + (en ? " fallback" : "失效策略"),
-          slot,
-          kind: "policy",
-        });
-      }
-    }
+    const locateLinks = buildRotationLocateLinks(r, en);
 
     const primaryBindingField = locateLinks.find((link) => link.kind === "input")?.field;
 

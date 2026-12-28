@@ -170,11 +170,19 @@ export function MotionDebugDock({
     setCustomHeightPx(clampHeight(current + (event.key === "ArrowUp" ? 24 : -24)));
   }
 
+  function isGlobalUndoRedoShortcut(event: KeyboardEvent): boolean {
+    const key = event.key.toLowerCase();
+    if (event.metaKey) return key === "z";
+    if (event.ctrlKey) return key === "z" || (key === "y" && !event.shiftKey);
+    return false;
+  }
+
   function handleDockKeydown(event: ReactKeyboardEvent<HTMLElement>): void {
     if (event.key === "Escape") {
       if (timelineTabRef.current?.cancelDrag()) {
         event.preventDefault();
         event.stopPropagation();
+        event.nativeEvent.stopPropagation();
         return;
       }
       const shell =
@@ -182,10 +190,13 @@ export function MotionDebugDock({
       if (!shouldShellHandleEscape(shell, event.nativeEvent)) return;
       event.preventDefault();
       event.stopPropagation();
+      event.nativeEvent.stopPropagation();
       onClose();
       return;
     }
+    if (isGlobalUndoRedoShortcut(event.nativeEvent)) return;
     event.stopPropagation();
+    event.nativeEvent.stopPropagation();
   }
 
   const densityClass =

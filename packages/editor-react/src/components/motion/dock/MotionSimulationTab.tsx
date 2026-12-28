@@ -18,6 +18,7 @@ import {
   createSequenceStepDraft,
   decodeSelectValue,
   encodeSelectValue,
+  formatSequenceStepError,
   resolveSequenceDraftVisibility,
   sequenceRelations,
   sequenceStatus,
@@ -188,15 +189,7 @@ export function MotionSimulationTab({
       rows: rows ?? [],
     });
     if (!result.ok) {
-      if (result.error.code === "missing_inputs") {
-        setSeqMessage(sim.input);
-      } else if (result.error.code === "keyframe_exceeds_duration") {
-        setSeqMessage(`${sim.timeError} ≥ ${result.error.minDuration} ms`);
-      } else if (result.error.code === "missing_signal") {
-        setSeqMessage(sim.signal);
-      } else {
-        setSeqMessage(sim.timeError);
-      }
+      setSeqMessage(formatSequenceStepError(result.error, sim));
       return;
     }
     onSaveSequenceStep(seqDraft.nodeId, result.step);
@@ -248,7 +241,7 @@ export function MotionSimulationTab({
 
         <Button
           type="button"
-          variant={isSimActive ? "destructive" : "default"}
+          variant={rows ? "destructive" : "default"}
           size="sm"
           name="simulateInputs"
           data-testid="debug-sim-toggle"
@@ -267,7 +260,24 @@ export function MotionSimulationTab({
       {/* Idle state when simulation rows are not open */}
       {!rows ? (
         <div className="ek-sim-card" data-testid="sim-idle-panel">
-          <p className="m-0 text-xs text-[var(--ek-text-muted)]">{dockMsg.simIdleHint}</p>
+          <div className="ek-sim-card-head">
+            <p className="m-0 text-xs text-[var(--ek-text-muted)]">{dockMsg.simIdleHint}</p>
+            {scenario.outcome ? (
+              <Badge
+                role="status"
+                variant={
+                  scenario.outcome === "playing"
+                    ? "simulated"
+                    : scenario.outcome === "timedOut" || scenario.outcome === "interrupted"
+                      ? "error"
+                      : "secondary"
+                }
+                data-testid="sim-sequence-outcome"
+              >
+                {sim[scenario.outcome]}
+              </Badge>
+            ) : null}
+          </div>
           <div className="ek-sim-inline-row">
             {sequence.ready && scenario.outcome !== "playing" && scenario.outcome !== "paused" ? (
               <Button
@@ -284,17 +294,79 @@ export function MotionSimulationTab({
                 </span>
               </Button>
             ) : null}
+            {scenario.outcome === "playing" ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                name="pauseSequence"
+                data-testid="sim-pause-sequence"
+                onClick={onPauseSequence}
+              >
+                <Pause className="size-3.5" aria-hidden="true" />
+                <span>{sim.pause}</span>
+              </Button>
+            ) : null}
+            {scenario.outcome === "paused" ? (
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                name="resumeSequence"
+                data-testid="sim-resume-sequence"
+                onClick={onResumeSequence}
+              >
+                <Play className="size-3.5" aria-hidden="true" />
+                <span>{sim.resume}</span>
+              </Button>
+            ) : null}
             {scenario.outcome === "playing" || scenario.outcome === "paused" ? (
               <Button
                 type="button"
                 variant="destructive"
                 size="sm"
                 name="stopSequence"
+                data-testid="sim-stop-sequence"
                 onClick={onStopSequence}
               >
                 <Square className="size-3" aria-hidden="true" />
                 <span>{sim.stopSequence}</span>
               </Button>
+            ) : null}
+            {scenario.outcome === "playing" || scenario.outcome === "paused" ? (
+              <>
+                {sequence.conditions?.map((condName) => (
+                  <label key={condName} className="inline-flex items-center gap-1.5 text-[11px]">
+                    <Checkbox
+                      disabled={scenario.outcome === "paused"}
+                      checked={Boolean(conditionStates[condName])}
+                      data-testid={`sim-seq-condition-${condName}`}
+                      onCheckedChange={(checked) => {
+                        const next = checked === true;
+                        setConditionStates((prev) => ({ ...prev, [condName]: next }));
+                        onSetSequenceCondition(condName, next);
+                      }}
+                    />
+                    <span>
+                      {sim.condition} · {condName}
+                    </span>
+                  </label>
+                ))}
+                {sequence.events?.map((evName) => (
+                  <Button
+                    key={`event:${evName}`}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    name="emitSequenceEvent"
+                    data-testid={`sim-seq-event-${evName}`}
+                    disabled={scenario.outcome === "paused"}
+                    onClick={() => onEmitSequenceEvent(evName)}
+                  >
+                    {sim.event} · {evName}
+                  </Button>
+                ))}
+              </>
             ) : null}
             {scenarios.map((item) => (
               <Button

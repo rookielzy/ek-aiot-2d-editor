@@ -19,6 +19,7 @@ import {
   createSequenceStepDraft,
   decodeSelectValue,
   encodeSelectValue,
+  formatSequenceStepError,
   resolveSequenceDraftVisibility,
   sequenceRelations,
   sequenceStatus,
@@ -187,15 +188,7 @@ function commitSequenceStep(keepExistingInputs: boolean): void {
     rows: props.rows ?? [],
   });
   if (!result.ok) {
-    if (result.error.code === "missing_inputs") {
-      seqMessage.value = sim.value.input;
-    } else if (result.error.code === "keyframe_exceeds_duration") {
-      seqMessage.value = `${sim.value.timeError} ≥ ${result.error.minDuration} ms`;
-    } else if (result.error.code === "missing_signal") {
-      seqMessage.value = sim.value.signal;
-    } else {
-      seqMessage.value = sim.value.timeError;
-    }
+    seqMessage.value = formatSequenceStepError(result.error, sim.value);
     return;
   }
   props.onSaveSequenceStep(seqDraft.value.nodeId, result.step);
@@ -256,7 +249,7 @@ const hasSampledRows = computed(() => Boolean(props.rows?.some((row) => row.samp
 
       <Button
         type="button"
-        :variant="isSimActive ? 'destructive' : 'default'"
+        :variant="rows ? 'destructive' : 'default'"
         size="sm"
         name="simulateInputs"
         data-testid="debug-sim-toggle"
@@ -271,7 +264,23 @@ const hasSampledRows = computed(() => Boolean(props.rows?.some((row) => row.samp
 
     <!-- Idle state when simulation rows are not open -->
     <div v-if="!rows" class="ek-sim-card" data-testid="sim-idle-panel">
-      <p class="m-0 text-xs text-[var(--ek-text-muted)]">{{ dockMsg.simIdleHint }}</p>
+      <div class="ek-sim-card-head">
+        <p class="m-0 text-xs text-[var(--ek-text-muted)]">{{ dockMsg.simIdleHint }}</p>
+        <Badge
+          v-if="props.scenario.outcome"
+          role="status"
+          :variant="
+            props.scenario.outcome === 'playing'
+              ? 'simulated'
+              : props.scenario.outcome === 'timedOut' || props.scenario.outcome === 'interrupted'
+                ? 'error'
+                : 'secondary'
+          "
+          data-testid="sim-sequence-outcome"
+        >
+          {{ sim[props.scenario.outcome] }}
+        </Badge>
+      </div>
       <div class="ek-sim-inline-row">
         <Button
           v-if="sequence.ready && scenario.outcome !== 'playing' && scenario.outcome !== 'paused'"
@@ -286,16 +295,69 @@ const hasSampledRows = computed(() => Boolean(props.rows?.some((row) => row.samp
           <span>{{ sim.play }} · {{ sim.sequence }}</span>
         </Button>
         <Button
+          v-if="scenario.outcome === 'playing'"
+          type="button"
+          variant="outline"
+          size="sm"
+          name="pauseSequence"
+          data-testid="sim-pause-sequence"
+          @click="props.onPauseSequence"
+        >
+          <Pause class="size-3.5" aria-hidden="true" />
+          <span>{{ sim.pause }}</span>
+        </Button>
+        <Button
+          v-if="scenario.outcome === 'paused'"
+          type="button"
+          variant="default"
+          size="sm"
+          name="resumeSequence"
+          data-testid="sim-resume-sequence"
+          @click="props.onResumeSequence"
+        >
+          <Play class="size-3.5" aria-hidden="true" />
+          <span>{{ sim.resume }}</span>
+        </Button>
+        <Button
           v-if="scenario.outcome === 'playing' || scenario.outcome === 'paused'"
           type="button"
           variant="destructive"
           size="sm"
           name="stopSequence"
+          data-testid="sim-stop-sequence"
           @click="props.onStopSequence"
         >
           <Square class="size-3" aria-hidden="true" />
           <span>{{ sim.stopSequence }}</span>
         </Button>
+        <template v-if="scenario.outcome === 'playing' || scenario.outcome === 'paused'">
+          <label
+            v-for="condName in sequence.conditions"
+            :key="condName"
+            class="inline-flex items-center gap-1.5 text-[11px]"
+          >
+            <Checkbox
+              :disabled="scenario.outcome === 'paused'"
+              :model-value="Boolean(conditionStates[condName])"
+              :data-testid="`sim-seq-condition-${condName}`"
+              @update:model-value="handleConditionToggle(condName, $event)"
+            />
+            <span>{{ sim.condition }} · {{ condName }}</span>
+          </label>
+          <Button
+            v-for="evName in sequence.events"
+            :key="'event:' + evName"
+            type="button"
+            variant="outline"
+            size="sm"
+            name="emitSequenceEvent"
+            :data-testid="`sim-seq-event-${evName}`"
+            :disabled="scenario.outcome === 'paused'"
+            @click="props.onEmitSequenceEvent(evName)"
+          >
+            {{ sim.event }} · {{ evName }}
+          </Button>
+        </template>
         <Button
           v-for="item in props.scenarios"
           :key="item.name"

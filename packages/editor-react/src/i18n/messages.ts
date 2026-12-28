@@ -956,6 +956,8 @@ export interface ReactEditorMessages {
     tlKeyframes: string;
     tlEditStep: string;
     tlJumpToEnd: string;
+    tlZoomIn: string;
+    tlZoomOut: string;
     tlSnap: string;
     tlLoop: string;
     tlLoopIn: string;
@@ -975,20 +977,19 @@ export interface ReactEditorMessages {
     diagSelectObject: string;
     diagEmpty: string;
     diagRotationTitle: string;
-    diagStyleTitle: string;
+    diagElapsedLabel: string;
+    diagAngleLabel: string;
     diagLocateRule: string;
     diagLocateBinding: string;
     diagSimulateInputs: string;
     diagSourceLabel: string;
     diagModeLabel: string;
     diagPausedBadge: string;
-    diagEffectsLabel: string;
     diagInputsHeading: string;
     diagConditionsHeading: string;
     diagDecisionsHeading: string;
     diagFieldHeading: string;
     diagRawValue: string;
-    diagQuality: string;
     diagOrigin: string;
     diagFeedbackLabel: string;
     diagParameterLabel: string;
@@ -1945,6 +1946,8 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     tlKeyframes: "关键帧",
     tlEditStep: "编辑步骤",
     tlJumpToEnd: "跳至终态",
+    tlZoomIn: "放大时间轴",
+    tlZoomOut: "缩小时间轴",
     tlSnap: "吸附",
     tlLoop: "循环",
     tlLoopIn: "起点",
@@ -1964,20 +1967,19 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     diagSelectObject: "诊断对象",
     diagEmpty: "当前画布暂无可诊断的旋转或状态样式动效对象。",
     diagRotationTitle: "旋转动效",
-    diagStyleTitle: "状态样式",
+    diagElapsedLabel: "已运行",
+    diagAngleLabel: "当前角度",
     diagLocateRule: "定位到规则设置",
     diagLocateBinding: "定位到字段绑定",
     diagSimulateInputs: "模拟输入",
     diagSourceLabel: "输入来源",
     diagModeLabel: "播放模式",
     diagPausedBadge: "已暂停",
-    diagEffectsLabel: "活动效果",
     diagInputsHeading: "输入与数据质量",
     diagConditionsHeading: "条件命中链路",
     diagDecisionsHeading: "合成胜出与覆盖原因",
     diagFieldHeading: "绑定字段",
     diagRawValue: "原始值",
-    diagQuality: "质量",
     diagOrigin: "来源",
     diagFeedbackLabel: "运行反馈",
     diagParameterLabel: "参数映射",
@@ -2726,6 +2728,8 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     tlKeyframes: "Keyframes",
     tlEditStep: "Edit step",
     tlJumpToEnd: "Jump to end",
+    tlZoomIn: "Zoom in timeline",
+    tlZoomOut: "Zoom out timeline",
     tlSnap: "Snap",
     tlLoop: "Loop",
     tlLoopIn: "In",
@@ -2745,20 +2749,19 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     diagSelectObject: "Diagnostic object",
     diagEmpty: "No nodes with rotation or style motion diagnostics on this canvas.",
     diagRotationTitle: "Rotation",
-    diagStyleTitle: "State style",
+    diagElapsedLabel: "Elapsed",
+    diagAngleLabel: "Angle",
     diagLocateRule: "Locate rule settings",
     diagLocateBinding: "Locate field binding",
     diagSimulateInputs: "Simulate inputs",
     diagSourceLabel: "Source",
     diagModeLabel: "Mode",
     diagPausedBadge: "Paused",
-    diagEffectsLabel: "Active effects",
     diagInputsHeading: "Inputs & data quality",
     diagConditionsHeading: "Condition evaluation",
     diagDecisionsHeading: "Composition & override reasons",
     diagFieldHeading: "Bound field",
     diagRawValue: "Raw value",
-    diagQuality: "Quality",
     diagOrigin: "Origin",
     diagFeedbackLabel: "Feedback",
     diagParameterLabel: "Parameter",

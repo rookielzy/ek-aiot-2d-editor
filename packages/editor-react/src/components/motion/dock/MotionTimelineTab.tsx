@@ -47,6 +47,7 @@ import {
   deleteSequenceKeyframe,
   encodeSelectValue,
   filterVisibleTimelineStarts,
+  formatSequenceStepError,
   layoutTimeline,
   moveSequenceKeyframe,
   planSequence,
@@ -574,11 +575,7 @@ export const MotionTimelineTab = forwardRef<MotionTimelineTabHandle, MotionTimel
       if (!editable || !stepDraft) return;
       const result = buildSequenceStep(doc, stepDraft, { keepExistingInputs: true });
       if (!result.ok) {
-        setStepError(
-          result.error.code === "keyframe_exceeds_duration"
-            ? `${sim.timeError} ≥ ${result.error.minDuration} ms`
-            : sim.timeError,
-        );
+        setStepError(formatSequenceStepError(result.error, sim));
         return;
       }
       setStepError("");
@@ -842,7 +839,7 @@ export const MotionTimelineTab = forwardRef<MotionTimelineTabHandle, MotionTimel
                 variant="ghost"
                 size="sm"
                 name="zoomOut"
-                aria-label="Zoom out"
+                aria-label={dockMsg.tlZoomOut}
                 onClick={() => zoomBy(0.5)}
               >
                 <ZoomOut className="size-3.5" aria-hidden="true" />
@@ -852,7 +849,7 @@ export const MotionTimelineTab = forwardRef<MotionTimelineTabHandle, MotionTimel
                 variant="ghost"
                 size="sm"
                 name="zoomIn"
-                aria-label="Zoom in"
+                aria-label={dockMsg.tlZoomIn}
                 onClick={() => zoomBy(2)}
               >
                 <ZoomIn className="size-3.5" aria-hidden="true" />
@@ -1274,6 +1271,101 @@ export const MotionTimelineTab = forwardRef<MotionTimelineTabHandle, MotionTimel
                       }
                     />
                   </div>
+                  {stepVisibility.showProgress ? (
+                    <div className="ek-sim-field">
+                      <span className="ek-sim-field-label">{sim.progress}</span>
+                      <Input
+                        type="number"
+                        size="sm"
+                        tabularNums
+                        min={1}
+                        max={100}
+                        data-testid="tl-step-progress"
+                        value={stepDraft.progress}
+                        onChange={(e) =>
+                          setStepDraft((prev) =>
+                            prev ? { ...prev, progress: Number(e.target.value) } : prev,
+                          )
+                        }
+                      />
+                    </div>
+                  ) : null}
+                  {stepVisibility.showCycles ? (
+                    <div className="ek-sim-field">
+                      <span className="ek-sim-field-label">{sim.cycles}</span>
+                      <Input
+                        type="number"
+                        size="sm"
+                        tabularNums
+                        min={1}
+                        data-testid="tl-step-cycles"
+                        value={stepDraft.cycles}
+                        onChange={(e) =>
+                          setStepDraft((prev) =>
+                            prev ? { ...prev, cycles: Number(e.target.value) } : prev,
+                          )
+                        }
+                      />
+                    </div>
+                  ) : null}
+                  {stepVisibility.showSignal ? (
+                    <div className="ek-sim-field">
+                      <span className="ek-sim-field-label">{sim.signal}</span>
+                      <Input
+                        size="sm"
+                        data-testid="tl-step-signal"
+                        value={stepDraft.signal}
+                        onChange={(e) =>
+                          setStepDraft((prev) =>
+                            prev ? { ...prev, signal: e.target.value } : prev,
+                          )
+                        }
+                      />
+                    </div>
+                  ) : null}
+                  {stepVisibility.showTimeout ? (
+                    <div className="ek-sim-field">
+                      <span className="ek-sim-field-label">{sim.timeout}</span>
+                      <Input
+                        type="number"
+                        size="sm"
+                        tabularNums
+                        min={0}
+                        data-testid="tl-step-timeout"
+                        value={stepDraft.timeoutMs}
+                        onChange={(e) =>
+                          setStepDraft((prev) =>
+                            prev ? { ...prev, timeoutMs: Number(e.target.value) } : prev,
+                          )
+                        }
+                      />
+                    </div>
+                  ) : null}
+                  {stepVisibility.showOnTimeout ? (
+                    <div className="ek-sim-field">
+                      <span className="ek-sim-field-label">{sim.onTimeout}</span>
+                      <Select
+                        value={stepDraft.onTimeout}
+                        onValueChange={(val) =>
+                          setStepDraft((prev) =>
+                            prev ? { ...prev, onTimeout: val as "stop" | "continue" } : prev,
+                          )
+                        }
+                      >
+                        <SelectTrigger
+                          size="sm"
+                          data-testid="tl-step-on-timeout"
+                          aria-label={sim.onTimeout}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="stop">{sim.stop}</SelectItem>
+                          <SelectItem value="continue">{sim.continue}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
                 </div>
                 <div className="ek-sim-inline-row">
                   <Button

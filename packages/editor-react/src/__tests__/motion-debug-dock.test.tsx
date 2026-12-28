@@ -653,4 +653,121 @@ describe("React Canvas MotionDebugDock (Ticket 09)", () => {
     await ui.dispose();
     expect(ui.stage.setMotionSimulation).toHaveBeenCalledWith(null);
   });
+
+  it("isolates canvas hotkeys while allowing Ctrl+Z undo, renders localized labels, supports idle sequence controls and timeline signal fields", async () => {
+    const ui = await mountShell({
+      doc: createSequenceDoc(),
+      report: createSampleReport("device", false),
+    });
+    try {
+      // 1. Diagnostics tab renders localized Elapsed/Angle labels in zh-CN
+      await act(async () => {
+        ui.byTestId("debug-capsule-diagnostics")!.click();
+      });
+      await settleUi(20);
+      const rotCardText = ui.byTestId("diag-rotation-card")?.textContent ?? "";
+      expect(rotCardText).toContain("已运行");
+      expect(rotCardText).toContain("当前角度");
+      expect(rotCardText).not.toContain("Elapsed");
+      expect(rotCardText).not.toContain("Angle");
+
+      // 2. Idle sequence playback exposes pause/stop controls and hands off cleanly to Timeline tab
+      await act(async () => {
+        ui.byTestId("debug-dock-tab-simulation")!.click();
+      });
+      await settleUi(15);
+      await act(async () => {
+        ui.byTestId("sim-idle-play-sequence")!.click();
+      });
+      await settleUi(15);
+      expect(ui.byTestId("sim-pause-sequence")).not.toBeNull();
+      expect(ui.byTestId("sim-stop-sequence")).not.toBeNull();
+      expect(ui.byTestId("debug-sim-toggle")?.textContent).toContain("开启模拟");
+
+      ui.stage.setMotionSimulation.mockClear();
+      await act(async () => {
+        ui.byTestId("debug-dock-tab-timeline")!.click();
+      });
+      await settleUi(20);
+      expect(ui.stage.setMotionSimulation).toHaveBeenCalledWith(null);
+
+      // 3. Timeline zoom buttons have localized zh-CN aria-labels
+      expect(
+        ui.shell
+          .querySelector<HTMLButtonElement>('button[name="zoomOut"]')
+          ?.getAttribute("aria-label"),
+      ).toBe("缩小时间轴");
+      expect(
+        ui.shell
+          .querySelector<HTMLButtonElement>('button[name="zoomIn"]')
+          ?.getAttribute("aria-label"),
+      ).toBe("放大时间轴");
+
+      // 4. Keyboard isolation: ArrowLeft/Delete inside dock do NOT nudge/delete selected canvas node,
+      // while Ctrl+Z inside dock DOES undo the timeline edit
+      await act(async () => {
+        ui.controller.actions.setSelectedNodeIds(["device"]);
+      });
+      await settleUi(10);
+      const originalX = ui.controller.exportDocument().nodes[0]!.visual.x;
+      const endBtn = ui.shell.querySelector<HTMLButtonElement>('button[name="end-device"]')!;
+      await act(async () => {
+        endBtn.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }),
+        );
+      });
+      await settleUi(15);
+      expect(ui.controller.exportDocument().nodes[0]?.visual.x).toBe(originalX);
+      expect(ui.controller.exportDocument().nodes[0]?.sequence?.duration).toBe(900);
+
+      await act(async () => {
+        endBtn.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }),
+        );
+      });
+      await settleUi(15);
+      expect(ui.controller.exportDocument().nodes.some((n) => n.id === "device")).toBe(true);
+
+      await act(async () => {
+        endBtn.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "z",
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await settleUi(15);
+      expect(ui.controller.exportDocument().nodes[0]?.sequence?.duration).toBe(1000);
+
+      // 5. Timeline inline step editor exposes conditional signal/timeout fields and reports missing_signal accurately
+      const secondId = ui.controller.exportDocument().nodes[1]!.id;
+      await act(async () => {
+        ui.byTestId(`timeline-edit-step-${secondId}`)!.click();
+      });
+      await settleUi(15);
+      await chooseShadcnSelectOption(document.body, ui.byTestId("tl-step-relation")!, "event");
+      await settleUi(15);
+      expect(ui.byTestId("tl-step-signal")).not.toBeNull();
+      expect(ui.byTestId("tl-step-timeout")).not.toBeNull();
+      await act(async () => {
+        ui.byTestId("tl-step-save-btn")!.click();
+      });
+      await settleUi(10);
+      expect(
+        ui.byTestId("timeline-step-editor")?.querySelector('[role="alert"]')?.textContent,
+      ).toContain("信号名");
+      await setTextInput(ui.byTestId<HTMLInputElement>("tl-step-signal")!, "valveReady");
+      await act(async () => {
+        ui.byTestId("tl-step-save-btn")!.click();
+      });
+      await settleUi(15);
+      const updatedSecond = ui.controller.exportDocument().nodes.find((n) => n.id === secondId);
+      expect(updatedSecond?.sequence?.relation).toBe("event");
+      expect(updatedSecond?.sequence?.signal).toBe("valveReady");
+    } finally {
+      await ui.dispose();
+    }
+  });
 });

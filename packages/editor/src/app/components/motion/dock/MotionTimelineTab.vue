@@ -37,6 +37,7 @@ import {
   deleteSequenceKeyframe,
   encodeSelectValue,
   filterVisibleTimelineStarts,
+  formatSequenceStepError,
   layoutTimeline,
   moveSequenceKeyframe,
   planSequence,
@@ -439,10 +440,7 @@ function saveInlineStep(): void {
   if (!props.editable || !stepDraft.value) return;
   const result = buildSequenceStep(props.doc, stepDraft.value, { keepExistingInputs: true });
   if (!result.ok) {
-    stepError.value =
-      result.error.code === "keyframe_exceeds_duration"
-        ? `${sim.value.timeError} ≥ ${result.error.minDuration} ms`
-        : sim.value.timeError;
+    stepError.value = formatSequenceStepError(result.error, sim.value);
     return;
   }
   stepError.value = "";
@@ -687,7 +685,7 @@ watch(
 onBeforeUnmount(() => {
   cancelActiveDrag?.();
   pausePlayback();
-  props.stage?.setMotionSimulation(null);
+  props.stage?.setMotionSimulation?.(null);
 });
 
 function cancelDrag(): boolean {
@@ -752,7 +750,7 @@ defineExpose({ cancelDrag });
           variant="ghost"
           size="sm"
           name="zoomOut"
-          :aria-label="'Zoom out'"
+          :aria-label="dockMsg.tlZoomOut"
           @click="zoomBy(0.5)"
         >
           <ZoomOut class="size-3.5" aria-hidden="true" />
@@ -762,7 +760,7 @@ defineExpose({ cancelDrag });
           variant="ghost"
           size="sm"
           name="zoomIn"
-          :aria-label="'Zoom in'"
+          :aria-label="dockMsg.tlZoomIn"
           @click="zoomBy(2)"
         >
           <ZoomIn class="size-3.5" aria-hidden="true" />
@@ -1186,6 +1184,67 @@ defineExpose({ cancelDrag });
               :model-value="stepDraft.repeats"
               @update:model-value="stepDraft.repeats = Number($event)"
             />
+          </div>
+          <div v-if="stepVisibility.showProgress" class="ek-sim-field">
+            <span class="ek-sim-field-label">{{ sim.progress }}</span>
+            <Input
+              type="number"
+              size="sm"
+              tabular-nums
+              min="1"
+              max="100"
+              data-testid="tl-step-progress"
+              :model-value="stepDraft.progress"
+              @update:model-value="stepDraft.progress = Number($event)"
+            />
+          </div>
+          <div v-if="stepVisibility.showCycles" class="ek-sim-field">
+            <span class="ek-sim-field-label">{{ sim.cycles }}</span>
+            <Input
+              type="number"
+              size="sm"
+              tabular-nums
+              min="1"
+              data-testid="tl-step-cycles"
+              :model-value="stepDraft.cycles"
+              @update:model-value="stepDraft.cycles = Number($event)"
+            />
+          </div>
+          <div v-if="stepVisibility.showSignal" class="ek-sim-field">
+            <span class="ek-sim-field-label">{{ sim.signal }}</span>
+            <Input
+              size="sm"
+              data-testid="tl-step-signal"
+              :model-value="stepDraft.signal"
+              @update:model-value="stepDraft.signal = String($event)"
+            />
+          </div>
+          <div v-if="stepVisibility.showTimeout" class="ek-sim-field">
+            <span class="ek-sim-field-label">{{ sim.timeout }}</span>
+            <Input
+              type="number"
+              size="sm"
+              tabular-nums
+              min="0"
+              data-testid="tl-step-timeout"
+              :model-value="stepDraft.timeoutMs"
+              @update:model-value="stepDraft.timeoutMs = Number($event)"
+            />
+          </div>
+          <div v-if="stepVisibility.showOnTimeout" class="ek-sim-field">
+            <span class="ek-sim-field-label">{{ sim.onTimeout }}</span>
+            <Select
+              :model-value="stepDraft.onTimeout"
+              @update:model-value="stepDraft.onTimeout = String($event) as 'stop' | 'continue'"
+            >
+              <SelectTrigger size="sm" data-testid="tl-step-on-timeout" :aria-label="sim.onTimeout">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="stop">{{ sim.stop }}</SelectItem>
+                <SelectItem value="continue">{{ sim.continue }}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
         <div class="ek-sim-inline-row">

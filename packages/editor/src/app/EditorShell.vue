@@ -619,7 +619,7 @@ function applyRows(next: SimulationRow[] | null) {
     player.close();
   }
   rows.value = next;
-  if (next) stageHandle.value?.setMotionSimulation(simulationFrame(store.document, next));
+  if (next) stageHandle.value?.setMotionSimulation?.(simulationFrame(store.document, next));
 }
 function readSimulationRows() {
   return simulationRows(
@@ -654,7 +654,7 @@ watch(
 watch(
   () => store.documentRevision,
   () => {
-    if (rows.value) applyRows(null);
+    if (isSimulationActive.value) applyRows(null);
   },
 );
 const viewerTarget = ref("");
@@ -1109,7 +1109,18 @@ function resolveDefaultInspectId(): string {
   return diagnosticNodes.value[0]?.id ?? "";
 }
 
-function setDebugDockTab(tab: MotionDebugDockTab): void {
+function handleCapsuleKeydown(event: KeyboardEvent): void {
+  const key = event.key.toLowerCase();
+  if (
+    (event.metaKey && key === "z") ||
+    (event.ctrlKey && (key === "z" || (key === "y" && !event.shiftKey)))
+  ) {
+    return;
+  }
+  event.stopPropagation();
+}
+
+function setDebugDockTab(tab: MotionDebugDockTab, explicitInspectNodeId?: string): void {
   const resolvedTab: MotionDebugDockTab =
     tab === "diagnostics"
       ? diagnosticNodes.value.length > 0
@@ -1119,11 +1130,16 @@ function setDebugDockTab(tab: MotionDebugDockTab): void {
         ? tab
         : "diagnostics";
   if (resolvedTab === "timeline") {
-    if (rows.value) applyRows(null);
+    if (isSimulationActive.value) applyRows(null);
     setIsolatedPreview(null);
   }
-  if (resolvedTab === "diagnostics" && !inspectId.value) {
-    inspectId.value = resolveDefaultInspectId();
+  if (resolvedTab === "diagnostics" && !explicitInspectNodeId) {
+    const selected = store.selectedNodeIds[0];
+    if (selected && diagnosticNodes.value.some((n) => n.id === selected)) {
+      inspectId.value = selected;
+    } else if (!inspectId.value || !diagnosticNodes.value.some((n) => n.id === inspectId.value)) {
+      inspectId.value = resolveDefaultInspectId();
+    }
   }
   debugDockTab.value = resolvedTab;
 }
@@ -1140,7 +1156,7 @@ function openDebugDock(
   if (options?.inspectNodeId) {
     inspectId.value = options.inspectNodeId;
   }
-  setDebugDockTab(desiredTab);
+  setDebugDockTab(desiredTab, options?.inspectNodeId);
   debugDockOpen.value = true;
   if (options?.startSimulation && canSimulate.value && !rows.value) {
     applyRows(readSimulationRows());
@@ -1236,6 +1252,7 @@ watch(
     () => store.dataSources.bindings,
     () => props.canReadMotionValue,
     rows,
+    () => scenario.value.outcome,
   ],
   ([stage, readings, bindings, canRead]) => {
     stage?.setMotionSources?.({ bindings, readings, canRead });
@@ -1722,7 +1739,7 @@ defineExpose({
               <div
                 v-if="!debugDockOpen && canSimulate"
                 class="ek-debug-capsules-left"
-                @keydown.stop
+                @keydown="handleCapsuleKeydown"
               >
                 <div class="inline-flex items-center gap-1">
                   <button
@@ -1773,7 +1790,7 @@ defineExpose({
               <div
                 v-if="!debugDockOpen && diagnosticNodes.length > 0"
                 class="ek-debug-capsules-right"
-                @keydown.stop
+                @keydown="handleCapsuleKeydown"
               >
                 <button
                   type="button"
