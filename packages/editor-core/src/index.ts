@@ -703,7 +703,7 @@ export * from "./runtime/pathEffects";
 export * from "./runtime/rangeFill";
 export { liquidEditor } from "./runtime/liquidParts";
 export * from "./runtime/mechanical";
-export type { MotionSources, MotionReport } from "./runtime/motionDiagnostics";
+export type { ConditionStep, MotionSources, MotionReport } from "./runtime/motionDiagnostics";
 export {
   findMotionRulesForAgent,
   inspectNodeMotionForAgent,

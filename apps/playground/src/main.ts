@@ -15,7 +15,11 @@ import type {
 
 import { mountBasicMotionWallControls } from "../../shared/basicMotionWallControls";
 import { getDemoCase } from "../../shared/demoCatalog";
-import { mountDemoControls, type DemoShellProps } from "../../shared/demoControls";
+import {
+  mountDemoControls,
+  readDemoAppearanceFromQuery,
+  type DemoShellProps,
+} from "../../shared/demoControls";
 import { mountFaultLabControls } from "../../shared/faultLabControls";
 import { mountMaterialDemoControls } from "../../shared/materialDemoControls";
 import { mountProcessDemoControls } from "../../shared/processDemoControls";
@@ -24,6 +28,7 @@ import { mountMotionHost } from "../../shared/motionHostControls";
 
 const demoParam = new URLSearchParams(location.search).get("demo");
 const demoCase = getDemoCase(demoParam);
+const demoAppearance = readDemoAppearanceFromQuery();
 
 if (demoParam === "motion-host") {
   const root = document.getElementById("app")!;
@@ -147,6 +152,7 @@ if (demoParam === "motion-host") {
       return () =>
         h(EditorShell, {
           ...props.value,
+          ...demoAppearance,
           storeId,
           onStageReady: (next: StageHandle | null) => {
             stage = next;

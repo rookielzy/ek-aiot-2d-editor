@@ -195,7 +195,7 @@
   transform: rotate(180deg);
 }
 
-:where(.ek-viewer-popover) {
+.ek-ui-popover-content.ek-viewer-popover {
   @apply flex flex-col gap-2.5 p-3 text-xs;
   width: 19.5rem;
   max-width: min(21rem, calc(100vw - 1.5rem));
@@ -429,16 +429,16 @@
 :where(.ek-resource-asset-actions) {
   @apply flex flex-col gap-1.5 mb-2;
 }
-:where(.ek-resource-asset-btn) {
+.ek-ui-button.ek-resource-asset-btn {
   @apply w-full justify-start gap-1.5;
 }
-:where(.ek-asset-dialog) {
+.ek-ui-dialog-content.ek-asset-dialog {
   @apply flex flex-col gap-0 p-0 overflow-hidden;
   width: min(56rem, calc(100vw - 2rem));
   max-width: min(56rem, calc(100vw - 2rem));
   max-height: min(90vh, 52rem);
 }
-:where(.ek-asset-dialog--compact) {
+.ek-ui-dialog-content.ek-asset-dialog--compact {
   width: min(36rem, calc(100vw - 2rem));
   max-width: min(36rem, calc(100vw - 2rem));
 }
@@ -1990,6 +1990,16 @@
   background: var(--ek-panel-bg);
   border-bottom: 1px solid var(--ek-panel-border);
 }
+:where(.ek-motion-detail-header)::before {
+  content: "";
+  position: absolute;
+  left: -0.75rem;
+  right: -0.75rem;
+  bottom: 100%;
+  height: 0.75rem;
+  background: var(--ek-panel-bg);
+  pointer-events: none;
+}
 :where(.ek-motion-detail-back-row) {
   @apply flex items-center justify-between gap-2 min-w-0;
 }
@@ -2075,9 +2085,19 @@
   background: var(--ek-panel-bg);
   box-shadow: 0 -4px 12px rgb(15 23 42 / 6%);
 }
+:where(.ek-motion-preview-bar)::after {
+  content: "";
+  position: absolute;
+  left: -0.75rem;
+  right: -0.75rem;
+  top: calc(100% + 1px);
+  height: 0.875rem;
+  background: var(--ek-panel-bg);
+  pointer-events: none;
+}
 :where(.ek-motion-preview-bar[data-active="true"]) {
   border-color: var(--ek-accent);
-  background: color-mix(in srgb, var(--ek-accent-soft) 35%, var(--ek-panel-bg));
+  background: color-mix(in srgb, var(--ek-accent) 9%, var(--ek-panel-bg));
 }
 :where(.ek-motion-preview-status) {
   @apply flex items-center gap-1.5 text-[11px] font-medium;
@@ -2477,6 +2497,16 @@
   @apply sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-md;
   border-color: color-mix(in srgb, var(--ek-accent) 45%, var(--ek-panel-border));
   background: var(--ek-panel-bg);
+}
+:where(.ek-motion-mgr-batch-bar)::after {
+  content: "";
+  position: absolute;
+  left: -1rem;
+  right: -1rem;
+  top: calc(100% + 1px);
+  height: 1.125rem;
+  background: var(--ek-panel-bg);
+  pointer-events: none;
 }
 :where(.ek-motion-mgr-batch-actions) {
   @apply flex flex-wrap items-center gap-1.5;

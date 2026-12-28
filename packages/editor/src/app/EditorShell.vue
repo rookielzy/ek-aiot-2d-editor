@@ -10,6 +10,7 @@ import {
   summarizeCanvasDiagnosticIssues,
   type InspectorView,
   type MotionManagerDataAdapter,
+  type MotionReport,
   type MotionSources,
 } from "@ek-aiot/2d-editor-core";
 import {
@@ -1434,7 +1435,7 @@ defineExpose({
   exportDocument: () => store.exportDocument(),
   setMotionEvents: (id: string, events: readonly MotionEventRule[]) =>
     edit((actions) => actions.setMotionEvents(id, events)),
-  inspectMotion: (id: string) => stageHandle.value?.inspectMotion?.(id),
+  inspectMotion: (id: string): MotionReport | undefined => stageHandle.value?.inspectMotion?.(id),
   dataService: dataSourcesRuntime.shellDataService,
 });
 </script>

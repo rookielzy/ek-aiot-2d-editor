@@ -13,6 +13,31 @@ import "./station.css";
 
 export type DemoLocale = "zh-CN" | "en-US";
 
+export type DemoThemeMode = "light" | "dark" | "system";
+
+export interface DemoAppearanceProps {
+  theme?: DemoThemeMode;
+  accentColor?: string;
+}
+
+const VALID_THEMES = new Set<string>(["light", "dark", "system"]);
+
+export function readDemoAppearanceFromQuery(
+  search: string = typeof location !== "undefined" ? location.search : "",
+): DemoAppearanceProps {
+  const query = new URLSearchParams(search);
+  const rawTheme = query.get("theme")?.trim() ?? "";
+  const rawAccent = query.get("accent")?.trim() ?? "";
+  const appearance: DemoAppearanceProps = {};
+  if (VALID_THEMES.has(rawTheme)) {
+    appearance.theme = rawTheme as DemoThemeMode;
+  }
+  if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(rawAccent)) {
+    appearance.accentColor = rawAccent;
+  }
+  return appearance;
+}
+
 export interface DemoShellProps {
   dataRequestExecutor: DataRequestExecutor;
   mode: EditorModeType;
@@ -22,6 +47,8 @@ export interface DemoShellProps {
   locale: DemoLocale;
   motionViewer: MotionViewer;
   materials?: MaterialItem[];
+  theme?: DemoThemeMode;
+  accentColor?: string;
 }
 
 export interface DemoFrame {

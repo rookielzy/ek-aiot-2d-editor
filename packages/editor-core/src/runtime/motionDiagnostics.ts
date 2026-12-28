@@ -27,7 +27,7 @@ export interface MotionSources {
   canRead?: (nodeId: string, propertyId: string, device?: MotionDevice) => boolean;
 }
 type Playback = ReturnType<ReturnType<typeof createRotationPlayback>["inspect"]>;
-interface ConditionStep {
+export interface ConditionStep {
   path: string;
   op: MotionCondition["op"];
   field?: string;

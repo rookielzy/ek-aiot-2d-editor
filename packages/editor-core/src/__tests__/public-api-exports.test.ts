@@ -63,6 +63,18 @@ describe("public api exports", () => {
       "createMaterialDndPayload",
       "mountCustomEffectForm",
       "attachMotionMenu",
+      "showMotionManager",
+      "attachSceneEditor",
+      "attachSequenceEditor",
+      "attachTravelEditor",
+      "attachTimeline",
+      "simulationPanelClass",
+      "editKeys",
+      "mountSvgImport",
+      "mountSvgPartEditor",
+      "mountBitmapEditor",
+      "openFrameEditor",
+      "mountVersionEditor",
     ];
 
     const api = core as Record<string, unknown>;

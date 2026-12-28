@@ -29,6 +29,7 @@ import {
   createFetchDataRequestExecutor,
 } from "./dataSourceExecutor";
 import { createSampleDocument } from "../../shared/sampleDocument";
+import { readDemoAppearanceFromQuery } from "../../shared/demoControls";
 import { createHttpAgentConfig } from "./httpAgentTransport";
 import {
   TOPOLOGY_FIXTURE_OPTIONS,
@@ -54,8 +55,10 @@ import {
 type LayoutControlValue = "auto" | EditorLayoutType;
 type MaterialsPreset = "builtin-only" | "brand-complete" | "brand-missing" | "process-topology";
 
+const initialAppearance = readDemoAppearanceFromQuery();
 const mode = ref<EditorModeType>(EditorMode.EDIT);
-const theme = ref<EditorThemeModeType>(EditorThemeMode.SYSTEM);
+const theme = ref<EditorThemeModeType>(initialAppearance.theme ?? EditorThemeMode.SYSTEM);
+const accentColor = ref(initialAppearance.accentColor ?? "");
 const locale = ref<EditorLocaleType>(EditorLocale.ZH_CN);
 const hotkeys = ref(true);
 const layoutSelect = ref<LayoutControlValue>("auto");
@@ -448,10 +451,25 @@ const behaviorHints = computed<string[]>(() => {
 
                 <label class="block text-xs font-medium text-slate-700">
                   <div class="mb-1">theme</div>
-                  <select v-model="theme" :class="playgroundInputClass">
+                  <select v-model="theme" data-testid="theme-control" :class="playgroundInputClass">
                     <option :value="EditorThemeMode.SYSTEM">system</option>
                     <option :value="EditorThemeMode.LIGHT">light</option>
                     <option :value="EditorThemeMode.DARK">dark</option>
+                  </select>
+                </label>
+
+                <label class="block text-xs font-medium text-slate-700">
+                  <div class="mb-1">accentColor</div>
+                  <select
+                    v-model="accentColor"
+                    data-testid="accent-control"
+                    :class="playgroundInputClass"
+                  >
+                    <option value="">默认强调色</option>
+                    <option value="#3155ff">工业蓝 (#3155ff)</option>
+                    <option value="#087e72">深青绿 (#087e72)</option>
+                    <option value="#d97706">工业琥珀 (#d97706)</option>
+                    <option value="#e11d48">警示红 (#e11d48)</option>
                   </select>
                 </label>
 
@@ -757,6 +775,7 @@ const behaviorHints = computed<string[]>(() => {
           :data-credentials="dataCredentials"
           :data-auth-revision="dataAuthRevision"
           :theme="theme"
+          :accent-color="accentColor || undefined"
           :locale="locale"
           :materials="runtimeMaterials"
           :connection-port-catalog="connectionPortCatalog"
@@ -787,6 +806,7 @@ const behaviorHints = computed<string[]>(() => {
               :data-credentials="dataCredentials"
               :data-auth-revision="dataAuthRevision"
               :theme="theme"
+              :accent-color="accentColor || undefined"
               :locale="locale"
               :materials="runtimeMaterials"
               :connection-port-catalog="connectionPortCatalog"
@@ -817,6 +837,7 @@ const behaviorHints = computed<string[]>(() => {
               :data-credentials="dataCredentials"
               :data-auth-revision="dataAuthRevision"
               :theme="theme"
+              :accent-color="accentColor || undefined"
               :locale="locale"
               :materials="runtimeMaterials"
               :connection-port-catalog="connectionPortCatalog"

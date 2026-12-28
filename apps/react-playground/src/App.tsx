@@ -51,6 +51,7 @@ import {
 } from "../../shared/underlayDemo";
 import { createPlaygroundAgentConfig } from "../../shared/fakeAgent";
 import { createHttpAgentConfig } from "../../shared/httpAgentTransport";
+import { readDemoAppearanceFromQuery, type DemoThemeMode } from "../../shared/demoControls";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 
@@ -102,7 +103,10 @@ function formatBindingValues(values: BindingValues): string {
 }
 
 export function App() {
+  const initialAppearance = useMemo(() => readDemoAppearanceFromQuery(), []);
   const [mode, setMode] = useState<EditorModeType>(EditorMode.EDIT);
+  const [theme, setTheme] = useState<DemoThemeMode>(initialAppearance.theme ?? "system");
+  const [accentColor, setAccentColor] = useState<string>(initialAppearance.accentColor ?? "");
   const [layoutControl, setLayoutControl] = useState<LayoutControlValue>("auto");
   const [hotkeys, setHotkeys] = useState(true);
   const [bindingValuesEnabled, setBindingValuesEnabled] = useState(false);
@@ -314,6 +318,34 @@ export function App() {
               </label>
 
               <label className="react-playground__field">
+                <span>theme</span>
+                <select
+                  data-testid="theme-control"
+                  value={theme}
+                  onChange={(event) => setTheme(event.currentTarget.value as DemoThemeMode)}
+                >
+                  <option value="system">system</option>
+                  <option value="light">light</option>
+                  <option value="dark">dark</option>
+                </select>
+              </label>
+
+              <label className="react-playground__field">
+                <span>accentColor</span>
+                <select
+                  data-testid="accent-control"
+                  value={accentColor}
+                  onChange={(event) => setAccentColor(event.currentTarget.value)}
+                >
+                  <option value="">默认强调色</option>
+                  <option value="#3155ff">工业蓝 (#3155ff)</option>
+                  <option value="#087e72">深青绿 (#087e72)</option>
+                  <option value="#d97706">工业琥珀 (#d97706)</option>
+                  <option value="#e11d48">警示红 (#e11d48)</option>
+                </select>
+              </label>
+
+              <label className="react-playground__field">
                 <span>materialMergeStrategy</span>
                 <select
                   data-testid="material-strategy"
@@ -476,6 +508,8 @@ export function App() {
           initialDocument={initialDocument}
           mode={mode}
           layout={layout}
+          theme={theme}
+          accentColor={accentColor || undefined}
           hotkeys={hotkeys}
           bindingValues={bindingValues}
           dataRequestExecutor={dataRequestExecutor}

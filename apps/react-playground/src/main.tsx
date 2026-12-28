@@ -11,7 +11,7 @@ import { mountMaterialDemoControls } from "../../shared/materialDemoControls";
 import { mountMotionHost, type HostProps } from "../../shared/motionHostControls";
 import { mountProcessDemoControls } from "../../shared/processDemoControls";
 import { getDemoCase } from "../../shared/demoCatalog";
-import { mountDemoControls } from "../../shared/demoControls";
+import { mountDemoControls, readDemoAppearanceFromQuery } from "../../shared/demoControls";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
@@ -25,6 +25,7 @@ if (!root) {
 
 const demoParam = new URLSearchParams(location.search).get("demo");
 const demoCase = getDemoCase(demoParam);
+const demoAppearance = readDemoAppearanceFromQuery();
 
 if (demoParam === "motion-host") {
   mountMotionHost(root, (doc, initial, ready) => {
@@ -59,6 +60,7 @@ if (demoParam === "motion-host") {
               stage = next;
             }}
             {...props}
+            {...demoAppearance}
           />,
         ),
       {
@@ -83,6 +85,7 @@ if (demoParam === "motion-host") {
               stage = next;
             }}
             {...props}
+            {...demoAppearance}
           />,
         ),
       {
@@ -104,7 +107,8 @@ if (demoParam === "motion-host") {
       root,
       initialDocument,
       initialMaterials,
-      (props) => app.render(<ReactEditorShell controller={controller} {...props} />),
+      (props) =>
+        app.render(<ReactEditorShell controller={controller} {...props} {...demoAppearance} />),
       {
         getDocument: () => controller.exportDocument(),
         getMaterials: () => controller.getSnapshot().materials,
@@ -131,6 +135,7 @@ if (demoParam === "motion-host") {
               stage = next;
             }}
             {...props}
+            {...demoAppearance}
           />,
         ),
       {
@@ -151,7 +156,9 @@ if (demoParam === "motion-host") {
   } else if (demoCase) {
     const initialDocument = demoCase.createDocument();
     mountDemoControls(root, demoCase, initialDocument, (props) =>
-      app.render(<ReactEditorShell initialDocument={initialDocument} {...props} />),
+      app.render(
+        <ReactEditorShell initialDocument={initialDocument} {...props} {...demoAppearance} />,
+      ),
     );
   } else app.render(<App />);
 }
