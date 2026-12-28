@@ -1,5 +1,7 @@
 import { createBuiltinMaterials, createEditorStore } from "@ek-aiot/2d-editor";
 import {
+  BITMAP_COMPATIBILITY_HINT,
+  canEditBitmapNode,
   checkMotionPublish,
   collectRequiredBindingSources,
   createHeadlessEditor,
@@ -9,7 +11,6 @@ import {
   exportProjectPackage,
   inspectSvg,
   MaterialCategory,
-  mountBitmapEditor,
   openProjectPackage,
   parseEditorDocumentJson,
   preflightProjectMaterials,
@@ -409,16 +410,8 @@ describe("custom material authoring demo (#79)", () => {
         gifStage.handle.destroy();
         gifStage.container.remove();
       }
-      const editorHost = document.createElement("div");
-      const cleanupEditor = mountBitmapEditor(
-        editorHost,
-        false,
-        gifDoc.nodes[0]!,
-        [gifMaterial],
-        () => undefined,
-      );
-      expect(editorHost.textContent).toContain("GIF / 动态 WebP 仅显示静态封面");
-      cleanupEditor();
+      expect(canEditBitmapNode(gifDoc.nodes[0]!, [gifMaterial])).toBe(true);
+      expect(BITMAP_COMPATIBILITY_HINT["zh-CN"]).toContain("GIF / 动态 WebP 仅显示静态封面");
 
       // Q40: Optional extension missing does not break core packaged custom materials.
       const extDoc = structuredClone(doc);

@@ -4,9 +4,6 @@ import { Activity, AlertCircle, AlertTriangle, Package, Sparkles } from "@lucide
 import {
   createDefaultMotionRule,
   getNodeDeviceBinding,
-  mountBitmapEditor,
-  mountSvgPartEditor,
-  mountVersionEditor,
   projectNodeMotionSummary,
   resolvePartMaterial,
   type MotionReport,
@@ -14,13 +11,6 @@ import {
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "../../../../components/ui/dialog";
 import {
   Tooltip,
   TooltipContent,
@@ -31,6 +21,7 @@ import { useEditorScopedStore } from "../../../../stores/editorStoreContext";
 import { canvasSettingsNavigationKey } from "../../../canvasSettingsNavigation";
 import { useEditorUiRuntime } from "../../../editorUiRuntimeContext";
 import { motionNavigationKey } from "../../../rotationEditor";
+import MotionAssetResourceDialog from "../../motion/assets/MotionAssetResourceDialog.vue";
 import MotionPicker from "../MotionPicker.vue";
 import MotionRuleCard from "./MotionRuleCard.vue";
 import StyleRulesGroupCard from "./StyleRulesGroupCard.vue";
@@ -428,67 +419,6 @@ function handleDiagnosticAction(): void {
     emit("bind");
   }
 }
-
-// Temporary bridge for material asset editors inside secondary Dialog (replaced by Ticket 11)
-const versionAssetRoot = ref<HTMLElement>();
-const bitmapAssetRoot = ref<HTMLElement>();
-const partAssetRoot = ref<HTMLElement>();
-
-watchEffect((cleanup) => {
-  const root = versionAssetRoot.value;
-  if (assetsDialogOpen.value && root) {
-    cleanup(
-      mountVersionEditor(
-        root,
-        runtime.locale === "en-US",
-        props.node,
-        store.nodes,
-        store.materials,
-        nav?.publisher,
-        (command) => {
-          if (props.editable) store.copyMotion(command);
-        },
-      ),
-    );
-  }
-});
-
-watchEffect((cleanup) => {
-  const root = bitmapAssetRoot.value;
-  if (assetsDialogOpen.value && root) {
-    cleanup(
-      mountBitmapEditor(
-        root,
-        runtime.locale === "en-US",
-        props.node,
-        store.materials,
-        (layers) => {
-          if (props.editable) store.setBitmapLayers(props.node.id, layers);
-        },
-        (asset) => {
-          if (props.editable) store.setFrameAsset(props.node.id, asset);
-        },
-      ),
-    );
-  }
-});
-
-watchEffect((cleanup) => {
-  const root = partAssetRoot.value;
-  if (assetsDialogOpen.value && root && !resolvedMaterial.value?.impeller) {
-    cleanup(
-      mountSvgPartEditor(
-        root,
-        runtime.locale === "en-US",
-        props.node,
-        sourceMaterial.value,
-        (part) => {
-          if (props.editable) store.setSvgPart(props.node.id, part);
-        },
-      ),
-    );
-  }
-});
 </script>
 
 <template>
@@ -826,7 +756,7 @@ watchEffect((cleanup) => {
           </div>
         </template>
 
-        <!-- Discreet Secondary Material Resources Entry (Ticket 11 replaces dialog contents) -->
+        <!-- Secondary Material Resources Entry -->
         <footer v-if="hasMaterialAssets" class="ek-motion-assets-footer">
           <button
             type="button"
@@ -839,22 +769,20 @@ watchEffect((cleanup) => {
             <span>{{ mp.materialAssetsTrigger }}</span>
           </button>
 
-          <Dialog v-model:open="assetsDialogOpen">
-            <DialogContent
-              data-testid="motion-material-assets-dialog"
-              :close-label="runtime.messages.dataSources.formCancel"
-            >
-              <DialogHeader>
-                <DialogTitle>{{ mp.materialAssetsTitle }}</DialogTitle>
-                <DialogDescription>{{ mp.materialAssetsDescription }}</DialogDescription>
-              </DialogHeader>
-              <div class="flex flex-col gap-2">
-                <div ref="versionAssetRoot" class="ek-svg-import break-all" />
-                <div ref="bitmapAssetRoot" class="ek-svg-import" />
-                <div v-if="!resolvedMaterial?.impeller" ref="partAssetRoot" class="ek-svg-import" />
-              </div>
-            </DialogContent>
-          </Dialog>
+          <MotionAssetResourceDialog
+            v-model:open="assetsDialogOpen"
+            :node="props.node"
+            :nodes="store.nodes"
+            :materials="store.materials"
+            :publisher="nav?.publisher"
+            :editable="props.editable"
+            @save-svg-part="(id, part) => props.editable && store.setSvgPart(id, part)"
+            @save-bitmap-layers="
+              (id, layers) => props.editable && store.setBitmapLayers(id, layers)
+            "
+            @save-frame-asset="(id, asset) => props.editable && store.setFrameAsset(id, asset)"
+            @execute-command="(command) => props.editable && store.copyMotion(command)"
+          />
         </footer>
       </template>
     </div>

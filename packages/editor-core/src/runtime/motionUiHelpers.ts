@@ -412,26 +412,42 @@ export function buildIsolatedRulePreview(
   }
 }
 
+export type MaterialAssetTabId = "svg-part" | "bitmap-frame" | "version";
+
+export function getMaterialAssetTabs(
+  node: DeepReadonly<NodeInstance>,
+  materials: readonly DeepReadonly<MaterialItem>[],
+): MaterialAssetTabId[] {
+  const source = materials.find((item) => item.type === node.type);
+  const { family, version } = materialIdentity(node.type);
+
+  const tabs: MaterialAssetTabId[] = [];
+  if (editableSvg(source as MaterialItem | undefined)) {
+    tabs.push("svg-part");
+  }
+  if (
+    source?.defaultVisual.renderType === "image" &&
+    (!source.impeller || source.impeller.bitmap) &&
+    !source.valveHandle
+  ) {
+    tabs.push("bitmap-frame");
+  }
+  if (
+    version ||
+    (source
+      ? ["image", "svg"].includes(source.defaultVisual.renderType)
+      : materials.some((item) => materialIdentity(item.type).family === family))
+  ) {
+    tabs.push("version");
+  }
+  return tabs;
+}
+
 export function hasMaterialMotionAssets(
   node: DeepReadonly<NodeInstance>,
   materials: readonly DeepReadonly<MaterialItem>[],
 ): boolean {
-  const source = materials.find((item) => item.type === node.type);
-  const { family, version } = materialIdentity(node.type);
-
-  const hasSvgEditor = Boolean(editableSvg(source as MaterialItem | undefined));
-  const hasBitmapEditor = Boolean(
-    source?.defaultVisual.renderType === "image" &&
-    (!source.impeller || source.impeller.bitmap) &&
-    !source.valveHandle,
-  );
-  const hasVersionEditor = Boolean(
-    version ||
-    (source
-      ? ["image", "svg"].includes(source.defaultVisual.renderType)
-      : materials.some((item) => materialIdentity(item.type).family === family)),
-  );
-  return hasSvgEditor || hasBitmapEditor || hasVersionEditor;
+  return getMaterialAssetTabs(node, materials).length > 0;
 }
 
 export interface MotionStoreActions {

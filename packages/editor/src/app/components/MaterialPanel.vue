@@ -1,14 +1,24 @@
 <script setup lang="ts">
-import { mountSvgPartEditor, mountSvgImport, motionAvailable } from "@ek-aiot/2d-editor-core";
+import {
+  editableSvg,
+  hasMaterialMotionAssets,
+  inspectSvgPartRepairStatus,
+  motionAvailable,
+  type MaterialAssetTabId,
+} from "@ek-aiot/2d-editor-core";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
-import { EyeOff, Shapes, Link2 } from "@lucide/vue";
-import { computed, watchEffect, nextTick, ref, useTemplateRef, watch } from "vue";
+import { Button } from "../../components/ui/button";
+import { EyeOff, FileUp, Link2, Package, Puzzle, Shapes } from "@lucide/vue";
+import { computed, inject, nextTick, ref, useTemplateRef, watch } from "vue";
 
 import { setMaterialDragPayload } from "../../materials/dnd";
 import { useEditorScopedStore } from "../../stores/editorStoreContext";
 import type { MaterialItem } from "../../types/schema";
 import { editorUiClassNames as ui } from "../editorUiClassNames";
 import { useEditorUiRuntime } from "../editorUiRuntimeContext";
+import { motionNavigationKey } from "../rotationEditor";
+import MotionAssetResourceDialog from "./motion/assets/MotionAssetResourceDialog.vue";
+import SvgImportDialog from "./motion/assets/SvgImportDialog.vue";
 
 const props = defineProps<{
   nodeDeviceLabels?: Readonly<Record<string, string>>;
@@ -19,47 +29,73 @@ const props = defineProps<{
 
 const store = useEditorScopedStore();
 const uiRuntime = useEditorUiRuntime();
+const nav = inject(motionNavigationKey, null);
+const ma = computed(() => uiRuntime.messages.motionAssets);
+
 const activeTab = ref<"materials" | "layers">("materials");
 const layerSearch = ref("");
 const materialSearch = ref("");
-const partRoot = useTemplateRef<HTMLElement>("partRoot");
-watchEffect((cleanup) => {
-  const root = partRoot.value;
-  const node =
-    store.selectedNodeIds.length === 1
-      ? store.nodes.find((n) => n.id === store.selectedNodeIds[0])
-      : undefined;
-  if (!root || !props.editable || !node) return;
-  cleanup(
-    mountSvgPartEditor(
-      root,
-      uiRuntime.locale === "en-US",
-      node,
-      store.materials.find((m) => m.type === node.type),
-      (part) => store.setSvgPart(node.id, part),
-    ),
-  );
+const svgImportOpen = ref(false);
+const assetsDialogOpen = ref(false);
+const assetsInitialTab = ref<MaterialAssetTabId | undefined>(undefined);
+
+const singleSelectedNode = computed(() =>
+  store.selectedNodeIds.length === 1
+    ? store.nodes.find((node) => node.id === store.selectedNodeIds[0])
+    : undefined,
+);
+
+const singleSelectedMaterial = computed(() =>
+  singleSelectedNode.value
+    ? store.materials.find((item) => item.type === singleSelectedNode.value?.type)
+    : undefined,
+);
+
+const selectedHasAssets = computed(() =>
+  Boolean(
+    singleSelectedNode.value && hasMaterialMotionAssets(singleSelectedNode.value, store.materials),
+  ),
+);
+
+const selectedEditableSvg = computed(() => Boolean(editableSvg(singleSelectedMaterial.value)));
+
+const selectedSvgRepairStatus = computed(() =>
+  singleSelectedNode.value && selectedEditableSvg.value
+    ? inspectSvgPartRepairStatus(singleSelectedNode.value, singleSelectedMaterial.value)
+    : null,
+);
+
+const assetTriggerLabel = computed(() => {
+  const node = singleSelectedNode.value;
+  if (!node) return "";
+  const prefix = selectedSvgRepairStatus.value?.repairNeeded
+    ? ma.value.repairSvgPartTrigger
+    : selectedEditableSvg.value
+      ? ma.value.editSvgPartTrigger
+      : ma.value.openAssetsTrigger;
+  return node.name ? `${prefix} · ${node.name}` : prefix;
 });
-const svgRoot = useTemplateRef<HTMLElement>("svgRoot");
-watchEffect((cleanup) => {
-  const root = svgRoot.value;
-  if (!root || !props.editable) return;
-  cleanup(
-    mountSvgImport(
-      root,
-      uiRuntime.locale === "en-US",
-      (material) => {
-        if (!props.editable) return;
-        materialSearch.value = "";
-        store.setMaterials([material, ...store.materials]);
-        props.onMaterialImport?.(material);
-      },
-      (input) => {
-        if (props.editable) store.addNodeFromMaterial(input);
-      },
-    ),
-  );
-});
+
+function openMaterialAssets(): void {
+  if (!props.editable || !singleSelectedNode.value) return;
+  assetsInitialTab.value = selectedEditableSvg.value ? "svg-part" : undefined;
+  assetsDialogOpen.value = true;
+}
+
+function handleSvgImported(material: MaterialItem): void {
+  if (!props.editable) return;
+  materialSearch.value = "";
+  store.setMaterials([material, ...store.materials]);
+  props.onMaterialImport?.(material);
+}
+
+function handleSvgPlace(input: {
+  materialType: string;
+  dropWorld: { x: number; y: number };
+}): void {
+  if (!props.editable) return;
+  store.addNodeFromMaterial(input);
+}
 const filteredMaterials = computed(() => {
   const query = materialSearch.value.trim().toLocaleLowerCase();
   return store.materials.filter((material) => material.name.toLocaleLowerCase().includes(query));
@@ -168,8 +204,53 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
             </label>
           </div>
           <div class="ek-resource-list">
-            <div v-if="editable" ref="partRoot" class="ek-svg-import" />
-            <div v-if="editable" ref="svgRoot" class="ek-svg-import" />
+            <div v-if="editable" class="ek-resource-asset-actions">
+              <Button
+                v-if="selectedHasAssets"
+                type="button"
+                variant="outline"
+                size="sm"
+                class="ek-resource-asset-btn"
+                :name="selectedEditableSvg ? 'editSvgPart' : undefined"
+                data-testid="material-panel-assets-trigger"
+                @click="openMaterialAssets"
+              >
+                <Puzzle v-if="selectedEditableSvg" class="size-3.5 shrink-0" aria-hidden="true" />
+                <Package v-else class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="truncate">{{ assetTriggerLabel }}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="ek-resource-asset-btn"
+                name="svgImport"
+                data-testid="svg-import-trigger"
+                @click="svgImportOpen = true"
+              >
+                <FileUp class="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{{ ma.importSvgTrigger }}</span>
+              </Button>
+            </div>
+            <SvgImportDialog
+              v-model:open="svgImportOpen"
+              :editable="editable"
+              @imported="handleSvgImported"
+              @place="handleSvgPlace"
+            />
+            <MotionAssetResourceDialog
+              v-model:open="assetsDialogOpen"
+              :node="singleSelectedNode"
+              :nodes="store.nodes"
+              :materials="store.materials"
+              :publisher="nav?.publisher"
+              :editable="editable"
+              :initial-tab="assetsInitialTab"
+              @save-svg-part="(id, part) => editable && store.setSvgPart(id, part)"
+              @save-bitmap-layers="(id, layers) => editable && store.setBitmapLayers(id, layers)"
+              @save-frame-asset="(id, asset) => editable && store.setFrameAsset(id, asset)"
+              @execute-command="(command) => editable && store.copyMotion(command)"
+            />
             <div
               v-if="filteredMaterials.length === 0"
               :class="[ui.card, ui.helperText, 'text-center']"

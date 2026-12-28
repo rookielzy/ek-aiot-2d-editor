@@ -291,7 +291,9 @@ export function createMaterialImports() {
 
 type SvgMaterial = Pick<MaterialItem, "impeller" | "svgStaticOnly"> &
   Partial<Pick<MaterialItem, "defaultVisual">>;
-export function editableSvg(material?: SvgMaterial | null) {
+export function editableSvg(
+  material?: SvgMaterial | import("../commands/types").DeepReadonly<SvgMaterial> | null,
+) {
   const src = material?.defaultVisual?.src;
   if (material?.svgStaticOnly || !src?.startsWith(SVG_DATA_PREFIX)) return;
   try {

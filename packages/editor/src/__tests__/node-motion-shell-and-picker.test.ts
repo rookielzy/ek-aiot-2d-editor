@@ -940,7 +940,8 @@ describe("Vue Ticket 04 — Node Motion Main List, Command Picker, Detail Shell 
       expect(
         ui.shell.querySelector('[data-testid="motion-material-assets-dialog"]'),
       ).not.toBeNull();
-      expect(ui.shell.querySelector('[name="bitmapOpen"]')).not.toBeNull();
+      expect(ui.shell.querySelector('[data-testid="bitmap-frame-editor-tab"]')).not.toBeNull();
+      expect(ui.shell.querySelector('[data-testid="asset-tab-version"]')).not.toBeNull();
 
       // Close dialog via Escape
       ui.shell

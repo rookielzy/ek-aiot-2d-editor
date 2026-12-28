@@ -1,6 +1,29 @@
-export { sampleFrame, type FrameAsset } from "./materials/frameAsset";
+export {
+  MAX_FPS,
+  MAX_FRAMES,
+  MIN_FPS,
+  sampleFrame,
+  validFrameAsset,
+  type FrameAsset,
+} from "./materials/frameAsset";
+export { bitmapSource, bitmapSources } from "./materials/bitmapLayers";
 export type { BitmapLayer } from "./types/schema";
-export { mountSvgPartEditor } from "./runtime/svgPartEditor";
+export {
+  createInitialSvgPartDraft,
+  decodeSvgPreviewMarkup,
+  describeSvgPartStacks,
+  inspectSvgPartRepairStatus,
+  parseSvgPartJsonImport,
+  snapSvgPivotPercent,
+  toggleSvgPartLayer,
+  validateSvgPartDraft,
+  type SvgPartDraft,
+  type SvgPartEditableDraft,
+  type SvgPartJsonImportResult,
+  type SvgPartRepairStatus,
+  type SvgPartStackSegment,
+  type SvgPartValidationResult,
+} from "./runtime/svgPartEditor";
 export { triggerForm } from "./runtime/triggerForm";
 export {
   createTemporalTrigger,
@@ -217,7 +240,17 @@ export * from "./headless";
 
 export { DEFAULT_MATERIAL_ICON_URLS, createBuiltinMaterials } from "./materials/builtin";
 export * from "./materials/versions";
-export { mountVersionEditor } from "./runtime/versionEditor";
+export {
+  assessMaterialAdoptNodes,
+  buildMaterialVersionOverview,
+  canEditMaterialVersions,
+  compareVersionStrings,
+  prepareMaterialReleasePreview,
+  type BatchAdoptNodeAssessment,
+  type MaterialReleasePreviewResult,
+  type MaterialVersionOption,
+  type MaterialVersionOverview,
+} from "./runtime/versionEditor";
 export { areMaterialsEqual } from "./headless/materials";
 export { cloneMaterialItem } from "./materials/materialContract";
 export type { BuiltinMaterialIconName, BuiltinMaterialLabels } from "./materials/builtin";
@@ -829,11 +862,13 @@ export {
   parsePreviewSampleText,
   ruleSupportsSampleInput,
   buildIsolatedRulePreview,
+  getMaterialAssetTabs,
   hasMaterialMotionAssets,
   applyDefaultMotionRuleToStore,
   toggleMotionRuleInStore,
   deleteMotionRuleInStore,
   applyIndependentSourceBinding,
+  type MaterialAssetTabId,
   type MotionPreviewRate,
   type MotionRuleDetailMeta,
   type ParsedMotionRuleId,
@@ -870,15 +905,46 @@ export {
 
 export type { SvgPart, SvgPartChange } from "./materials/svgPart";
 export {
+  SVG_MAX_BYTES,
   resolvePartMaterial,
   resolveImpeller,
   editableSvg,
   createMaterialImports,
   inspectSvg,
+  svgLayers,
 } from "./materials/svgImport";
-export { mountSvgImport } from "./runtime/svgImportForm";
+export {
+  buildSvgImportPlacement,
+  canConfirmSvgImport,
+  defaultSvgPartName,
+  resolveSvgImportNoteKind,
+  stripSvgFileExtension,
+  validateSvgFileSize,
+  type SvgImportDraft,
+  type SvgImportNoteKind,
+  type SvgImportValidationError,
+} from "./runtime/svgImportForm";
 
-export { mountBitmapEditor } from "./runtime/bitmapEditor";
+export {
+  BITMAP_COMPATIBILITY_HINT,
+  BITMAP_LAYER_ROLES,
+  canEditBitmapNode,
+  createBitmapLayersDraft,
+  isBitmapLayerOptionDisabled,
+  listBitmapMaterialOptions,
+  moveBitmapLayer,
+  validateBitmapLayersDraft,
+} from "./runtime/bitmapEditor";
+export {
+  buildFrameAssetFromDraft,
+  canAddFrameType,
+  computeDefaultEndFrame,
+  computeFrameGridCount,
+  createFrameAssetDraft,
+  validateFrameAssetDraft,
+  type FrameAssetDraft,
+  type FrameAssetDraftValidationResult,
+} from "./runtime/frameEditor";
 export * from "./materials/projectPackage";
 export * from "./runtime/timeline";
 export * from "./runtime/keyframeEditor";

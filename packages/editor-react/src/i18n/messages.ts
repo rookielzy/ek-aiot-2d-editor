@@ -1029,6 +1029,158 @@ export interface ReactEditorMessages {
     metricsWaiting: string;
     localPreferenceHint: string;
   };
+  motionAssets: {
+    importSvgTrigger: string;
+    importSvgTitle: string;
+    importSvgDescription: string;
+    importChooseFile: string;
+    importReselectFile: string;
+    importFileHint: string;
+    importFailedPrefix: string;
+    importStaticPreview: string;
+    importPartPreview: string;
+    importMaterialName: string;
+    importCandidatePart: string;
+    importStaticOnly: string;
+    importPartName: string;
+    importUnsupportedFallback: string;
+    importGroupOnCanvas: string;
+    importNoPaths: string;
+    importConfirm: string;
+    importCancel: string;
+    importDone: string;
+    importAnother: string;
+    importAddToCanvas: string;
+    importSuccessSummary: string;
+    editSvgPartTrigger: string;
+    repairSvgPartTrigger: string;
+    openAssetsTrigger: string;
+    dialogTitle: string;
+    dialogDescription: string;
+    tabSvgPart: string;
+    tabBitmapFrame: string;
+    tabVersion: string;
+    expiredNotice: string;
+    svgPartCanvasHint: string;
+    svgPartStacksHeading: string;
+    svgPartStackBefore: string;
+    svgPartStackRotor: string;
+    svgPartStackBetween: string;
+    svgPartStackAfter: string;
+    svgPartLayersHeading: string;
+    svgPartSelectedCount: string;
+    svgPartNameLabel: string;
+    svgPartDefaultName: string;
+    svgPartPivotX: string;
+    svgPartPivotY: string;
+    svgPartCenterPivot: string;
+    svgPartEffectLabel: string;
+    svgPartEffectRotation: string;
+    svgPartEffectStatic: string;
+    svgPartDefaultRpm: string;
+    svgPartDirectionLabel: string;
+    svgPartClockwise: string;
+    svgPartCounterclockwise: string;
+    svgPartInitialLabel: string;
+    svgPartInitialStopped: string;
+    svgPartInitialPending: string;
+    svgPartRunFieldLabel: string;
+    svgPartPreserveRuleHint: string;
+    svgPartRepairBanner: string;
+    svgPartErrorMaxStacks: string;
+    svgPartErrorInvalid: string;
+    svgPartJsonTitle: string;
+    svgPartJsonLoad: string;
+    svgPartJsonGenerate: string;
+    svgPartJsonInvalid: string;
+    svgPartTestSpin: string;
+    svgPartStopSpin: string;
+    svgPartRestoreCatalog: string;
+    svgPartDelete: string;
+    svgPartApply: string;
+    svgPartUnsavedWarning: string;
+    svgPartKeepEditing: string;
+    svgPartDiscardChanges: string;
+    bitmapSectionTitle: string;
+    bitmapRoleBase: string;
+    bitmapRoleBlade: string;
+    bitmapRoleCover: string;
+    bitmapChooseImage: string;
+    bitmapMissing: string;
+    bitmapOpacity: string;
+    bitmapVisible: string;
+    bitmapHidden: string;
+    bitmapMoveBack: string;
+    bitmapMoveForward: string;
+    bitmapApply: string;
+    bitmapRestoreSingle: string;
+    bitmapInvalidHint: string;
+    bitmapSavedNotice: string;
+    frameSectionTitle: string;
+    frameHint: string;
+    frameImageLabel: string;
+    frameAdd: string;
+    frameRemoveLast: string;
+    frameClear: string;
+    frameListEmpty: string;
+    frameColumns: string;
+    frameRows: string;
+    frameFps: string;
+    frameStart: string;
+    frameEnd: string;
+    frameCycles: string;
+    frameStop: string;
+    frameDirection: string;
+    frameDirForward: string;
+    frameDirReverse: string;
+    frameDirAlternate: string;
+    frameApply: string;
+    frameRemove: string;
+    frameInvalidHint: string;
+    frameSavedNotice: string;
+    versionFamilyLabel: string;
+    versionCurrentLabel: string;
+    versionLatestLabel: string;
+    versionOriginal: string;
+    versionUpToDate: string;
+    versionUpdateAvailable: string;
+    versionCurrentMissing: string;
+    versionAdrHint: string;
+    versionUpgradeTitle: string;
+    versionTargetLabel: string;
+    versionLatestTag: string;
+    versionNoOtherVersions: string;
+    versionScopeLabel: string;
+    versionScopeSingle: string;
+    versionScopeBatch: string;
+    versionSelectAll: string;
+    versionCurrentTag: string;
+    versionAlreadyTarget: string;
+    versionResetOverrides: string;
+    versionDiffAdded: string;
+    versionDiffRemoved: string;
+    versionDiffRenamed: string;
+    versionDiffOverrides: string;
+    versionOverridePivot: string;
+    versionOverrideBitmap: string;
+    versionOverrideSvgPart: string;
+    versionOverrideFrame: string;
+    versionBlocked: string;
+    versionConfirmRelink: string;
+    versionApplySwitch: string;
+    versionApplyBatch: string;
+    versionReleaseTitle: string;
+    versionMaterialId: string;
+    versionReleaseTag: string;
+    versionReleaseName: string;
+    versionPreviewPublish: string;
+    versionSaveAsNew: string;
+    versionConfirmPublish: string;
+    versionConfirmSave: string;
+    versionAffectedSummary: string;
+    versionReleaseError: string;
+    versionReleaseSuccess: string;
+  };
   defaults: {
     newBindingName: string;
   };
@@ -2047,6 +2199,160 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     metricsWaiting: "等待实时帧指标…",
     localPreferenceHint: "仅影响本地观看，不修改文档或阻断实时数据",
   },
+  motionAssets: {
+    importSvgTrigger: "导入 SVG",
+    importSvgTitle: "导入自定义 SVG 物料",
+    importSvgDescription: "安全清洗 SVG 矢量并可选识别活动部件，确认后加入当前物料库。",
+    importChooseFile: "选择 SVG 文件",
+    importReselectFile: "重新选择文件",
+    importFileHint: "支持最大 1 MB 的安全 SVG 文件，脚本与外链资源将被拦截。",
+    importFailedPrefix: "无法导入 · ",
+    importStaticPreview: "静态预览",
+    importPartPreview: "所选部件预览",
+    importMaterialName: "物料名称",
+    importCandidatePart: "候选部件",
+    importStaticOnly: "仅静态图",
+    importPartName: "部件名称",
+    importUnsupportedFallback: "仅保留安全静态图，已略过 {detail}",
+    importGroupOnCanvas: "添加到画布后，选中实例并打开「编辑 SVG 部件」组合路径。",
+    importNoPaths: "无可选活动路径，将以静态图导入。",
+    importConfirm: "确认导入",
+    importCancel: "取消",
+    importDone: "完成",
+    importAnother: "继续导入其他 SVG",
+    importAddToCanvas: "添加到画布 · {name}",
+    importSuccessSummary: "已导入物料「{name}」",
+    editSvgPartTrigger: "编辑 SVG 部件",
+    repairSvgPartTrigger: "修复 SVG 部件",
+    openAssetsTrigger: "部件与物料资源",
+    dialogTitle: "部件与物料资源",
+    dialogDescription: "管理当前图元的 SVG 动效部件、位图分层、帧动画资源与物料版本。",
+    tabSvgPart: "SVG 动效部件",
+    tabBitmapFrame: "位图分层与帧资源",
+    tabVersion: "物料版本与升级",
+    expiredNotice: "编辑目标或模式已更改，部件草稿已失效。",
+    svgPartCanvasHint: "点选图形或勾选图层组合，拖动十字校准轴心。",
+    svgPartStacksHeading: "遮挡层级预览",
+    svgPartStackBefore: "后景静态层",
+    svgPartStackRotor: "旋转层",
+    svgPartStackBetween: "夹层静态",
+    svgPartStackAfter: "前景遮挡层",
+    svgPartLayersHeading: "图层结构",
+    svgPartSelectedCount: "已选图层 · {count}",
+    svgPartNameLabel: "部件名称",
+    svgPartDefaultName: "叶轮",
+    svgPartPivotX: "轴心 X %",
+    svgPartPivotY: "轴心 Y %",
+    svgPartCenterPivot: "恢复中心",
+    svgPartEffectLabel: "可用效果",
+    svgPartEffectRotation: "旋转",
+    svgPartEffectStatic: "仅静态",
+    svgPartDefaultRpm: "默认转速 (rpm)",
+    svgPartDirectionLabel: "方向",
+    svgPartClockwise: "顺时针",
+    svgPartCounterclockwise: "逆时针",
+    svgPartInitialLabel: "初始状态",
+    svgPartInitialStopped: "静止",
+    svgPartInitialPending: "生成待绑定规则",
+    svgPartRunFieldLabel: "待绑运行字段",
+    svgPartPreserveRuleHint: "保留已有旋转规则及其参数。",
+    svgPartRepairBanner: "修复时沿用原部件 ID 和版本 · {partId}",
+    svgPartErrorMaxStacks: "最多 8 段分离的旋转图层",
+    svgPartErrorInvalid: "请选择图层，并检查名称及参数。",
+    svgPartJsonTitle: "部件定义 JSON",
+    svgPartJsonLoad: "载入定义",
+    svgPartJsonGenerate: "生成定义",
+    svgPartJsonInvalid: "定义无效或图稿不匹配",
+    svgPartTestSpin: "试转",
+    svgPartStopSpin: "停止",
+    svgPartRestoreCatalog: "恢复目录定义",
+    svgPartDelete: "删除部件",
+    svgPartApply: "应用部件定义",
+    svgPartUnsavedWarning: "修改尚未应用。",
+    svgPartKeepEditing: "继续编辑",
+    svgPartDiscardChanges: "放弃修改",
+    bitmapSectionTitle: "位图分层（底图 / 叶片 / 前盖）",
+    bitmapRoleBase: "底图",
+    bitmapRoleBlade: "叶片",
+    bitmapRoleCover: "前盖",
+    bitmapChooseImage: "选择不同的图片",
+    bitmapMissing: "缺失 · {type}",
+    bitmapOpacity: "不透明度",
+    bitmapVisible: "显示",
+    bitmapHidden: "隐藏",
+    bitmapMoveBack: "后移",
+    bitmapMoveForward: "前移",
+    bitmapApply: "应用分层",
+    bitmapRestoreSingle: "恢复单图并保留动效配置",
+    bitmapInvalidHint: "请选择三张互不相同的图片（叶片不可与原图相同）。",
+    bitmapSavedNotice: "分层已保存，可在动效列表中配置位图旋转。",
+    frameSectionTitle: "帧动画资源（帧序列 / 雪碧图）",
+    frameHint:
+      "按顺序添加 PNG/WebP。精灵图只添加一张，按行读取。帧号从 1 开始，工艺或混合画布预览时播放。",
+    frameImageLabel: "图片",
+    frameAdd: "添加帧",
+    frameRemoveLast: "移除末帧",
+    frameClear: "清空",
+    frameListEmpty: "尚未添加帧图片",
+    frameColumns: "列",
+    frameRows: "行",
+    frameFps: "帧率 (FPS)",
+    frameStart: "起始帧",
+    frameEnd: "结束帧",
+    frameCycles: "次数（0 无限）",
+    frameStop: "停止帧（0 保持）",
+    frameDirection: "方向",
+    frameDirForward: "正向",
+    frameDirReverse: "反向",
+    frameDirAlternate: "交替",
+    frameApply: "应用帧动画",
+    frameRemove: "删除帧动画",
+    frameInvalidHint: "检查图片、帧区间、帧率 ({min}–{max}) 和网格，最多 {maxFrames} 帧。",
+    frameSavedNotice: "帧动画资源已保存。",
+    versionFamilyLabel: "物料家族",
+    versionCurrentLabel: "当前实例版本",
+    versionLatestLabel: "库最新版本",
+    versionOriginal: "原版",
+    versionUpToDate: "已是最新",
+    versionUpdateAvailable: "可升级",
+    versionCurrentMissing: "当前版本缺失",
+    versionAdrHint:
+      "共享模板更新同步到引用者。发布物料不会自动升级已有实例，升级或恢复需显式确认且支持撤销。",
+    versionUpgradeTitle: "版本差异对比与实例升级 / 恢复",
+    versionTargetLabel: "目标版本",
+    versionLatestTag: "最新",
+    versionNoOtherVersions: "物料库中暂无该家族的其他版本。",
+    versionScopeLabel: "升级范围",
+    versionScopeSingle: "仅当前实例",
+    versionScopeBatch: "批量选择同家族实例 ({count})",
+    versionSelectAll: "全选可切换实例",
+    versionCurrentTag: "当前",
+    versionAlreadyTarget: "已是目标版本",
+    versionResetOverrides: "改用目标版本的图层、帧和轴心",
+    versionDiffAdded: "新增",
+    versionDiffRemoved: "删除",
+    versionDiffRenamed: "改名",
+    versionDiffOverrides: "实例覆盖",
+    versionOverridePivot: "轴心",
+    versionOverrideBitmap: "分层",
+    versionOverrideSvgPart: "SVG 部件",
+    versionOverrideFrame: "帧",
+    versionBlocked: "部件不可用，请重置覆盖或选择兼容版本。",
+    versionConfirmRelink: "确认将「{node}」重新关联到 {partId}",
+    versionApplySwitch: "切换到所选版本",
+    versionApplyBatch: "批量切换 {count} 个实例",
+    versionReleaseTitle: "发布新版本 / 另存为新物料",
+    versionMaterialId: "物料 ID",
+    versionReleaseTag: "版本",
+    versionReleaseName: "名称",
+    versionPreviewPublish: "预览发布范围",
+    versionSaveAsNew: "另存为新物料",
+    versionConfirmPublish: "确认发布",
+    versionConfirmSave: "确认另存",
+    versionAffectedSummary: "{type} · 本图实例 {count}",
+    versionReleaseError: "请检查物料 ID、版本、部件和发布权限。新物料需使用未占用的 ID。",
+    versionReleaseSuccess: "已发布物料 {type}，画布已有实例未改动。",
+  },
   defaults: {
     newBindingName: "新测点",
   },
@@ -2857,6 +3163,165 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     metricsWaiting: "Waiting for live frame metrics…",
     localPreferenceHint: "Local viewer preference only; never edits document or blocks live data",
   },
+  motionAssets: {
+    importSvgTrigger: "Import SVG",
+    importSvgTitle: "Import Custom SVG Material",
+    importSvgDescription:
+      "Sanitize SVG geometry and optionally select a moving part before adding to the catalog.",
+    importChooseFile: "Choose SVG file",
+    importReselectFile: "Choose another file",
+    importFileHint:
+      "Supports safe SVG files up to 1 MB. Scripts and external references are blocked.",
+    importFailedPrefix: "Import failed · ",
+    importStaticPreview: "Static preview",
+    importPartPreview: "Selected part preview",
+    importMaterialName: "Material name",
+    importCandidatePart: "Candidate part",
+    importStaticOnly: "Static only",
+    importPartName: "Part name",
+    importUnsupportedFallback: "Static fallback, skipped {detail}",
+    importGroupOnCanvas: "Place on canvas, then open Edit SVG part to group paths.",
+    importNoPaths: "No selectable paths found; importing as static artwork.",
+    importConfirm: "Confirm import",
+    importCancel: "Cancel",
+    importDone: "Done",
+    importAnother: "Import another SVG",
+    importAddToCanvas: "Add to canvas · {name}",
+    importSuccessSummary: 'Imported material "{name}"',
+    editSvgPartTrigger: "Edit SVG part",
+    repairSvgPartTrigger: "Repair SVG part",
+    openAssetsTrigger: "Parts & material resources",
+    dialogTitle: "Parts & Material Resources",
+    dialogDescription:
+      "Manage SVG motion parts, bitmap layers, frame animation assets, and material versions.",
+    tabSvgPart: "SVG Motion Part",
+    tabBitmapFrame: "Bitmap Layers & Frames",
+    tabVersion: "Material Versions",
+    expiredNotice: "Target or mode changed. Part draft expired.",
+    svgPartCanvasHint: "Select shapes or layers to group. Drag the cross to set the pivot.",
+    svgPartStacksHeading: "Occlusion layer order",
+    svgPartStackBefore: "Back static",
+    svgPartStackRotor: "Rotating",
+    svgPartStackBetween: "Middle static",
+    svgPartStackAfter: "Front cover",
+    svgPartLayersHeading: "Layers",
+    svgPartSelectedCount: "Selected layers · {count}",
+    svgPartNameLabel: "Part name",
+    svgPartDefaultName: "Impeller",
+    svgPartPivotX: "Pivot X %",
+    svgPartPivotY: "Pivot Y %",
+    svgPartCenterPivot: "Center pivot",
+    svgPartEffectLabel: "Effect",
+    svgPartEffectRotation: "Rotation",
+    svgPartEffectStatic: "Static only",
+    svgPartDefaultRpm: "Default rpm",
+    svgPartDirectionLabel: "Direction",
+    svgPartClockwise: "Clockwise",
+    svgPartCounterclockwise: "Counterclockwise",
+    svgPartInitialLabel: "Initial state",
+    svgPartInitialStopped: "Stopped",
+    svgPartInitialPending: "Create pending rule",
+    svgPartRunFieldLabel: "Run field to bind",
+    svgPartPreserveRuleHint: "Existing rule and parameters are preserved.",
+    svgPartRepairBanner: "Repair keeps the original ID and version · {partId}",
+    svgPartErrorMaxStacks: "Up to 8 separate rotating stacks",
+    svgPartErrorInvalid: "Select layers and check the name and values.",
+    svgPartJsonTitle: "Part definition JSON",
+    svgPartJsonLoad: "Load definition",
+    svgPartJsonGenerate: "Generate definition",
+    svgPartJsonInvalid: "Invalid definition or artwork mismatch",
+    svgPartTestSpin: "Test spin",
+    svgPartStopSpin: "Stop",
+    svgPartRestoreCatalog: "Restore catalog part",
+    svgPartDelete: "Delete part",
+    svgPartApply: "Apply part",
+    svgPartUnsavedWarning: "Unsaved changes.",
+    svgPartKeepEditing: "Keep editing",
+    svgPartDiscardChanges: "Discard",
+    bitmapSectionTitle: "Bitmap Layers (Base / Blades / Cover)",
+    bitmapRoleBase: "Base",
+    bitmapRoleBlade: "Blades",
+    bitmapRoleCover: "Cover",
+    bitmapChooseImage: "Choose distinct images",
+    bitmapMissing: "Missing · {type}",
+    bitmapOpacity: "Opacity",
+    bitmapVisible: "Visible",
+    bitmapHidden: "Hidden",
+    bitmapMoveBack: "Back",
+    bitmapMoveForward: "Forward",
+    bitmapApply: "Apply layers",
+    bitmapRestoreSingle: "Restore original and keep rules",
+    bitmapInvalidHint:
+      "Select three distinct images for base, blades, and cover (blades must differ from the original image).",
+    bitmapSavedNotice: "Layers saved. Configure bitmap rotation in Motion.",
+    frameSectionTitle: "Frame Animation (Sequence / Sprite Sheet)",
+    frameHint:
+      "Add PNG/WebP in order. Use one sheet in row order. Frames start at 1. Preview in process or mixed mode.",
+    frameImageLabel: "Image",
+    frameAdd: "Add frame",
+    frameRemoveLast: "Remove last",
+    frameClear: "Clear",
+    frameListEmpty: "No frames added yet",
+    frameColumns: "Columns",
+    frameRows: "Rows",
+    frameFps: "FPS",
+    frameStart: "First frame",
+    frameEnd: "Last frame",
+    frameCycles: "Cycles (0 forever)",
+    frameStop: "Stop frame (0 hold)",
+    frameDirection: "Direction",
+    frameDirForward: "Forward",
+    frameDirReverse: "Reverse",
+    frameDirAlternate: "Alternate",
+    frameApply: "Apply frames",
+    frameRemove: "Remove frames",
+    frameInvalidHint: "Check images, range, FPS ({min}–{max}) and grid. Max {maxFrames} frames.",
+    frameSavedNotice: "Frame animation asset saved.",
+    versionFamilyLabel: "Material family",
+    versionCurrentLabel: "Current version",
+    versionLatestLabel: "Latest in catalog",
+    versionOriginal: "Original",
+    versionUpToDate: "Up to date",
+    versionUpdateAvailable: "Update available",
+    versionCurrentMissing: "Current version missing",
+    versionAdrHint:
+      "Template updates sync to subscribers. Publishing leaves instances unchanged. Switching is explicit and undoable.",
+    versionUpgradeTitle: "Version Diff & Instance Upgrade / Restore",
+    versionTargetLabel: "Target version",
+    versionLatestTag: "Latest",
+    versionNoOtherVersions: "No other versions of this family exist in the catalog.",
+    versionScopeLabel: "Target instances",
+    versionScopeSingle: "Current instance only",
+    versionScopeBatch: "Batch select family instances ({count})",
+    versionSelectAll: "Select all switchable",
+    versionCurrentTag: "Current",
+    versionAlreadyTarget: "Already target",
+    versionResetOverrides: "Use target layers, frames and pivot",
+    versionDiffAdded: "Added",
+    versionDiffRemoved: "Removed",
+    versionDiffRenamed: "Renamed",
+    versionDiffOverrides: "Overrides",
+    versionOverridePivot: "Pivot",
+    versionOverrideBitmap: "Layers",
+    versionOverrideSvgPart: "SVG part",
+    versionOverrideFrame: "Frames",
+    versionBlocked: "Part unavailable. Reset overrides or choose a compatible version.",
+    versionConfirmRelink: 'Confirm relinking "{node}" to {partId}',
+    versionApplySwitch: "Switch to selected version",
+    versionApplyBatch: "Switch {count} instances",
+    versionReleaseTitle: "Publish New Version / Save as New Material",
+    versionMaterialId: "Material ID",
+    versionReleaseTag: "Version",
+    versionReleaseName: "Name",
+    versionPreviewPublish: "Preview publication",
+    versionSaveAsNew: "Save as new material",
+    versionConfirmPublish: "Confirm publication",
+    versionConfirmSave: "Confirm save",
+    versionAffectedSummary: "{type} · Instances in document {count}",
+    versionReleaseError:
+      "Check ID, version, parts and permissions. New materials need an unused ID.",
+    versionReleaseSuccess: "Published {type}. Existing canvas instances remain unchanged.",
+  },
   defaults: {
     newBindingName: "New property",
   },
@@ -2981,6 +3446,10 @@ export function resolveReactEditorMessages(
       ...base.motionViewer,
       ...override.motionViewer,
       labels: { ...base.motionViewer.labels, ...override.motionViewer?.labels },
+    },
+    motionAssets: {
+      ...base.motionAssets,
+      ...override.motionAssets,
     },
     defaults: {
       ...base.defaults,

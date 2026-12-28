@@ -1,12 +1,14 @@
 import {
-  type MaterialItem,
-  mountSvgPartEditor,
-  mountSvgImport,
+  editableSvg,
+  hasMaterialMotionAssets,
+  inspectSvgPartRepairStatus,
   motionAvailable,
+  type MaterialAssetTabId,
+  type MaterialItem,
 } from "@ek-aiot/2d-editor-core";
+import { FileUp, Package, Puzzle } from "lucide-react";
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useId,
   useMemo,
@@ -15,10 +17,14 @@ import {
   type MouseEvent,
 } from "react";
 
+import { Button } from "./ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import { useEditorController, useEditorSnapshot } from "../hooks/useEditorController";
 import type { ReactEditorMessages } from "../i18n/messages";
+import { useMotionNavigation } from "../motionNavigation";
 import { setMaterialDragPayload } from "../utils/materialDnd";
+import { MotionAssetResourceDialog } from "./motion/assets/MotionAssetResourceDialog";
+import { SvgImportDialog } from "./motion/assets/SvgImportDialog";
 
 export type MaterialPanelProps = {
   english?: boolean;
@@ -39,41 +45,72 @@ export function MaterialPanel({
 }: MaterialPanelProps) {
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
+  const nav = useMotionNavigation();
+  const locale = nav?.locale ?? (english ? "en-US" : "zh-CN");
   const materialMessages = messages.materials;
+  const ma = messages.motionAssets;
   const [activeTab, setActiveTab] = useState<"materials" | "layers">("materials");
   const [layerSearch, setLayerSearch] = useState("");
   const layerListRef = useRef<HTMLDivElement>(null);
   const [materialSearch, setMaterialSearch] = useState("");
-  const importListener = useRef(onMaterialImport);
-  useLayoutEffect(() => {
-    importListener.current = onMaterialImport;
-  }, [onMaterialImport]);
-  const partRoot = useRef<HTMLDivElement>(null);
+  const [svgImportOpen, setSvgImportOpen] = useState(false);
+  const [assetsDialogOpen, setAssetsDialogOpen] = useState(false);
+  const [assetsInitialTab, setAssetsInitialTab] = useState<MaterialAssetTabId | undefined>(
+    undefined,
+  );
+
   const selected = snapshot.singleSelectedNode;
-  const material = snapshot.materials.find((m) => m.type === selected?.type);
-  useLayoutEffect(() => {
-    if (!editable || !selected || !partRoot.current) return;
-    return mountSvgPartEditor(partRoot.current, english, selected, material, (part) =>
-      controller.actions.setSvgPart(selected.id, part),
-    );
-  }, [controller, editable, english, selected, material]);
-  const svgRoot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!editable || !svgRoot.current) return;
-    return mountSvgImport(
-      svgRoot.current,
-      english,
-      (material) => {
-        if (!editable) return;
-        setMaterialSearch("");
-        controller.setMaterials([material, ...controller.getSnapshot().materials]);
-        importListener.current?.(material);
-      },
-      (input) => {
-        if (editable) controller.actions.addNodeFromMaterial(input);
-      },
-    );
-  }, [controller, editable, english]);
+  const selectedMaterial = useMemo(
+    () => (selected ? snapshot.materials.find((item) => item.type === selected.type) : undefined),
+    [selected, snapshot.materials],
+  );
+  const selectedHasAssets = useMemo(
+    () => Boolean(selected && hasMaterialMotionAssets(selected, snapshot.materials)),
+    [selected, snapshot.materials],
+  );
+  const selectedEditableSvg = useMemo(
+    () => Boolean(editableSvg(selectedMaterial)),
+    [selectedMaterial],
+  );
+  const selectedSvgRepairStatus = useMemo(
+    () =>
+      selected && selectedEditableSvg
+        ? inspectSvgPartRepairStatus(selected, selectedMaterial)
+        : null,
+    [selected, selectedEditableSvg, selectedMaterial],
+  );
+
+  const assetTriggerLabel = selected
+    ? (() => {
+        const prefix = selectedSvgRepairStatus?.repairNeeded
+          ? ma.repairSvgPartTrigger
+          : selectedEditableSvg
+            ? ma.editSvgPartTrigger
+            : ma.openAssetsTrigger;
+        return selected.name ? `${prefix} · ${selected.name}` : prefix;
+      })()
+    : "";
+
+  function openMaterialAssets(): void {
+    if (!editable || !selected) return;
+    setAssetsInitialTab(selectedEditableSvg ? "svg-part" : undefined);
+    setAssetsDialogOpen(true);
+  }
+
+  function handleSvgImported(item: MaterialItem): void {
+    if (!editable) return;
+    setMaterialSearch("");
+    controller.setMaterials([item, ...controller.getSnapshot().materials]);
+    onMaterialImport?.(item);
+  }
+
+  function handleSvgPlace(input: {
+    materialType: string;
+    dropWorld: { x: number; y: number };
+  }): void {
+    if (!editable) return;
+    controller.actions.addNodeFromMaterial(input);
+  }
   const filteredMaterials = snapshot.materials.filter((material) =>
     material.name.toLocaleLowerCase().includes(materialSearch.trim().toLocaleLowerCase()),
   );
@@ -188,8 +225,68 @@ export function MaterialPanel({
               />
             </div>
             <div className="ek-editor-react__material-list ek-resource-list">
-              {editable && <div ref={partRoot} className="ek-svg-import" />}
-              {editable && <div ref={svgRoot} className="ek-svg-import" />}
+              {editable ? (
+                <div className="ek-resource-asset-actions">
+                  {selectedHasAssets ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="ek-resource-asset-btn"
+                      name={selectedEditableSvg ? "editSvgPart" : undefined}
+                      data-testid="material-panel-assets-trigger"
+                      onClick={openMaterialAssets}
+                    >
+                      {selectedEditableSvg ? (
+                        <Puzzle className="size-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Package className="size-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="truncate">{assetTriggerLabel}</span>
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="ek-resource-asset-btn"
+                    name="svgImport"
+                    data-testid="svg-import-trigger"
+                    onClick={() => setSvgImportOpen(true)}
+                  >
+                    <FileUp className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>{ma.importSvgTrigger}</span>
+                  </Button>
+                </div>
+              ) : null}
+              <SvgImportDialog
+                open={svgImportOpen}
+                editable={editable}
+                messages={messages}
+                onOpenChange={setSvgImportOpen}
+                onImported={handleSvgImported}
+                onPlace={handleSvgPlace}
+              />
+              <MotionAssetResourceDialog
+                open={assetsDialogOpen}
+                node={selected ?? undefined}
+                nodes={snapshot.document.nodes}
+                materials={snapshot.materials}
+                publisher={nav?.publisher}
+                editable={editable}
+                locale={locale}
+                messages={messages}
+                initialTab={assetsInitialTab}
+                onOpenChange={setAssetsDialogOpen}
+                onSaveSvgPart={(id, part) => editable && controller.actions.setSvgPart(id, part)}
+                onSaveBitmapLayers={(id, layers) =>
+                  editable && controller.actions.setBitmapLayers(id, layers)
+                }
+                onSaveFrameAsset={(id, asset) =>
+                  editable && controller.actions.setFrameAsset(id, asset)
+                }
+                onExecuteCommand={(command) => editable && controller.actions.execute(command)}
+              />
               {filteredMaterials.length === 0 ? (
                 <div role="status" className="ek-editor-react__layer-empty">
                   {snapshot.materials.length === 0

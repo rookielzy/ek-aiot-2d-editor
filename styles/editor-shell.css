@@ -425,124 +425,225 @@
 .ek-resource-panel .ek-resource-list {
   @apply flex-1 min-h-0 overflow-y-auto p-3 m-0;
 }
-.ek-svg-import:not(dialog),
-.ek-svg-import:not(dialog) > div,
-.ek-svg-import label:not([hidden]) {
-  @apply grid min-w-0 gap-1.5 break-words text-xs;
+/* Material Motion Asset Resource Dialogs & SVG Import Wizard (.ek-asset-*) */
+:where(.ek-resource-asset-actions) {
+  @apply flex flex-col gap-1.5 mb-2;
 }
-.ek-svg-import:not(dialog) {
-  @apply mb-2;
+:where(.ek-resource-asset-btn) {
+  @apply w-full justify-start gap-1.5;
 }
-.ek-svg-import :is(button, input:not([hidden]), select) {
-  @apply w-full min-w-0 min-h-9 rounded p-2;
-  border: 1px solid var(--ek-panel-border);
-  background: var(--ek-panel-surface);
-  color: var(--ek-text-primary);
+:where(.ek-asset-dialog) {
+  @apply flex flex-col gap-0 p-0 overflow-hidden;
+  width: min(56rem, calc(100vw - 2rem));
+  max-width: min(56rem, calc(100vw - 2rem));
+  max-height: min(90vh, 52rem);
 }
-.ek-svg-import button:not(:disabled):hover {
-  background: var(--ek-accent-soft);
+:where(.ek-asset-dialog--compact) {
+  width: min(36rem, calc(100vw - 2rem));
+  max-width: min(36rem, calc(100vw - 2rem));
 }
-.ek-svg-import [name="svgConfirm"] {
-  background: var(--ek-accent);
-  color: var(--ek-accent-text);
+:where(.ek-asset-dialog-header) {
+  @apply flex flex-col gap-1 px-4 pt-4 pb-3 border-b shrink-0;
+  border-color: var(--ek-panel-border);
 }
-.ek-svg-import [name="svgConfirm"]:hover {
-  color: var(--ek-text-primary);
+:where(.ek-asset-dialog-body) {
+  @apply flex flex-col gap-3 p-4 overflow-y-auto min-h-0 flex-1 text-xs;
 }
-.ek-svg-import button:disabled {
-  @apply opacity-50;
-}
-.ek-svg-previews,
-.ek-svg-actions {
-  @apply flex min-w-0 gap-2;
-}
-.ek-svg-previews img {
-  @apply min-w-0 flex-1 h-20 rounded object-contain bg-white;
-}
-
-.ek-svg-import:empty {
-  display: none;
-}
-.ek-part-expired {
-  @apply absolute bottom-4 left-4 z-50 rounded p-3 text-sm shadow;
-  color: var(--ek-text-primary);
+:where(.ek-asset-dialog-footer) {
+  @apply flex flex-wrap items-center justify-end gap-2 px-4 py-3 border-t shrink-0;
+  border-color: var(--ek-panel-border);
   background: var(--ek-panel-surface);
 }
-.ek-part-dialog {
-  @apply text-xs m-auto rounded-lg p-4 shadow-xl;
-  width: min(52rem, 96vw);
-  max-height: 94vh;
-  overflow: auto;
-  color: var(--ek-text-primary);
+:where(.ek-asset-tabs) {
+  @apply flex flex-col flex-1 min-h-0 overflow-hidden;
+}
+:where(.ek-asset-tablist-wrap) {
+  @apply px-4 pt-2.5 pb-2 border-b shrink-0;
+  border-color: var(--ek-panel-border);
   background: var(--ek-panel-surface);
 }
-.ek-part-dialog::backdrop {
-  background: rgb(15 23 42 / 48%);
+:where(.ek-asset-tab-content) {
+  @apply flex flex-col flex-1 min-h-0 overflow-y-auto p-4 gap-3 text-xs;
 }
-.ek-part-dialog strong {
-  @apply block break-all text-sm;
+:where(.ek-asset-card) {
+  @apply flex flex-col gap-2.5 rounded-lg border p-3 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
 }
-.ek-part-body {
-  @apply my-3 grid gap-4;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+:where(.ek-asset-card-head) {
+  @apply flex flex-wrap items-center justify-between gap-2 min-w-0;
 }
-.ek-part-body > div {
-  @apply grid content-start gap-2 min-w-0;
+:where(.ek-asset-card-title) {
+  @apply flex items-center gap-1.5 text-xs font-semibold;
+  color: var(--ek-text-primary);
 }
-.ek-part-body > div:last-child {
+:where(.ek-asset-hint) {
+  @apply text-[11px] leading-relaxed;
+  color: var(--ek-text-muted);
+}
+:where(.ek-asset-alert) {
+  @apply flex items-start gap-2 rounded-md border px-2.5 py-2 text-[11px] leading-snug;
+}
+:where(.ek-asset-alert--error) {
+  border-color: var(--ek-ui-badge-error-border);
+  background: var(--ek-ui-badge-error-bg);
+  color: var(--ek-ui-badge-error-fg);
+}
+:where(.ek-asset-alert--warning) {
+  border-color: var(--ek-ui-badge-pending-border);
+  background: var(--ek-ui-badge-pending-bg);
+  color: var(--ek-ui-badge-pending-fg);
+}
+:where(.ek-asset-alert--success) {
+  border-color: var(--ek-ui-badge-live-border);
+  background: var(--ek-ui-badge-live-bg);
+  color: var(--ek-ui-badge-live-fg);
+}
+:where(.ek-asset-preview-grid) {
+  @apply grid gap-2.5;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+}
+:where(.ek-asset-preview-card) {
+  @apply flex flex-col gap-1.5 rounded-md border p-2 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-asset-preview-stage) {
+  @apply flex items-center justify-center h-28 rounded border overflow-hidden p-2;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
+  background-color: var(--ek-panel-surface);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--ek-text-muted) 28%, transparent) 0.75px,
+    transparent 0.75px
+  );
+  background-size: 10px 10px;
+}
+:where(.ek-asset-preview-stage img) {
+  @apply max-w-full max-h-full object-contain;
+}
+:where(.ek-asset-field-grid) {
+  @apply grid gap-2.5 min-w-0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.ek-part-body > div:last-child > :is(label:first-child, small, strong) {
+:where(.ek-asset-field-grid--3) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+:where(.ek-asset-field) {
+  @apply flex flex-col gap-1 min-w-0;
+}
+:where(.ek-asset-field--full) {
   grid-column: 1 / -1;
 }
-.ek-part-canvas {
-  @apply relative mx-auto w-full rounded bg-white;
-  background-image: radial-gradient(#cbd5e1 0.7px, transparent 0.7px);
+:where(.ek-asset-part-layout) {
+  @apply grid gap-4 min-w-0;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+}
+:where(.ek-asset-part-canvas) {
+  @apply relative mx-auto w-full rounded-md border overflow-hidden;
+  border-color: var(--ek-panel-border);
+  background-color: var(--ek-panel-bg);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--ek-text-muted) 32%, transparent) 0.75px,
+    transparent 0.75px
+  );
   background-size: 12px 12px;
 }
-.ek-part-canvas svg,
-.ek-part-canvas img {
+:where(.ek-asset-part-canvas svg),
+:where(.ek-asset-part-canvas img) {
   @apply absolute inset-0 w-full h-full cursor-pointer;
 }
-.ek-part-axis {
-  @apply absolute z-10 flex size-6 items-center justify-center rounded-full text-xl text-white cursor-move touch-none select-none;
-  background: #0369a1;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 2px white;
-}
-.ek-part-selected {
-  outline: 1px dashed #0284c7;
-  filter: drop-shadow(0 0 2px #38bdf8);
-}
-.ek-part-tree {
-  @apply overflow-auto h-36;
-}
-.ek-svg-import .ek-part-tree label {
-  @apply flex items-center min-h-7 cursor-pointer;
-}
-.ek-svg-import .ek-part-tree input[type="checkbox"] {
-  @apply size-4 min-h-0 shrink-0;
-}
-.ek-part-dialog textarea {
-  @apply w-full min-h-20 break-all;
-}
-.ek-part-dialog .ek-svg-actions {
-  @apply mt-2 flex-wrap;
-}
-.ek-part-dialog .ek-svg-actions button {
-  @apply flex-1 basis-20;
-}
-.ek-part-dialog button[name="applySvgPart"] {
+:where(.ek-asset-part-axis) {
+  @apply absolute z-10 flex size-6 items-center justify-center rounded-full text-sm font-bold cursor-move touch-none select-none;
   background: var(--ek-accent);
   color: var(--ek-accent-text);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px var(--ek-panel-bg);
 }
-@keyframes ek-part-spin {
+:where(.ek-asset-part-selected) {
+  outline: 1.5px dashed var(--ek-accent);
+  filter: drop-shadow(0 0 2px var(--ek-accent));
+}
+:where(.ek-asset-part-tree) {
+  @apply flex flex-col gap-0.5 rounded-md border p-1.5 overflow-y-auto max-h-40;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-asset-part-tree-row) {
+  @apply flex items-center gap-2 rounded px-1.5 py-1 text-xs cursor-pointer transition-colors;
+}
+:where(.ek-asset-part-tree-row:hover) {
+  background: var(--ek-ui-surface-hover);
+}
+:where(.ek-asset-stack-strip) {
+  @apply flex flex-wrap items-center gap-1.5;
+}
+:where(.ek-asset-stack-pill) {
+  @apply inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium tabular-nums;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+}
+:where(.ek-asset-stack-pill--rotating) {
+  border-color: var(--ek-accent);
+  background: var(--ek-accent-soft);
+  color: var(--ek-accent);
+}
+:where(.ek-asset-bitmap-row) {
+  @apply flex flex-col gap-2 rounded-md border p-2.5 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-asset-bitmap-row-head) {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+:where(.ek-asset-bitmap-controls) {
+  @apply grid items-center gap-2.5;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+:where(.ek-asset-frame-chips) {
+  @apply flex flex-wrap items-center gap-1.5 rounded-md border p-2 min-h-9;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-asset-version-summary) {
+  @apply grid gap-2;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+:where(.ek-asset-version-kv) {
+  @apply flex flex-col gap-0.5 rounded-md border px-2.5 py-2 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-asset-version-diff-grid) {
+  @apply grid gap-1.5;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+:where(.ek-asset-version-instance-list) {
+  @apply flex flex-col gap-1.5 max-h-44 overflow-y-auto rounded-md border p-2;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-asset-version-instance-row) {
+  @apply flex flex-col gap-1.5 rounded border p-2 text-xs;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 80%, transparent);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-asset-expired-toast) {
+  @apply fixed bottom-4 left-4 z-50 rounded-md border px-3 py-2 text-xs shadow-lg;
+  border-color: var(--ek-ui-badge-pending-border);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+}
+@keyframes ek-asset-part-spin {
   to {
     transform: rotate(1turn);
   }
 }
-@media (max-width: 38rem) {
-  .ek-part-body {
+@media (max-width: 44rem) {
+  :where(.ek-asset-part-layout),
+  :where(.ek-asset-bitmap-controls),
+  :where(.ek-asset-version-summary),
+  :where(.ek-asset-field-grid--3) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

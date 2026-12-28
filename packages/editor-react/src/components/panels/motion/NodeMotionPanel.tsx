@@ -3,13 +3,9 @@ import { Activity, AlertCircle, AlertTriangle, Package, Sparkles } from "lucide-
 import {
   createDefaultMotionRule,
   getNodeDeviceBinding,
-  mountBitmapEditor,
-  mountSvgPartEditor,
-  mountVersionEditor,
   projectNodeMotionSummary,
   resolvePartMaterial,
   type DeepReadonly,
-  type MaterialItem,
   type MotionReport,
   type MotionRequest,
   type NodeInstance,
@@ -19,14 +15,8 @@ import { useEditorController, useEditorSnapshot } from "../../../hooks/useEditor
 import type { ReactEditorMessages } from "../../../i18n/messages";
 import { useMotionNavigation } from "../../../motionNavigation";
 import { CanvasSettingsNavigationContext } from "../../canvasSettingsNavigation";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "../../ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../ui/tooltip";
+import { MotionAssetResourceDialog } from "../../motion/assets/MotionAssetResourceDialog";
 import { MotionPicker } from "../MotionPicker";
 import { MotionRuleCard } from "./MotionRuleCard";
 import { StyleRulesGroupCard } from "./StyleRulesGroupCard";
@@ -437,83 +427,6 @@ export function NodeMotionPanel({
     }
   }
 
-  // Temporary bridge for material asset editors inside secondary Dialog (replaced by Ticket 11)
-  const [versionAssetRoot, setVersionAssetRoot] = useState<HTMLDivElement | null>(null);
-  const [bitmapAssetRoot, setBitmapAssetRoot] = useState<HTMLDivElement | null>(null);
-  const [partAssetRoot, setPartAssetRoot] = useState<HTMLDivElement | null>(null);
-  const english = locale === "en-US";
-
-  useEffect(() => {
-    if (!assetsDialogOpen || !versionAssetRoot) return;
-    return mountVersionEditor(
-      versionAssetRoot,
-      english,
-      node,
-      snapshot.document.nodes,
-      snapshot.materials,
-      nav?.publisher,
-      (command) => {
-        if (editable) controller.actions.execute(command);
-      },
-    );
-  }, [
-    assetsDialogOpen,
-    versionAssetRoot,
-    english,
-    node,
-    snapshot.document.nodes,
-    snapshot.materials,
-    nav?.publisher,
-    editable,
-    controller.actions,
-  ]);
-
-  useEffect(() => {
-    if (!assetsDialogOpen || !bitmapAssetRoot) return;
-    return mountBitmapEditor(
-      bitmapAssetRoot,
-      english,
-      node,
-      snapshot.materials,
-      (layers) => {
-        if (editable) controller.actions.setBitmapLayers(node.id, layers);
-      },
-      (asset) => {
-        if (editable) controller.actions.setFrameAsset(node.id, asset);
-      },
-    );
-  }, [
-    assetsDialogOpen,
-    bitmapAssetRoot,
-    english,
-    node,
-    snapshot.materials,
-    editable,
-    controller.actions,
-  ]);
-
-  useEffect(() => {
-    if (!assetsDialogOpen || !partAssetRoot || resolvedMaterial?.impeller) return;
-    return mountSvgPartEditor(
-      partAssetRoot,
-      english,
-      node,
-      sourceMaterial as MaterialItem | undefined,
-      (part) => {
-        if (editable) controller.actions.setSvgPart(node.id, part);
-      },
-    );
-  }, [
-    assetsDialogOpen,
-    partAssetRoot,
-    resolvedMaterial?.impeller,
-    english,
-    node,
-    sourceMaterial,
-    editable,
-    controller.actions,
-  ]);
-
   function renderDetailEditor() {
     if (!activeDetail) return null;
     const sharedProps = {
@@ -775,7 +688,7 @@ export function NodeMotionPanel({
               </>
             )}
 
-            {/* Discreet Secondary Material Resources Entry (Ticket 11 replaces dialog contents) */}
+            {/* Secondary Material Resources Entry */}
             {hasMaterialAssets ? (
               <footer className="ek-motion-assets-footer">
                 <button
@@ -789,24 +702,25 @@ export function NodeMotionPanel({
                   <span>{mp.materialAssetsTrigger}</span>
                 </button>
 
-                <Dialog open={assetsDialogOpen} onOpenChange={setAssetsDialogOpen}>
-                  <DialogContent
-                    data-testid="motion-material-assets-dialog"
-                    closeLabel={messages.dataSources.cancel}
-                  >
-                    <DialogHeader>
-                      <DialogTitle>{mp.materialAssetsTitle}</DialogTitle>
-                      <DialogDescription>{mp.materialAssetsDescription}</DialogDescription>
-                    </DialogHeader>
-                    <div className="flex flex-col gap-2">
-                      <div ref={setVersionAssetRoot} className="ek-svg-import break-all" />
-                      <div ref={setBitmapAssetRoot} className="ek-svg-import" />
-                      {!resolvedMaterial?.impeller ? (
-                        <div ref={setPartAssetRoot} className="ek-svg-import" />
-                      ) : null}
-                    </div>
-                  </DialogContent>
-                </Dialog>
+                <MotionAssetResourceDialog
+                  open={assetsDialogOpen}
+                  node={node}
+                  nodes={snapshot.document.nodes}
+                  materials={snapshot.materials}
+                  publisher={nav?.publisher}
+                  editable={editable}
+                  locale={locale}
+                  messages={messages}
+                  onOpenChange={setAssetsDialogOpen}
+                  onSaveSvgPart={(id, part) => editable && controller.actions.setSvgPart(id, part)}
+                  onSaveBitmapLayers={(id, layers) =>
+                    editable && controller.actions.setBitmapLayers(id, layers)
+                  }
+                  onSaveFrameAsset={(id, asset) =>
+                    editable && controller.actions.setFrameAsset(id, asset)
+                  }
+                  onExecuteCommand={(command) => editable && controller.actions.execute(command)}
+                />
               </footer>
             ) : null}
           </>

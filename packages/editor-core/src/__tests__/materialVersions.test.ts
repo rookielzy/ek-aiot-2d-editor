@@ -3,9 +3,10 @@ import {
   resolveImpeller,
   createSetBitmapLayersCommand,
   inspectSvg,
-  mountVersionEditor,
   prepareMaterialRelease,
+  prepareMaterialReleasePreview,
   createAdoptMaterialCommand,
+  createBatchAdoptMaterialCommand,
   compareMaterialVersions,
   createHeadlessEditor,
   createAddNodeFromMaterialCommand,
@@ -154,36 +155,58 @@ it("distinguishes a renamed SVG part from a same-name replacement", () => {
   });
 });
 
-it("requires a live confirmation and rechecks permission in the English version panel", () => {
-  const { nodes } = setup().exportDocument(),
-    root = document.createElement("div");
-  document.body.append(root);
+it("requires a live confirmation and rechecks permission before publishing a release", () => {
+  const { nodes } = setup().exportDocument();
   let allowed = true;
-  const save = vi.fn(),
-    apply = vi.fn();
-  const cleanup = mountVersionEditor(
-    root,
-    true,
-    nodes[0]!,
-    nodes,
-    [fan],
-    { canPublish: () => allowed, save },
-    apply,
-  );
-  const click = (name: string) =>
-    root.querySelector<HTMLButtonElement>("[name=" + name + "]")!.click();
-  try {
-    click("versionOpen");
-    root.querySelectorAll("input")[1]!.value = "2";
-    click("versionPublish");
-    expect(root.textContent).toContain("Instances in document 3");
-    allowed = false;
-    click("versionConfirm");
-    expect(save).not.toHaveBeenCalled();
-    click("versionCancel");
-    expect(apply).not.toHaveBeenCalled();
-  } finally {
-    cleanup();
-    root.remove();
-  }
+  const save = vi.fn();
+  const host = { canPublish: () => allowed, save };
+  const preview = prepareMaterialReleasePreview(nodes, nodes[0]!, [fan], host, {
+    family: "fan",
+    version: "2",
+    name: fan.name,
+    fork: false,
+  });
+  expect(preview.ok).toBe(true);
+  if (!preview.ok) throw new Error("Expected preview to succeed");
+  expect(preview.plan.affected).toHaveLength(3);
+  allowed = false;
+  expect(preview.plan.publish(host)).toBe(false);
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("batches multi-instance material upgrades atomically with explicit relink and single undo", () => {
+  const editor = setup();
+  const before = editor.exportDocument();
+  const next: MaterialItem = {
+    ...fan,
+    type: "@release/fan/2",
+    impeller: { ...fan.impeller!, partId: "other", version: "2" },
+  };
+  const catalog = [fan, next];
+  const targetIds = before.nodes.map((node) => node.id);
+  expect(() =>
+    createBatchAdoptMaterialCommand(
+      before.nodes,
+      targetIds.map((nodeId) => ({ nodeId })),
+      catalog,
+      next.type,
+    ),
+  ).toThrow();
+  expect(
+    editor.execute(
+      createBatchAdoptMaterialCommand(
+        before.nodes,
+        [
+          { nodeId: targetIds[0]!, repair: "other" },
+          { nodeId: targetIds[1]! },
+          { nodeId: targetIds[2]! },
+        ],
+        catalog,
+        next.type,
+      ),
+    ),
+  ).toMatchObject({ status: "changed" });
+  expect(editor.exportDocument().nodes.every((node) => node.type === next.type)).toBe(true);
+  editor.undo();
+  expect(editor.exportDocument()).toEqual(before);
 });

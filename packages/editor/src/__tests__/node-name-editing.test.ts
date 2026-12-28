@@ -395,39 +395,59 @@ it("authors a bitmap fan via the secondary material resources dialog", async () 
   await click(
     container.querySelector<HTMLElement>('[data-testid="motion-material-assets-trigger"]')!,
   );
-  expect(container.textContent).toContain("GIF / 动态 WebP 仅显示静态封面");
-  await click(control("versionOpen"));
-  expect((control("versionPublish") as HTMLButtonElement).disabled).toBe(true);
-  await click(control("versionCancel"));
-  await click(control("bitmapOpen"));
-  expect((control("bitmapApply") as HTMLButtonElement).disabled).toBe(true);
-  await click(control("bitmapCancel"));
-  expect(control("bitmapApply")).toBeNull();
-  await click(control("bitmapOpen"));
-  for (const [role, type] of Object.entries({ base: "back", blade: "wheel", cover: "front" })) {
-    const select = control("bitmap-" + role) as HTMLSelectElement;
-    select.value = type;
-    select.dispatchEvent(new Event("change"));
-  }
-  const blade = control("bitmap-blade") as HTMLSelectElement;
-  blade.value = "fan";
-  blade.dispatchEvent(new Event("change"));
-  expect((control("bitmapApply") as HTMLButtonElement).disabled).toBe(true);
-  blade.value = "wheel";
-  blade.dispatchEvent(new Event("change"));
-  await click(control("bitmapUp-cover"));
-  await click(control("bitmapApply"));
-  await click(control("frameOpen"));
-  expect((control("frameApply") as HTMLButtonElement).disabled).toBe(true);
+  const assetsDialog = container.querySelector<HTMLElement>(
+    '[data-testid="motion-material-assets-dialog"]',
+  )!;
+  expect(assetsDialog.textContent).toContain("GIF / 动态 WebP 仅显示静态封面");
+
+  // Version tab: publish disabled without publisher
+  await click(assetsDialog.querySelector<HTMLElement>('[data-testid="asset-tab-version"]')!);
+  expect(
+    assetsDialog.querySelector<HTMLButtonElement>('[data-testid="version-preview-publish"]')!
+      .disabled,
+  ).toBe(true);
+
+  // Switch back to bitmap & frame tab
+  await click(assetsDialog.querySelector<HTMLElement>('[data-testid="asset-tab-bitmap-frame"]')!);
+  const applyBitmap = () =>
+    assetsDialog.querySelector<HTMLButtonElement>('[data-testid="bitmap-apply"]')!;
+  expect(applyBitmap().disabled).toBe(true);
+
+  const chooseOption = async (testId: string, value: string) => {
+    const trigger = assetsDialog.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+    trigger.focus();
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    await nextTick();
+    await nextTick();
+    const overlay = assetsDialog.querySelector<HTMLElement>('[data-ek-ui-overlay="select"]')!;
+    const option = overlay.querySelector<HTMLElement>(`[role="option"][data-value="${value}"]`)!;
+    option.focus();
+    option.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    await nextTick();
+    await nextTick();
+  };
+
+  await chooseOption("bitmap-select-base", "back");
+  await chooseOption("bitmap-select-blade", "wheel");
+  await chooseOption("bitmap-select-cover", "front");
+  expect(applyBitmap().disabled).toBe(false);
+  await click(assetsDialog.querySelector<HTMLElement>('[data-testid="bitmap-move-back-cover"]')!);
+  await click(applyBitmap());
+
+  const applyFrame = () =>
+    assetsDialog.querySelector<HTMLButtonElement>('[data-testid="frame-apply"]')!;
+  expect(applyFrame().disabled).toBe(true);
   for (const type of ["front", "back"]) {
-    (control("frameSource") as HTMLSelectElement).value = type;
-    await click(control("frameAdd"));
+    await chooseOption("frame-source-select", type);
+    await click(assetsDialog.querySelector<HTMLElement>('[data-testid="frame-add"]')!);
   }
-  await click(control("frameApply"));
+  await click(applyFrame());
   // Close dialog and verify bitmapRotation now appears in MotionPicker
-  container
-    .querySelector<HTMLElement>('[data-testid="motion-material-assets-dialog"]')!
-    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assetsDialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await nextTick();
   await click(control("addMotion"));
   expect(control("motion-bitmapRotation")).toBeTruthy();

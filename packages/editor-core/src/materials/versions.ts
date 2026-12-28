@@ -211,3 +211,81 @@ export function createAdoptMaterialCommand(
     },
   );
 }
+
+export interface BatchAdoptMaterialSelection {
+  readonly nodeId: string;
+  readonly repair?: string;
+}
+
+export function createBatchAdoptMaterialCommand(
+  nodes: readonly Node[],
+  selections: readonly BatchAdoptMaterialSelection[],
+  catalog: Catalog,
+  type: string,
+  reset = false,
+) {
+  if (!selections.length) {
+    throw new Error("Select at least one instance to adopt material version");
+  }
+  const nodesById = new Map(nodes.map((item) => [item.id, item]));
+  const plans = selections.map((selection) => {
+    const node = nodesById.get(selection.nodeId);
+    if (!node) throw new Error("Unknown target node");
+    const diff = compareMaterialVersions(node, catalog, type, reset);
+    if (diff.blocked || diff.repair !== selection.repair) {
+      throw new Error("Confirm part mapping or restore material defaults");
+    }
+    const { bitmapLayers, frameAsset, svgPart } = diff.result;
+    return {
+      nodeId: node.id,
+      before: JSON.stringify(cloneNodeInstance(node)),
+      assets: {
+        ...copyMaterialAssets({ bitmapLayers, frameAsset }),
+        ...(svgPart !== undefined ? { svgPart: svgPart ? cloneSvgPart(svgPart) : null } : {}),
+      },
+      part: diff.part ? { ...diff.part } : undefined,
+      keepPivot: !reset && diff.overrides.includes("pivot"),
+    };
+  });
+
+  return issueDocumentCommand(
+    { type: "node.adopt-material-batch" },
+    { nodeIds: plans.map((plan) => plan.nodeId), type },
+    (draft, intent) => {
+      for (const plan of plans) {
+        const current = draft.nodes.find((candidate) => candidate.id === plan.nodeId);
+        if (!current || JSON.stringify(cloneNodeInstance(current)) !== plan.before) {
+          return {
+            domainError: {
+              code: "material-stale",
+              message: "Refresh material comparison",
+              details: { nodeId: plan.nodeId },
+            },
+          };
+        }
+      }
+      for (const plan of plans) {
+        const current = draft.nodes.find((candidate) => candidate.id === plan.nodeId);
+        if (!current) continue;
+        current.type = intent.type;
+        delete current.svgPart;
+        delete current.frameAsset;
+        delete current.bitmapLayers;
+        Object.assign(current, structuredClone(plan.assets));
+        const rotation = current.motion?.rotation;
+        if (rotation?.target && rotation.target.kind !== "marker" && plan.part) {
+          rotation.target = {
+            ...rotation.target,
+            partId: plan.part.partId,
+            version: plan.part.version,
+          };
+          if (!plan.keepPivot) {
+            rotation.pivotX = plan.part.pivotX;
+            rotation.pivotY = plan.part.pivotY;
+          }
+        }
+      }
+      return {};
+    },
+  );
+}

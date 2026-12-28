@@ -719,49 +719,59 @@ it("authors a bitmap fan via the secondary material resources dialog", async () 
   await click(
     container.querySelector<HTMLElement>('[data-testid="motion-material-assets-trigger"]')!,
   );
-  expect(container.textContent).toContain("GIF / 动态 WebP 仅显示静态封面");
-  await click(control("versionOpen"));
-  expect((control("versionPublish") as HTMLButtonElement).disabled).toBe(true);
-  await click(control("versionCancel"));
-  await click(control("bitmapOpen"));
-  expect((control("bitmapApply") as HTMLButtonElement).disabled).toBe(true);
-  await click(control("bitmapCancel"));
-  expect(control("bitmapApply")).toBeNull();
-  await click(control("bitmapOpen"));
-  for (const [role, type] of Object.entries({ base: "back", blade: "wheel", cover: "front" })) {
-    const select = control("bitmap-" + role) as HTMLSelectElement;
+  const assetsDialog = container.querySelector<HTMLElement>(
+    '[data-testid="motion-material-assets-dialog"]',
+  )!;
+  expect(assetsDialog.textContent).toContain("GIF / 动态 WebP 仅显示静态封面");
+
+  await click(assetsDialog.querySelector<HTMLElement>('[data-testid="asset-tab-version"]')!);
+  expect(
+    assetsDialog.querySelector<HTMLButtonElement>('[data-testid="version-preview-publish"]')!
+      .disabled,
+  ).toBe(true);
+
+  await click(assetsDialog.querySelector<HTMLElement>('[data-testid="asset-tab-bitmap-frame"]')!);
+  const applyBitmap = () =>
+    assetsDialog.querySelector<HTMLButtonElement>('[data-testid="bitmap-apply"]')!;
+  expect(applyBitmap().disabled).toBe(true);
+
+  const chooseOption = async (testId: string, value: string) => {
+    const trigger = assetsDialog.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
     await act(async () => {
-      setNativeValue(select, type);
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      trigger.focus();
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
     });
-  }
-  const blade = control("bitmap-blade") as HTMLSelectElement;
-  await act(async () => {
-    setNativeValue(blade, "fan");
-    blade.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect((control("bitmapApply") as HTMLButtonElement).disabled).toBe(true);
-  await act(async () => {
-    setNativeValue(blade, "wheel");
-    blade.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  await click(control("bitmapUp-cover"));
-  await click(control("bitmapApply"));
-  await click(control("frameOpen"));
-  expect((control("frameApply") as HTMLButtonElement).disabled).toBe(true);
+    await settleUi(15);
+    const overlay = assetsDialog.querySelector<HTMLElement>('[data-ek-ui-overlay="select"]')!;
+    const option = overlay.querySelector<HTMLElement>(`[role="option"][data-value="${value}"]`)!;
+    await act(async () => {
+      option.focus();
+      option.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    await settleUi(15);
+  };
+
+  await chooseOption("bitmap-select-base", "back");
+  await chooseOption("bitmap-select-blade", "wheel");
+  await chooseOption("bitmap-select-cover", "front");
+  expect(applyBitmap().disabled).toBe(false);
+  await click(assetsDialog.querySelector<HTMLElement>('[data-testid="bitmap-move-back-cover"]')!);
+  await click(applyBitmap());
+
+  const applyFrame = () =>
+    assetsDialog.querySelector<HTMLButtonElement>('[data-testid="frame-apply"]')!;
+  expect(applyFrame().disabled).toBe(true);
   for (const type of ["front", "back"]) {
-    const srcSelect = control("frameSource") as HTMLSelectElement;
-    await act(async () => {
-      setNativeValue(srcSelect, type);
-      srcSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await click(control("frameAdd"));
+    await chooseOption("frame-source-select", type);
+    await click(assetsDialog.querySelector<HTMLElement>('[data-testid="frame-add"]')!);
   }
-  await click(control("frameApply"));
+  await click(applyFrame());
   await act(async () => {
-    container
-      .querySelector<HTMLElement>('[data-testid="motion-material-assets-dialog"]')!
-      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assetsDialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
   await settleUi(15);
   await click(control("addMotion"));
