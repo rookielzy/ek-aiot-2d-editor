@@ -1,13 +1,16 @@
 import {
-  attachTimeline,
   checkMotionPublish,
   createScenarioPlayer,
   createSequenceGroupCommand,
   createSetTravelCommand,
   EditorMode,
+  filterVisibleTimelineStarts,
+  layoutTimeline,
+  moveSequenceKeyframe,
   parseEditorDocumentJson,
   planSequence,
   sequenceFrames,
+  withChannelKeyframes,
   type CanvasPurpose,
   type MotionNotice,
 } from "@ek-aiot/2d-editor-core";
@@ -154,49 +157,43 @@ describe("react playground process orchestration demo parity (#78)", () => {
       expect(readProcessStageState(handle).sceneTransitionCount).toBe(6);
       events.length = 0;
 
-      const timeline = attachTimeline(
-        timelineHost,
-        "en-US",
-        () => handle,
-        (id, step) => {
-          controller.actions.setSequenceStep(id, step);
-          const next = controller.exportDocument();
-          handle.setNodes(next.nodes);
-          timeline.render(next);
-        },
-        (command) => {
-          controller.actions.execute(command);
-          const next = controller.exportDocument();
-          handle.setNodes(next.nodes);
-          timeline.render(next);
-        },
-      );
-      timeline.render(controller.exportDocument());
+      const seekTo = (ms: number) => {
+        const doc = controller.exportDocument();
+        const layout = layoutTimeline(doc)!;
+        expect(layout).not.toBeNull();
+        const visible = filterVisibleTimelineStarts(layout.starts, new Set(), new Set());
+        handle.seekSimulation(sequenceFrames(doc, visible), ms);
+      };
+      seekTo(0);
       expect(readProcessStageState(handle).sceneTransitionCount).toBe(0);
 
-      const seekTo = (ms: number) => {
-        const bar = timelineHost.querySelector<HTMLInputElement>('input[name="timelineSeek"]')!;
-        bar.value = String(ms);
-        bar.dispatchEvent(new Event("input"));
-      };
       seekTo(1100);
       const beforeDragAngle = readProcessStageState(handle).valveAHandleAngle!;
 
-      // Drag keyframe on #valve-a from 1000 ms -> 500 ms, verify reproducible seek + undo/redo.
-      timelineHost.querySelector<HTMLButtonElement>('button[name="keys-valve-a"]')!.click();
-      const key = timelineHost.querySelector<HTMLButtonElement>('button[name="key-1000"]')!;
-      key.dispatchEvent(new MouseEvent("pointerdown", { button: 0, clientX: 200 }));
-      key.dispatchEvent(new MouseEvent("pointermove", { button: 0, clientX: 150 }));
-      key.dispatchEvent(new MouseEvent("pointerup", { button: 0, clientX: 150 }));
+      // Drag keyframe on #valve-a from 1000 ms -> 500 ms via pure core moveSequenceKeyframe, verify reproducible seek + undo/redo.
+      const valveTrack = layoutTimeline(controller.exportDocument())!.tracks.find(
+        (t) => t.id === "valve-a",
+      )!;
+      const moved = moveSequenceKeyframe(
+        valveTrack.step.inputs[0]!.keyframes!,
+        0,
+        500,
+        valveTrack.step.duration,
+      );
+      controller.actions.setSequenceStep(
+        "valve-a",
+        withChannelKeyframes(valveTrack.step, 0, moved.keys),
+      );
+      handle.setNodes(controller.exportDocument().nodes);
 
       seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(72);
       controller.actions.undo();
-      timeline.render(controller.exportDocument());
+      handle.setNodes(controller.exportDocument().nodes);
       seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(beforeDragAngle);
       controller.actions.redo();
-      timeline.render(controller.exportDocument());
+      handle.setNodes(controller.exportDocument().nodes);
       seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(72);
 
@@ -209,13 +206,13 @@ describe("react playground process orchestration demo parity (#78)", () => {
       expect(
         controller.exportDocument().nodes.find((n) => n.id === "valve-a")?.sequence?.groups,
       ).toEqual(["process-startup", "branch-a-stage"]);
-      timeline.render(controller.exportDocument());
+      handle.setNodes(controller.exportDocument().nodes);
 
-      // Jump to end & destroy timeline: zero stray motion events, live Branch B restored.
-      timelineHost.querySelector<HTMLButtonElement>('button[name="timelineEnd"]')!.click();
+      // Jump to end & clear timeline simulation: zero stray motion events, live Branch B restored.
+      seekTo(layoutTimeline(controller.exportDocument())!.duration);
       expect(readProcessStageState(handle).valveASource).toBe("simulation");
       expect(readProcessStageState(handle).routeA2PipeState).toBe("Forward");
-      timeline.destroy();
+      handle.setMotionSimulation(null);
       expect(readProcessStageState(handle).valveASource).toBe("live");
       expect(readProcessStageState(handle).valveBHandleAngle).toBeCloseTo(67.5);
       expect(events).toEqual([]);

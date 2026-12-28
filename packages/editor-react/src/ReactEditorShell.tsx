@@ -12,6 +12,7 @@ import {
   projectSelectionMotionNotice,
   selectionMotionNotice,
   observeMotion,
+  summarizeCanvasDiagnosticIssues,
   type InspectorView,
   type MotionManagerDataAdapter,
   type MotionSources,
@@ -19,10 +20,6 @@ import {
 import {
   usesLiveInput,
   restoreScenarioRows,
-  attachTimeline,
-  simulationPanelClass,
-  attachSequenceEditor,
-  sequenceStatus,
   createScenarioPlayer,
   emptyScenario,
   type ScenarioState,
@@ -30,9 +27,6 @@ import {
   simulationFrame,
   simulationLabels,
   updateSimulationRow,
-  simulationRange,
-  simulationSelection,
-  simulationKinds,
   type SimulationRow,
   hasSimulationContent,
   VIEWER_LABELS,
@@ -109,7 +103,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { Route, SlidersHorizontal } from "lucide-react";
+import { Activity, Route, SlidersHorizontal, X } from "lucide-react";
 import { CanvasHost, type CanvasHostProps } from "./CanvasHost";
 import { ReactAgentRuntime } from "./agent/ReactAgentRuntime";
 import type { ReactEditorToolHighlightPort } from "./agent/editorToolPort";
@@ -121,6 +115,7 @@ import { RightSidebar } from "./components/RightSidebar";
 import { motionAvailable } from "@ek-aiot/2d-editor-core";
 import { CanvasMotionContextMenu } from "./components/CanvasMotionContextMenu";
 import { MotionManagerDialog } from "./components/motion/manager/MotionManagerDialog";
+import { MotionDebugDock, type MotionDebugDockTab } from "./components/motion/dock/MotionDebugDock";
 import { ProcessTraceBar, type ProcessTraceBarHandle } from "./components/motion/ProcessTraceBar";
 import { MotionNavigation } from "./motionNavigation";
 import { useMotionIsolatedPreview } from "./hooks/useMotionIsolatedPreview";
@@ -369,7 +364,10 @@ function ReactEditorShellContent({
     },
     onPreviewStart: () => {
       setRows(null);
-      setTimelineOpen(false);
+      playerRef.current?.close();
+      if (debugDockTabRef.current === "timeline") {
+        setDebugDockOpen(false);
+      }
     },
   });
   const {
@@ -922,79 +920,88 @@ function ReactEditorShellContent({
       ),
     [],
   );
-  useLayoutEffect(() => () => player.stopClock(), [player]);
+  const playerRef = useRef(player);
+  playerRef.current = player;
+  useLayoutEffect(() => () => player.close(), [player]);
   const scenarios = snapshot.document.canvas.motion?.scenarios ?? [];
   const sim = simulationLabels[locale ?? "zh-CN"];
 
-  const [timelineOpen, setTimelineOpen] = useState(false);
-  const canSimulate = useMemo(
-    () =>
-      allowSimulation &&
-      shellMode !== EditorMode.DISPLAY &&
-      hasSimulationContent(snapshot.document),
-    [allowSimulation, shellMode, snapshot.document],
-  );
-  const canShowTimeline = timelineOpen && canSimulate;
-  const timelineHost = useRef<HTMLDivElement>(null);
-  const timelineButton = useRef<HTMLButtonElement>(null);
-  const timeline = useRef<ReturnType<typeof attachTimeline> | null>(null);
-  useLayoutEffect(
-    () => setTimelineOpen(false),
-    [shellMode, allowSimulation, effectiveViewer.previewSource],
-  );
-  useLayoutEffect(() => {
-    if (timelineOpen) setIsolatedPreview(null);
-  }, [timelineOpen, setIsolatedPreview]);
-  useLayoutEffect(() => {
-    const host = timelineHost.current;
-    if (!host || !canShowTimeline) return;
-    const session = attachTimeline(
-      host,
-      locale ?? "zh-CN",
-      () => stageRef.current,
-      editable ? (id, step) => edit((a) => a.setSequenceStep(id, step)) : undefined,
-      editable ? (command) => edit((a) => a.execute(command)) : undefined,
+  const [debugDockOpen, setDebugDockOpen] = useState(false);
+  const [debugDockTab, setDebugDockTab] = useState<MotionDebugDockTab>("simulation");
+  const debugDockTabRef = useRef<MotionDebugDockTab>("simulation");
+  debugDockTabRef.current = debugDockTab;
+  const debugDockTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const debugDockLastTriggerRef = useRef<HTMLElement | null>(null);
+
+  const canSimulate = useMemo(() => {
+    void snapshot.documentRevision;
+    return (
+      allowSimulation && shellMode !== EditorMode.DISPLAY && hasSimulationContent(snapshot.document)
     );
-    timeline.current = session;
-    return () => {
-      session.destroy();
-      timeline.current = null;
-    };
-  }, [canShowTimeline, editable, locale, edit]);
-  useLayoutEffect(() => {
-    timeline.current?.render(snapshot.document);
-  }, [canShowTimeline, editable, locale, edit, snapshot.documentRevision]);
-  const sequenceHost = useRef<HTMLDivElement>(null);
+  }, [allowSimulation, shellMode, snapshot.document, snapshot.documentRevision]);
+
+  const hasSequenceSteps = useMemo(() => {
+    void snapshot.documentRevision;
+    return snapshot.document.nodes.some((n) => Boolean(n.sequence));
+  }, [snapshot.document.nodes, snapshot.documentRevision]);
+
+  const isSimulationActive =
+    rows !== null || scenario.outcome === "playing" || scenario.outcome === "paused";
+
+  const simCapsuleText = useMemo(() => {
+    const dockMsg = messages.motionDebugDock;
+    if (isSimulationActive) {
+      if (scenario.frames.length > 0 && scenario.position > 0) {
+        return `${dockMsg.capsuleSimActive} · ${(scenario.position / 1000).toFixed(1)}s`;
+      }
+      if (scenario.outcome === "playing" || scenario.outcome === "paused") {
+        return `${dockMsg.capsuleSimActive} · ${sim[scenario.outcome]}`;
+      }
+      return dockMsg.capsuleSimActive;
+    }
+    return `${sim[snapshot.document.canvas.motion?.purpose ?? "monitoring"]} · ${dockMsg.capsuleSimIdle}`;
+  }, [
+    isSimulationActive,
+    messages.motionDebugDock,
+    scenario.frames.length,
+    scenario.outcome,
+    scenario.position,
+    sim,
+    snapshot.document.canvas.motion?.purpose,
+  ]);
+
   const sequenceRows = useRef(rows);
   useLayoutEffect(() => {
     sequenceRows.current = rows;
   }, [rows]);
-  const sequence = useMemo(() => sequenceStatus(snapshot.document, sim), [snapshot.document, sim]);
+
+  const applyRows = useCallback(
+    (next: SimulationRow[] | null) => {
+      if (next) {
+        setIsolatedPreview(null);
+        player.stopClock();
+      } else {
+        player.close();
+      }
+      setRows(next);
+      if (next) stageRef.current?.setMotionSimulation(simulationFrame(snapshot.document, next));
+    },
+    [player, setIsolatedPreview, snapshot.document],
+  );
+  const applyRowsRef = useRef(applyRows);
+  applyRowsRef.current = applyRows;
+
   useLayoutEffect(() => {
-    const host = sequenceHost.current;
-    if (host)
-      return attachSequenceEditor(
-        host,
-        snapshot.document,
-        sim,
-        () => sequenceRows.current ?? [],
-        (id, step) => edit((actions) => actions.setSequenceStep(id, step)),
-      );
-  }, [!!rows, editable, sim, snapshot.documentRevision, edit]);
+    if (rows || scenario.outcome === "playing" || scenario.outcome === "paused") {
+      applyRows(null);
+    }
+    setDebugDockOpen(false);
+  }, [allowSimulation, shellMode, effectiveViewer.previewSource]);
 
   useLayoutEffect(() => {
     if (rows) applyRows(null);
-  }, [allowSimulation, shellMode, snapshot.documentRevision, effectiveViewer.previewSource]);
-  function applyRows(next: SimulationRow[] | null) {
-    if (next) {
-      setIsolatedPreview(null);
-      player.stopClock();
-    } else {
-      player.close();
-    }
-    setRows(next);
-    if (next) stageRef.current?.setMotionSimulation(simulationFrame(snapshot.document, next));
-  }
+  }, [snapshot.documentRevision]);
+
   function readSimulationRows() {
     return simulationRows(
       {
@@ -1128,6 +1135,9 @@ function ReactEditorShellContent({
         setCopyNoticeDevices([]);
         underlayImportSessionRef.current?.cancelInFlight();
         underlayImportSessionRef.current?.clearFeedback();
+        applyRowsRef.current(null);
+        setDebugDockOpen(false);
+        setInspectId("");
       } else if (event.operation === "undo" || event.operation === "redo") {
         underlayImportSessionRef.current?.clearFeedback();
       } else if (
@@ -1266,15 +1276,162 @@ function ReactEditorShellContent({
     () => snapshot.document.nodes.filter((n) => n.motion?.rotation || n.motion?.styles?.length),
     [snapshot.document.nodes],
   );
+  const diagnosticSummary = useMemo(() => {
+    void snapshot.documentRevision;
+    void diagnosticsRevision;
+    void metricsStage;
+    return summarizeCanvasDiagnosticIssues(snapshot.document, stageRef.current?.inspectMotion);
+  }, [snapshot.document, snapshot.documentRevision, diagnosticsRevision, metricsStage]);
+  const hasDebugCapability = canSimulate || diagnosticNodes.length > 0;
+
+  const resolveDefaultInspectId = useCallback((): string => {
+    const selected = snapshot.selectedNodeIds[0];
+    if (selected && diagnosticNodes.some((n) => n.id === selected)) return selected;
+    if (
+      diagnosticSummary.firstIssueNodeId &&
+      diagnosticNodes.some((n) => n.id === diagnosticSummary.firstIssueNodeId)
+    ) {
+      return diagnosticSummary.firstIssueNodeId;
+    }
+    return diagnosticNodes[0]?.id ?? "";
+  }, [diagnosticNodes, diagnosticSummary.firstIssueNodeId, snapshot.selectedNodeIds]);
+
+  const handleSelectDockTab = useCallback(
+    (tab: MotionDebugDockTab) => {
+      const resolvedTab: MotionDebugDockTab =
+        tab === "diagnostics"
+          ? diagnosticNodes.length > 0
+            ? "diagnostics"
+            : "simulation"
+          : canSimulate
+            ? tab
+            : "diagnostics";
+      if (resolvedTab === "timeline") {
+        if (sequenceRows.current) applyRowsRef.current(null);
+        setIsolatedPreview(null);
+      }
+      if (resolvedTab === "diagnostics") {
+        setInspectId((prev) =>
+          prev && diagnosticNodes.some((n) => n.id === prev) ? prev : resolveDefaultInspectId(),
+        );
+      }
+      setDebugDockTab(resolvedTab);
+    },
+    [canSimulate, diagnosticNodes, resolveDefaultInspectId, setIsolatedPreview],
+  );
+
+  const openDebugDock = useCallback(
+    (
+      tab?: MotionDebugDockTab,
+      options?: {
+        inspectNodeId?: string;
+        startSimulation?: boolean;
+        triggerEl?: HTMLElement | null;
+      },
+    ) => {
+      if (!hasDebugCapability) return;
+      debugDockLastTriggerRef.current = options?.triggerEl ?? debugDockTriggerRef.current;
+      const desiredTab =
+        tab ?? (isSimulationActive ? "simulation" : canSimulate ? "simulation" : "diagnostics");
+      if (options?.inspectNodeId) {
+        setInspectId(options.inspectNodeId);
+      }
+      handleSelectDockTab(desiredTab);
+      setDebugDockOpen(true);
+      if (options?.startSimulation && canSimulate && !sequenceRows.current) {
+        applyRowsRef.current(readSimulationRows());
+      }
+    },
+    [canSimulate, handleSelectDockTab, hasDebugCapability, isSimulationActive],
+  );
+
+  const closeDebugDock = useCallback((restoreFocus = true) => {
+    setDebugDockOpen(false);
+    if (restoreFocus) {
+      queueMicrotask(() => {
+        restoreShellFocus(
+          debugDockTriggerRef.current ?? debugDockLastTriggerRef.current,
+          shellRoot.current,
+        );
+      });
+    }
+  }, []);
+
+  const toggleDebugDock = useCallback(() => {
+    if (debugDockOpen) {
+      closeDebugDock(true);
+    } else {
+      openDebugDock();
+    }
+  }, [closeDebugDock, debugDockOpen, openDebugDock]);
+
+  const inspectRule = useCallback(
+    (id: string) => {
+      if (!id) {
+        setInspectId("");
+        return;
+      }
+      openDebugDock("diagnostics", { inspectNodeId: id });
+    },
+    [openDebugDock],
+  );
+
+  const openSimulationFromDiag = useCallback(() => {
+    if (!canSimulate) return;
+    handleSelectDockTab("simulation");
+    if (!sequenceRows.current) applyRowsRef.current(readSimulationRows());
+  }, [canSimulate, handleSelectDockTab]);
+
+  useEffect(() => {
+    const selectedId = snapshot.selectedNodeIds[0];
+    if (
+      debugDockOpen &&
+      debugDockTab === "diagnostics" &&
+      selectedId &&
+      diagnosticNodes.some((n) => n.id === selectedId)
+    ) {
+      setInspectId(selectedId);
+    }
+  }, [debugDockOpen, debugDockTab, diagnosticNodes, snapshot.selectedNodeIds]);
+
+  useEffect(() => {
+    if (!canSimulate && diagnosticNodes.length === 0) {
+      setDebugDockOpen(false);
+      return;
+    }
+    if (!canSimulate && debugDockTab !== "diagnostics") {
+      setDebugDockTab("diagnostics");
+    } else if (diagnosticNodes.length === 0 && debugDockTab === "diagnostics") {
+      setDebugDockTab("simulation");
+    }
+  }, [canSimulate, debugDockTab, diagnosticNodes.length]);
+
   useLayoutEffect(() => setInspectId(""), [shellMode]);
   useLayoutEffect(() => {
     setView(undefined);
-    if (!diagnosticNodes.some((n) => n.id === inspectId)) {
+    if (!debugDockOpen || debugDockTab !== "diagnostics") return;
+    const effectiveId = diagnosticNodes.some((n) => n.id === inspectId)
+      ? inspectId
+      : resolveDefaultInspectId();
+    if (!effectiveId) {
       setInspectId("");
       return;
     }
-    if (stageRef.current) return observeMotion(stageRef.current, inspectId, english, setView);
-  }, [inspectId, english, diagnosticNodes, canReadMotionValue]);
+    if (effectiveId !== inspectId) {
+      setInspectId(effectiveId);
+      return;
+    }
+    if (stageRef.current) return observeMotion(stageRef.current, effectiveId, english, setView);
+  }, [
+    debugDockOpen,
+    debugDockTab,
+    inspectId,
+    english,
+    diagnosticNodes,
+    canReadMotionValue,
+    metricsStage,
+    resolveDefaultInspectId,
+  ]);
   const openMotion = useCallback(
     (nodeId: string, propertyId?: string, locate = false) => {
       if (!canOpenMotion) return;
@@ -1294,20 +1451,20 @@ function ReactEditorShellContent({
     const id = inspectId;
     const rule = diagnosticNodes.find((n) => n.id === id)?.motion?.rotation;
     if (!rule) return;
-    setInspectId("");
     setTargetMotionRuleId("rotation");
     setTargetMotionFocusField(field);
     openMotion(id, undefined, true);
   }
-  function locateRule(index?: number) {
+  function locateRule(index?: number, focusField?: string) {
     const id = inspectId;
     const node = snapshot.document.nodes.find((item) => item.id === id);
     const styleRule = index !== undefined ? node?.motion?.styles?.[index] : undefined;
-    setInspectId("");
     setTargetMotionRuleId(
       index === undefined ? "rotation" : styleRule ? `styles:${styleRule.id}` : undefined,
     );
-    setTargetMotionFocusField(index === undefined ? undefined : `style-name-${index}`);
+    setTargetMotionFocusField(
+      focusField ?? (index === undefined ? undefined : `style-name-${index}`),
+    );
     openMotion(id, undefined, true);
   }
   useEffect(() => {
@@ -1370,7 +1527,7 @@ function ReactEditorShellContent({
       targetFocusField: targetMotionFocusField,
       clearTargetNavigation,
       diagnosticsRevision,
-      inspect: setInspectId,
+      inspect: inspectRule,
       inspectMotion: inspectMotionFromStage,
       isolatedPreview,
       setIsolatedPreview,
@@ -1388,6 +1545,7 @@ function ReactEditorShellContent({
       targetMotionFocusField,
       clearTargetNavigation,
       diagnosticsRevision,
+      inspectRule,
       inspectMotionFromStage,
       isolatedPreview,
       setIsolatedPreview,
@@ -1573,6 +1731,51 @@ function ReactEditorShellContent({
                       ) : null}
                     </Button>
                   ) : null}
+                  {hasDebugCapability ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          ref={debugDockTriggerRef}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className={[
+                            "ek-motion-mgr-trigger",
+                            debugDockOpen ? "ek-trace-trigger--active" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
+                          name="motionDebugDock"
+                          data-testid="motion-debug-dock-trigger"
+                          aria-expanded={debugDockOpen}
+                          title={messages.motionDebugDock.triggerTooltip}
+                          onKeyDown={(event) => event.stopPropagation()}
+                          onClick={toggleDebugDock}
+                        >
+                          <Activity className="size-3.5" aria-hidden="true" />
+                          <span>{messages.motionDebugDock.triggerLabel}</span>
+                          {isSimulationActive ? (
+                            <Badge
+                              variant="simulated"
+                              className="ek-motion-mgr-trigger-badge"
+                              data-testid="debug-dock-toolbar-sim-badge"
+                            >
+                              ●
+                            </Badge>
+                          ) : diagnosticSummary.issueCount > 0 ? (
+                            <Badge
+                              variant="error"
+                              className="ek-motion-mgr-trigger-badge"
+                              data-testid="debug-dock-toolbar-issue-badge"
+                            >
+                              {diagnosticSummary.issueCount}
+                            </Badge>
+                          ) : null}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{messages.motionDebugDock.triggerTooltip}</TooltipContent>
+                    </Tooltip>
+                  ) : null}
                   <MotionManagerDialog
                     open={motionManagerOpen}
                     doc={snapshot.document}
@@ -1708,611 +1911,352 @@ function ReactEditorShellContent({
                   </section>
                 ) : null}
                 <main ref={canvasMainRef} className="ek-shell-canvas">
-                  {processTraceOpen && canProcessTrace ? (
-                    <ProcessTraceBar
-                      ref={processTraceBarRef}
-                      doc={snapshot.document}
-                      steps={processTraceSteps}
-                      onStepsChange={setProcessTraceSteps}
-                      mode={shellMode}
-                      shellEl={shellRoot.current}
-                      messages={messages}
-                      setProcessTrace={stageRef.current?.setProcessTrace}
-                      onClose={() => closeProcessTrace(true)}
-                      onPlayingChange={setProcessTracePlaying}
-                    />
-                  ) : null}
-                  {canOpenMotion ? (
-                    <CanvasMotionContextMenu
-                      open={canvasContextMenu.open}
-                      x={canvasContextMenu.x}
-                      y={canvasContextMenu.y}
-                      nodeName={canvasContextNode?.name ?? ""}
-                      messages={messages}
-                      onOpenChange={(open) => setCanvasContextMenu((prev) => ({ ...prev, open }))}
-                      onAddMotion={() => openMotion(canvasContextMenu.nodeId, undefined, false)}
-                    />
-                  ) : null}
-                  {!!diagnosticNodes.length && (
-                    <section
-                      className="absolute right-3 top-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
-                      onKeyDown={(e) => {
-                        e.stopPropagation();
-                        if (e.key === "Escape") setInspectId("");
+                  <div className="ek-shell-canvas-stage">
+                    {processTraceOpen && canProcessTrace ? (
+                      <ProcessTraceBar
+                        ref={processTraceBarRef}
+                        doc={snapshot.document}
+                        steps={processTraceSteps}
+                        onStepsChange={setProcessTraceSteps}
+                        mode={shellMode}
+                        shellEl={shellRoot.current}
+                        messages={messages}
+                        setProcessTrace={stageRef.current?.setProcessTrace}
+                        onClose={() => closeProcessTrace(true)}
+                        onPlayingChange={setProcessTracePlaying}
+                      />
+                    ) : null}
+                    {canOpenMotion ? (
+                      <CanvasMotionContextMenu
+                        open={canvasContextMenu.open}
+                        x={canvasContextMenu.x}
+                        y={canvasContextMenu.y}
+                        nodeName={canvasContextNode?.name ?? ""}
+                        messages={messages}
+                        onOpenChange={(open) => setCanvasContextMenu((prev) => ({ ...prev, open }))}
+                        onAddMotion={() => openMotion(canvasContextMenu.nodeId, undefined, false)}
+                      />
+                    ) : null}
+                    <CanvasHost
+                      className={canvasClassName}
+                      style={canvasStyle}
+                      uiTheme={uiTheme ?? themeTokens.canvas}
+                      uiMessages={resolvedStageUiMessages}
+                      underlayRenderer={underlayRenderer}
+                      resolveUnderlaySrc={resolveUnderlaySrc}
+                      onStageHandleChange={setStageHandle}
+                      motionPaused={motionPaused}
+                      hostAlarms={hostAlarms}
+                      motionViewer={effectiveViewer}
+                      editBindingOverlays={editBindingOverlays}
+                      selectedBinding={selectedBinding}
+                      onBindingSelectionChange={(target) => {
+                        setSelectedBinding(target);
+                        if (target && activeRightWorkspace !== "properties")
+                          showRightWorkspace("properties");
                       }}
-                    >
-                      <button
-                        type="button"
-                        className="font-medium text-blue-700"
-                        name="inspectMotion"
-                        aria-expanded={!!inspectId}
-                        onClick={() =>
-                          setInspectId(
-                            inspectId
-                              ? ""
-                              : (
-                                  diagnosticNodes.find(
-                                    (n) => n.id === snapshot.selectedNodeIds[0],
-                                  ) ?? diagnosticNodes[0]!
-                                ).id,
-                          )
-                        }
+                      connectionPortEditTarget={connectionPortEditTarget}
+                      onConnectionPortEditIntent={onConnectionPortEditIntent}
+                    />
+                    {/* Collapsed Debug Dock Corner Status Capsules */}
+                    {!debugDockOpen && canSimulate ? (
+                      <div
+                        className="ek-debug-capsules-left"
+                        onKeyDown={(e) => e.stopPropagation()}
                       >
-                        {english ? "Motion diagnostics" : "动效诊断"}
-                      </button>
-                      {inspectId && (
-                        <div className="w-72 max-w-full space-y-2 p-1">
-                          <select
-                            value={inspectId}
-                            onChange={(e) => setInspectId(e.target.value)}
-                            className="max-w-full"
-                            aria-label={english ? "Object" : "对象"}
-                          >
-                            {diagnosticNodes.map((n) => (
-                              <option key={n.id} value={n.id}>
-                                {n.id}
-                              </option>
-                            ))}
-                          </select>
-                          {view && (
-                            <>
-                              <pre
-                                data-motion-report=""
-                                className="whitespace-pre-wrap break-all leading-5"
-                              >
-                                {view.text}
-                              </pre>
-                              {canOpenMotion && (
-                                <div className="flex flex-wrap gap-2 text-blue-700">
-                                  {view.report.rotation && (
-                                    <button
-                                      type="button"
-                                      name="locateRotation"
-                                      onClick={() => locateRule()}
-                                    >
-                                      {english ? "Rotation settings" : "定位旋转设置"}
-                                    </button>
-                                  )}
-                                  {view.links.map((link) => (
-                                    <button
-                                      type="button"
-                                      key={link.name}
-                                      name={link.name}
-                                      onClick={() => locateInput(link.field)}
-                                    >
-                                      {link.label}
-                                    </button>
-                                  ))}
-                                  {view.report.styles.map((s, i) => (
-                                    <button key={s.id} type="button" onClick={() => locateRule(i)}>
-                                      {english ? "Settings" : "定位"} · {s.name}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                              {canSimulate && !rows && !timelineOpen && (
-                                <button
-                                  type="button"
-                                  className="text-blue-700"
-                                  onClick={toggleSimulation}
-                                >
-                                  {english ? "Simulate inputs" : "模拟输入"}
-                                </button>
-                              )}
-                              <details>
-                                <summary>{english ? "Recent changes" : "近期变化"}</summary>
-                                {view.recent.map((line, i) => (
-                                  <p key={i}>{line}</p>
-                                ))}
-                              </details>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </section>
-                  )}
-                  <CanvasHost
-                    className={canvasClassName}
-                    style={canvasStyle}
-                    uiTheme={uiTheme ?? themeTokens.canvas}
-                    uiMessages={resolvedStageUiMessages}
-                    underlayRenderer={underlayRenderer}
-                    resolveUnderlaySrc={resolveUnderlaySrc}
-                    onStageHandleChange={setStageHandle}
-                    motionPaused={motionPaused}
-                    hostAlarms={hostAlarms}
-                    motionViewer={effectiveViewer}
-                    editBindingOverlays={editBindingOverlays}
-                    selectedBinding={selectedBinding}
-                    onBindingSelectionChange={(target) => {
-                      setSelectedBinding(target);
-                      if (target && activeRightWorkspace !== "properties")
-                        showRightWorkspace("properties");
-                    }}
-                    connectionPortEditTarget={connectionPortEditTarget}
-                    onConnectionPortEditIntent={onConnectionPortEditIntent}
-                  />
-                  {canSimulate && (
-                    <section
-                      className={simulationPanelClass(timelineOpen)}
-                      onKeyDown={(e) => {
-                        e.stopPropagation();
-                        if (e.key === "Escape") {
-                          if (timelineOpen) {
-                            setTimelineOpen(false);
-                            timelineButton.current?.focus();
-                          } else applyRows(null);
-                        }
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className="font-medium text-blue-700"
-                        hidden={timelineOpen}
-                        name="simulateInputs"
-                        aria-expanded={!!rows}
-                        onClick={toggleSimulation}
-                      >
-                        {sim[snapshot.document.canvas.motion?.purpose ?? "monitoring"]} ·{" "}
-                        {rows ? sim.stop : sim.start}
-                      </button>
-                      {!rows &&
-                        (timelineOpen || snapshot.document.nodes.some((n) => n.sequence)) && (
+                        <div className="inline-flex items-center gap-1">
                           <button
-                            ref={timelineButton}
-                            className="ml-2 font-medium text-blue-700"
                             type="button"
-                            name="timeline"
-                            aria-expanded={timelineOpen}
-                            onClick={() => setTimelineOpen(!timelineOpen)}
+                            className={`ek-debug-capsule${isSimulationActive ? " ek-debug-capsule--sim" : ""}`}
+                            data-testid="debug-capsule-simulation"
+                            aria-expanded={false}
+                            onClick={(e) =>
+                              openDebugDock("simulation", { triggerEl: e.currentTarget })
+                            }
                           >
-                            {locale === "en-US" ? "Timeline" : "时间轴"} {timelineOpen ? "−" : "+"}
+                            <span className="ek-debug-capsule-dot" aria-hidden="true" />
+                            <span>{simCapsuleText}</span>
                           </button>
-                        )}
-                      {timelineOpen && <div ref={timelineHost} className="overflow-auto" />}
-                      {rows && (
-                        <div className="mt-2 flex max-w-md flex-wrap items-center gap-2">
-                          <fieldset className="flex w-full flex-wrap items-center gap-2 rounded border p-2">
-                            <legend>
-                              {sim.sequence} · {sequence.text}
-                            </legend>
-                            {editable && (
-                              <div
-                                ref={sequenceHost}
-                                className="flex flex-wrap items-center gap-2"
-                              />
-                            )}
-                            {scenario.outcome === "playing" && (
-                              <button
-                                type="button"
-                                name="pauseSequence"
-                                onClick={() => player.pauseSequence()}
-                              >
-                                {sim.pause}
-                              </button>
-                            )}
-                            {scenario.outcome === "paused" && (
-                              <button
-                                type="button"
-                                name="resumeSequence"
-                                onClick={() => player.resumeSequence()}
-                              >
-                                {sim.resume}
-                              </button>
-                            )}
-                            {scenario.outcome === "playing" || scenario.outcome === "paused" ? (
-                              <button
-                                type="button"
-                                name="stopSequence"
-                                onClick={() => player.stopSequence()}
-                              >
-                                {sim.stopSequence}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                name="playSequence"
-                                disabled={!sequence.ready}
-                                onClick={() => player.playSequence(snapshot.document)}
-                              >
-                                {sim.play} · {sim.sequence}
-                              </button>
-                            )}
-                            {(scenario.outcome === "playing" || scenario.outcome === "paused") &&
-                              sequence.conditions?.map((name) => (
-                                <label key={name}>
-                                  <input
-                                    type="checkbox"
-                                    disabled={scenario.outcome === "paused"}
-                                    onChange={(e) =>
-                                      player.setSequenceCondition(name, e.currentTarget.checked)
-                                    }
-                                  />
-                                  {sim.condition} · {name}
-                                </label>
-                              ))}
-                            {(scenario.outcome === "playing" || scenario.outcome === "paused") &&
-                              sequence.events?.map((name) => (
-                                <button
-                                  key={name}
-                                  type="button"
-                                  name="emitSequenceEvent"
-                                  disabled={scenario.outcome === "paused"}
-                                  onClick={() => player.emitSequenceEvent(name)}
-                                >
-                                  {sim.event} · {name}
-                                </button>
-                              ))}
-                            {scenario.outcome && <span role="status">{sim[scenario.outcome]}</span>}
-                          </fieldset>
-                          <select
-                            name="loadScenario"
-                            aria-label={sim.load}
-                            value={
-                              scenarios.some((s) => s.name === scenario.name) ? scenario.name : ""
-                            }
-                            onChange={(e) =>
-                              player.load(
-                                snapshot.document,
-                                scenarios.find((s) => s.name === e.target.value),
-                              )
-                            }
-                          >
-                            <option value="">{sim.load}</option>
-                            {scenarios.map((s) => (
-                              <option key={s.name}>{s.name}</option>
-                            ))}
-                          </select>
-                          {editable && (
-                            <>
-                              <input
-                                name="scenarioName"
-                                placeholder={sim.scenario}
-                                aria-label={sim.scenario}
-                                value={scenario.name}
-                                onChange={(e) => player.configure({ name: e.target.value })}
-                              />
-                              <label>
-                                {sim.time}
-                                <input
-                                  className="w-24"
-                                  type="number"
-                                  min="0"
-                                  name="scenarioTime"
-                                  value={scenario.time}
-                                  onChange={(e) =>
-                                    player.configure({ time: Number(e.target.value) })
-                                  }
-                                />
-                              </label>
-                              <button
-                                type="button"
-                                name="recordFrame"
-                                onClick={() => player.record(snapshot.document, rows)}
-                              >
-                                {sim.record}
-                              </button>
-                              <button
-                                type="button"
-                                name="saveScenario"
-                                disabled={!scenario.name.trim() || !scenario.frames.length}
-                                onClick={() =>
-                                  edit((actions) =>
-                                    actions.saveScenario({
-                                      name: scenario.name.trim(),
-                                      frames: scenario.frames,
-                                    }),
-                                  )
-                                }
-                              >
-                                {sim.save}
-                              </button>
-                              {rows.some((row) => row.sampled) && <span>{sim.excluded}</span>}
-                            </>
-                          )}
-                          {scenario.frames.length > 0 && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={scenario.playing ? player.pause : player.play}
-                              >
-                                {scenario.playing ? sim.pause : sim.play}
-                              </button>
-                              <button type="button" onClick={player.reset}>
-                                {sim.reset}
-                              </button>
-                              <select
-                                aria-label={sim.rate}
-                                value={scenario.rate}
-                                onChange={(e) => player.configure({ rate: Number(e.target.value) })}
-                              >
-                                {MOTION_PREVIEW_RATES.map((rate) => (
-                                  <option key={rate} value={rate}>
-                                    {rate}×
-                                  </option>
-                                ))}
-                              </select>
-                              <input
-                                type="range"
-                                name="scenarioSeek"
-                                aria-label={sim.seek}
-                                min="0"
-                                max={scenario.duration}
-                                value={scenario.position}
-                                onChange={(e) => player.seek(Number(e.target.value))}
-                              />
-                              <span>
-                                {Math.round(scenario.position)} / {scenario.duration} ms
-                              </span>
-                              {scenario.frames.map((frame) => (
-                                <button
-                                  key={frame.at}
-                                  type="button"
-                                  onClick={() => player.seek(frame.at)}
-                                >
-                                  {frame.at} ms
-                                </button>
-                              ))}
-                            </>
-                          )}
-                        </div>
-                      )}
-                      {rows?.map((row, i) => (
-                        <fieldset
-                          key={i}
-                          className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t pt-1"
-                        >
-                          <legend className="break-all">{row.label}</legend>
-                          <select
-                            aria-label={row.label}
-                            name={"simulationType-" + i}
-                            value={row.kind}
-                            onChange={(e) => updateRow(i, e.target.value as SimulationRow["kind"])}
-                          >
-                            {simulationKinds.map((kind) => (
-                              <option
-                                key={kind}
-                                value={kind}
-                                disabled={kind === "enum" && !row.choices.length}
-                              >
-                                {sim[kind]}
-                              </option>
-                            ))}
-                          </select>
-                          {row.kind === "number" && (
-                            <input
-                              type="range"
-                              aria-label={row.label}
-                              {...simulationRange(row)}
-                              value={Number(row.value)}
-                              onChange={(e) => updateRow(i, row.kind, e.target.value)}
-                            />
-                          )}
-                          {(row.kind === "number" || row.kind === "string") && (
-                            <input
-                              className="w-24 rounded border px-1"
-                              aria-label={row.label}
-                              name={"simulationValue-" + i}
-                              type={row.kind === "number" ? "number" : "text"}
-                              step="any"
-                              value={String(row.value ?? "")}
-                              onChange={(e) => updateRow(i, row.kind, e.target.value)}
-                            />
-                          )}
-                          {(row.kind === "boolean" || row.kind === "enum") && (
-                            <select
-                              aria-label={row.label}
-                              value={simulationSelection(row)}
-                              onChange={(e) => updateRow(i, row.kind, e.target.value)}
+                          {isSimulationActive ? (
+                            <button
+                              type="button"
+                              className="ek-debug-capsule ek-debug-capsule--sim"
+                              data-testid="debug-capsule-sim-stop"
+                              aria-label={messages.motionDebugDock.capsuleStopSim}
+                              title={messages.motionDebugDock.capsuleStopSim}
+                              onClick={() => applyRows(null)}
                             >
-                              {row.kind === "boolean" ? (
-                                <>
-                                  <option>false</option>
-                                  <option>true</option>
-                                </>
-                              ) : (
-                                row.choices.map((item, j) => (
-                                  <option key={j} value={j}>
-                                    {item.desc}
-                                  </option>
-                                ))
-                              )}
-                            </select>
-                          )}
-
+                              <X className="size-3" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                        {hasSequenceSteps ? (
                           <button
                             type="button"
-                            name={"simulationSample-" + i}
-                            onClick={() => updateRow(i, "sample")}
-                          >
-                            {sim.sample}
-                          </button>
-                          {row.unavailable && <span role="status">{sim.unavailable}</span>}
-                        </fieldset>
-                      ))}
-                    </section>
-                  )}
-                  {shellMode !== EditorMode.EDIT && !motionViewer && !rows && (
-                    <details className="ek-viewer" onKeyDown={(e) => e.stopPropagation()}>
-                      <summary>
-                        {labels.title} · {live ? labels.live : labels.none}
-                      </summary>
-                      <div>
-                        <select
-                          name="viewerQuality"
-                          aria-label={labels.quality}
-                          value={viewer.quality ?? "auto"}
-                          onChange={(e) =>
-                            setViewer({ ...viewer, quality: e.target.value as MotionQuality })
-                          }
-                        >
-                          {MOTION_QUALITIES.map((key) => (
-                            <option key={key} value={key}>
-                              {labels[key]}
-                            </option>
-                          ))}
-                        </select>
-                        <span data-motion-metrics className="text-xs">
-                          {formatMotionMetrics(labels, metrics)}
-                        </span>
-                        {shellMode === EditorMode.PREVIEW && (
-                          <select
-                            name="viewerSource"
-                            aria-label={labels.source}
-                            value={viewer.previewSource ?? "none"}
-                            onChange={(e) =>
-                              setViewer({
-                                ...viewer,
-                                previewSource: e.target.value === "live" ? "live" : "none",
-                              })
+                            className="ek-debug-capsule"
+                            data-testid="debug-capsule-timeline"
+                            aria-expanded={false}
+                            onClick={(e) =>
+                              openDebugDock("timeline", { triggerEl: e.currentTarget })
                             }
                           >
-                            <option value="none">{labels.none}</option>
-                            <option value="live">{labels.live}</option>
-                          </select>
-                        )}
-                        <select
-                          name="viewerTarget"
-                          aria-label={labels.target}
-                          value={target}
-                          onChange={(e) => setTarget(e.target.value)}
-                        >
-                          <option value="">{labels.all}</option>
-                          {snapshot.document.nodes.map((node) => (
-                            <option key={node.id} value={node.id}>
-                              {node.name} ({node.id})
-                            </option>
-                          ))}
-                        </select>
-                        {hasSceneEntrance(snapshot.document) && (
-                          <button
-                            type="button"
-                            name="skipEntrance"
-                            onClick={() => stageRef.current?.motionEvents.skipEntrance()}
-                          >
-                            {locale === "en-US" ? "Skip entrance" : "跳过进场"}
+                            <span>
+                              {messages.motionDebugDock.capsuleTimeline} ·{" "}
+                              {snapshot.document.nodes.filter((n) => Boolean(n.sequence)).length}
+                            </span>
                           </button>
-                        )}
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {!debugDockOpen && diagnosticNodes.length > 0 ? (
+                      <div
+                        className="ek-debug-capsules-right"
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
                         <button
                           type="button"
-                          name="viewerPause"
-                          aria-pressed={!!preference.paused}
-                          onClick={() => updateViewer({ paused: !preference.paused })}
-                        >
-                          {preference.paused ? labels.resume : labels.pause}
-                        </button>
-                        <select
-                          name="viewerMode"
-                          aria-label={labels.mode}
-                          value={preference.mode ?? "full"}
-                          onChange={(e) =>
-                            updateViewer({ mode: e.target.value as MotionPreference["mode"] })
-                          }
-                        >
-                          {(["full", "reduced", "static"] as const).map((key) => (
-                            <option key={key} value={key}>
-                              {labels[key]}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          name="viewerRate"
-                          aria-label={labels.rate}
-                          value={preference.rate ?? viewer.rate ?? 1}
-                          onChange={(e) =>
-                            updateViewer({
-                              rate: Number(e.target.value) as MotionPreference["rate"],
+                          className={`ek-debug-capsule${diagnosticSummary.issueCount > 0 ? " ek-debug-capsule--error" : ""}`}
+                          data-testid="debug-capsule-diagnostics"
+                          aria-expanded={false}
+                          onClick={(e) =>
+                            openDebugDock("diagnostics", {
+                              inspectNodeId: resolveDefaultInspectId(),
+                              triggerEl: e.currentTarget,
                             })
                           }
                         >
-                          {MOTION_PREVIEW_RATES.map((n) => (
-                            <option key={n} value={n}>
-                              {n}×
-                            </option>
-                          ))}
-                        </select>
-                        <span className="ek-viewer-system">{labels.system}</span>
+                          <span className="ek-debug-capsule-dot" aria-hidden="true" />
+                          <span>
+                            {diagnosticSummary.issueCount > 0
+                              ? formatMessage(messages.motionDebugDock.capsuleDiagIssues, {
+                                  count: diagnosticSummary.issueCount,
+                                })
+                              : `${messages.motionDebugDock.capsuleDiagOk} · ${diagnosticNodes.length}`}
+                          </span>
+                        </button>
                       </div>
-                    </details>
-                  )}
-                  {copyNoticeDevices.length > 0 && editable ? (
-                    <div className="ek-editor-react__copy-notice" role="status">
-                      <span>
-                        {formatMessage(messages.dataBinding.copyNotice, {
-                          devices: copyNoticeDevices.join(", "),
-                        })}
-                      </span>
-                      <button
-                        type="button"
-                        className="ek-editor-react__copy-notice-close"
-                        aria-label={messages.dataBinding.dismissNotice}
-                        onClick={() => setCopyNoticeDevices([])}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ) : null}
-                  <div
-                    className="ek-shell-view-tools"
-                    role="toolbar"
-                    aria-label={messages.toolbar.resetView}
-                  >
-                    <ShellTool
-                      label={messages.toolbar.zoomOut}
-                      icon="minus"
-                      onClick={() => zoomBy(1 / 1.05)}
-                    />
-                    <ShellTool
-                      label={messages.toolbar.zoomIn}
-                      icon="plus"
-                      onClick={() => zoomBy(1.05)}
-                    />
-                    <ShellTool
-                      label={messages.toolbar.resetView}
-                      icon="reset"
-                      onClick={resetView}
-                    />
-                    <ShellTool
-                      label={messages.toolbar.fitToWorld}
-                      icon="fit"
-                      onClick={fitToWorld}
-                    />
-                  </div>
-                  {agentWorkspaceEnabled ? (
-                    <button
-                      ref={mobileAgentTrigger}
-                      type="button"
-                      className="ek-agent-mobile-trigger"
-                      data-testid="agent-mobile-trigger"
-                      aria-label={messages.agentWorkspace.title}
-                      title={messages.agentWorkspace.title}
-                      onClick={() => {
-                        showRightWorkspace("agent");
-                        setMobileAgentOpen(true);
-                      }}
+                    ) : null}
+                    {shellMode !== EditorMode.EDIT && !motionViewer && !rows && (
+                      <details className="ek-viewer" onKeyDown={(e) => e.stopPropagation()}>
+                        <summary>
+                          {labels.title} · {live ? labels.live : labels.none}
+                        </summary>
+                        <div>
+                          <select
+                            name="viewerQuality"
+                            aria-label={labels.quality}
+                            value={viewer.quality ?? "auto"}
+                            onChange={(e) =>
+                              setViewer({ ...viewer, quality: e.target.value as MotionQuality })
+                            }
+                          >
+                            {MOTION_QUALITIES.map((key) => (
+                              <option key={key} value={key}>
+                                {labels[key]}
+                              </option>
+                            ))}
+                          </select>
+                          <span data-motion-metrics className="text-xs">
+                            {formatMotionMetrics(labels, metrics)}
+                          </span>
+                          {shellMode === EditorMode.PREVIEW && (
+                            <select
+                              name="viewerSource"
+                              aria-label={labels.source}
+                              value={viewer.previewSource ?? "none"}
+                              onChange={(e) =>
+                                setViewer({
+                                  ...viewer,
+                                  previewSource: e.target.value === "live" ? "live" : "none",
+                                })
+                              }
+                            >
+                              <option value="none">{labels.none}</option>
+                              <option value="live">{labels.live}</option>
+                            </select>
+                          )}
+                          <select
+                            name="viewerTarget"
+                            aria-label={labels.target}
+                            value={target}
+                            onChange={(e) => setTarget(e.target.value)}
+                          >
+                            <option value="">{labels.all}</option>
+                            {snapshot.document.nodes.map((node) => (
+                              <option key={node.id} value={node.id}>
+                                {node.name} ({node.id})
+                              </option>
+                            ))}
+                          </select>
+                          {hasSceneEntrance(snapshot.document) && (
+                            <button
+                              type="button"
+                              name="skipEntrance"
+                              onClick={() => stageRef.current?.motionEvents.skipEntrance()}
+                            >
+                              {locale === "en-US" ? "Skip entrance" : "跳过进场"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            name="viewerPause"
+                            aria-pressed={!!preference.paused}
+                            onClick={() => updateViewer({ paused: !preference.paused })}
+                          >
+                            {preference.paused ? labels.resume : labels.pause}
+                          </button>
+                          <select
+                            name="viewerMode"
+                            aria-label={labels.mode}
+                            value={preference.mode ?? "full"}
+                            onChange={(e) =>
+                              updateViewer({ mode: e.target.value as MotionPreference["mode"] })
+                            }
+                          >
+                            {(["full", "reduced", "static"] as const).map((key) => (
+                              <option key={key} value={key}>
+                                {labels[key]}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            name="viewerRate"
+                            aria-label={labels.rate}
+                            value={preference.rate ?? viewer.rate ?? 1}
+                            onChange={(e) =>
+                              updateViewer({
+                                rate: Number(e.target.value) as MotionPreference["rate"],
+                              })
+                            }
+                          >
+                            {MOTION_PREVIEW_RATES.map((n) => (
+                              <option key={n} value={n}>
+                                {n}×
+                              </option>
+                            ))}
+                          </select>
+                          <span className="ek-viewer-system">{labels.system}</span>
+                        </div>
+                      </details>
+                    )}
+                    {copyNoticeDevices.length > 0 && editable ? (
+                      <div className="ek-editor-react__copy-notice" role="status">
+                        <span>
+                          {formatMessage(messages.dataBinding.copyNotice, {
+                            devices: copyNoticeDevices.join(", "),
+                          })}
+                        </span>
+                        <button
+                          type="button"
+                          className="ek-editor-react__copy-notice-close"
+                          aria-label={messages.dataBinding.dismissNotice}
+                          onClick={() => setCopyNoticeDevices([])}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ) : null}
+                    <div
+                      className="ek-shell-view-tools"
+                      role="toolbar"
+                      aria-label={messages.toolbar.resetView}
                     >
-                      Agent
-                    </button>
+                      <ShellTool
+                        label={messages.toolbar.zoomOut}
+                        icon="minus"
+                        onClick={() => zoomBy(1 / 1.05)}
+                      />
+                      <ShellTool
+                        label={messages.toolbar.zoomIn}
+                        icon="plus"
+                        onClick={() => zoomBy(1.05)}
+                      />
+                      <ShellTool
+                        label={messages.toolbar.resetView}
+                        icon="reset"
+                        onClick={resetView}
+                      />
+                      <ShellTool
+                        label={messages.toolbar.fitToWorld}
+                        icon="fit"
+                        onClick={fitToWorld}
+                      />
+                    </div>
+                    {agentWorkspaceEnabled ? (
+                      <button
+                        ref={mobileAgentTrigger}
+                        type="button"
+                        className="ek-agent-mobile-trigger"
+                        data-testid="agent-mobile-trigger"
+                        aria-label={messages.agentWorkspace.title}
+                        title={messages.agentWorkspace.title}
+                        onClick={() => {
+                          showRightWorkspace("agent");
+                          setMobileAgentOpen(true);
+                        }}
+                      >
+                        Agent
+                      </button>
+                    ) : null}
+                  </div>
+                  {debugDockOpen && hasDebugCapability ? (
+                    <MotionDebugDock
+                      activeTab={debugDockTab}
+                      doc={snapshot.document}
+                      revision={snapshot.documentRevision}
+                      editable={editable}
+                      locale={locale ?? "zh-CN"}
+                      messages={messages.motionDebugDock}
+                      canSimulate={canSimulate}
+                      canOpenMotion={canOpenMotion}
+                      diagnosticNodes={diagnosticNodes}
+                      diagnosticIssueCount={diagnosticSummary.issueCount}
+                      inspectId={inspectId}
+                      diagnosticView={view}
+                      rows={rows}
+                      scenario={scenario}
+                      scenarios={scenarios}
+                      stage={stageRef.current}
+                      shellEl={shellRoot.current}
+                      onTabChange={handleSelectDockTab}
+                      onClose={() => closeDebugDock(true)}
+                      onToggleSimulation={toggleSimulation}
+                      onUpdateRow={updateRow}
+                      onLoadScenario={(item) => player.load(snapshot.document, item)}
+                      onConfigureScenario={(patch) => player.configure(patch)}
+                      onRecordFrame={() => rows && player.record(snapshot.document, rows)}
+                      onSaveScenario={() =>
+                        edit((actions) =>
+                          actions.saveScenario({
+                            name: scenario.name.trim(),
+                            frames: scenario.frames,
+                          }),
+                        )
+                      }
+                      onPlayScenario={() => player.play()}
+                      onPauseScenario={() => player.pause()}
+                      onResetScenario={() => player.reset()}
+                      onSeekScenario={(pos) => player.seek(pos)}
+                      onPlaySequence={() => player.playSequence(snapshot.document)}
+                      onPauseSequence={() => player.pauseSequence()}
+                      onResumeSequence={() => player.resumeSequence()}
+                      onStopSequence={() => player.stopSequence()}
+                      onEmitSequenceEvent={(name) => player.emitSequenceEvent(name)}
+                      onSetSequenceCondition={(name, value) =>
+                        player.setSequenceCondition(name, value)
+                      }
+                      onSaveSequenceStep={(id, step) => {
+                        edit((actions) => actions.setSequenceStep(id, step));
+                      }}
+                      onExecuteCommand={(command) => {
+                        edit((actions) => actions.execute(command));
+                      }}
+                      onSelectInspectId={setInspectId}
+                      onLocateRotation={() => locateRule()}
+                      onLocateInput={locateInput}
+                      onLocateStyle={locateRule}
+                      onOpenSimulationFromDiag={openSimulationFromDiag}
+                    />
                   ) : null}
                 </main>
                 <CanvasSettingsNavigationContext.Provider value={canvasSettingsNavValue}>

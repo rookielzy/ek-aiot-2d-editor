@@ -2,7 +2,6 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./src/**/*.{ts,tsx}";
-@source "../editor-core/src/runtime/timeline.ts";
 @import "../../styles/editor-shell.css";
 
 .ek-editor-react {
@@ -2208,4 +2207,3 @@
   background: var(--ek-accent-soft);
   box-shadow: inset 0 0 0 1px var(--ek-accent);
 }
-@source "../editor-core/src/runtime/keyframeEditor.ts";

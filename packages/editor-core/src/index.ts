@@ -788,7 +788,21 @@ export {
   MOTION_MANAGER_LABELS,
   type MotionManagerLabels,
 } from "./runtime/motionManagerView";
-export { observeMotion, type InspectorView } from "./runtime/motionInspector";
+export {
+  observeMotion,
+  projectMotionDiagnosticsView,
+  summarizeCanvasDiagnosticIssues,
+  type CanvasDiagnosticIssueSummary,
+  type DiagnosticBadgeTone,
+  type DiagnosticConditionItem,
+  type DiagnosticInputItem,
+  type DiagnosticLocateLink,
+  type DiagnosticRotationView,
+  type DiagnosticStyleDecisionItem,
+  type DiagnosticStyleRuleView,
+  type InspectorView,
+  type MotionDiagnosticsStructuredView,
+} from "./runtime/motionInspector";
 export {
   EMPTY_SELECT_VALUE,
   MOTION_CHOICE_SLOT_SPEC,
@@ -817,7 +831,9 @@ export * from "./runtime/simulation";
 
 export { allowsIllustration } from "./types/schema";
 
+export { sequenceRelations } from "./types/scenario";
 export type {
+  SequenceKey,
   SequenceStep,
   SimulationScenario,
   ScenarioFrame,
@@ -825,7 +841,6 @@ export type {
 } from "./types/scenario";
 export * from "./runtime/scenarioPlayer";
 export * from "./runtime/sequence";
-export * from "./runtime/sequenceEditor";
 
 export { type CustomEffect } from "./runtime/customEffect";
 
@@ -852,6 +867,7 @@ export { mountSvgImport } from "./runtime/svgImportForm";
 export { mountBitmapEditor } from "./runtime/bitmapEditor";
 export * from "./materials/projectPackage";
 export * from "./runtime/timeline";
+export * from "./runtime/keyframeEditor";
 
 export {
   planProcessTrace,

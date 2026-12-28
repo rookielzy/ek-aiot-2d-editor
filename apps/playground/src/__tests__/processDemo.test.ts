@@ -1,17 +1,21 @@
 import { createBuiltinMaterials, createEditorStore } from "@ek-aiot/2d-editor";
 import {
-  attachTimeline,
   checkMotionPublish,
   collectRequiredBindingSources,
   createScenarioPlayer,
   createSequenceGroupCommand,
   createSetTravelCommand,
   EditorMode,
+  filterVisibleTimelineStarts,
+  layoutTimeline,
+  moveSequenceKeyframe,
   parseEditorDocumentJson,
   planProcessTrace,
   planSequence,
+  retimeTimelineTrack,
   sequenceFrames,
   validateEditorDocument,
+  withChannelKeyframes,
   type CanvasPurpose,
   type EditorDocument,
   type MotionNotice,
@@ -546,31 +550,25 @@ describe("process orchestration demo (#78)", () => {
       expect(readProcessStageState(handle).sceneTransitionCount).toBe(6);
       motionNotifications.length = 0;
 
-      const timeline = attachTimeline(
-        timelineHost,
-        "zh-CN",
-        () => handle,
-        (id, step) => {
-          store.setSequenceStep(id, step);
-          const next = store.exportDocument();
-          handle.setNodes(next.nodes);
-          timeline.render(next);
-        },
-        (command) => {
-          store.executeMotionCommand(command);
-          const next = store.exportDocument();
-          handle.setNodes(next.nodes);
-          timeline.render(next);
-        },
-      );
-      timeline.render(store.exportDocument());
+      const muted = new Set<string>();
+      const solo = new Set<string>();
+      const projectAt = (ms: number) => {
+        const doc = store.exportDocument();
+        const layout = layoutTimeline(doc)!;
+        expect(layout).not.toBeNull();
+        const visible = filterVisibleTimelineStarts(layout.starts, muted, solo);
+        const frames = sequenceFrames(doc, visible);
+        handle.seekSimulation(frames, ms);
+        return layout;
+      };
+
+      // Initial seek settles unfinished entrance silently with zero stray events.
+      projectAt(0);
       expect(readProcessStageState(handle).sceneTransitionCount).toBe(0);
 
       // Baseline at t = 1100 ms (500 ms into valve-a's 1000 ms Bezier keyframe): strictly < 72°.
       const seekTo = (ms: number) => {
-        const bar = timelineHost.querySelector<HTMLInputElement>('input[name="timelineSeek"]')!;
-        bar.value = String(ms);
-        bar.dispatchEvent(new Event("input"));
+        projectAt(ms);
       };
       seekTo(1100);
       const beforeDragAngle = readProcessStageState(handle).valveAHandleAngle!;
@@ -578,18 +576,25 @@ describe("process orchestration demo (#78)", () => {
       expect(beforeDragAngle).toBeLessThan(70);
 
       // Mute valve-a hides its simulated angle while keeping other tracks active; unmute restores.
-      timelineHost.querySelector<HTMLButtonElement>('button[name="mute-valve-a"]')!.click();
+      muted.add("valve-a");
+      seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBe(0);
-      timelineHost.querySelector<HTMLButtonElement>('button[name="mute-valve-a"]')!.click();
+      muted.delete("valve-a");
+      seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(beforeDragAngle);
 
-      // Open keyframe editor for valve-a and drag keyframe diamond from 1000 ms -> 500 ms via pointer drag.
-      timelineHost.querySelector<HTMLButtonElement>('button[name="keys-valve-a"]')!.click();
-      const keyMarker = timelineHost.querySelector<HTMLButtonElement>('button[name="key-1000"]')!;
-      expect(keyMarker).not.toBeNull();
-      keyMarker.dispatchEvent(new MouseEvent("pointerdown", { button: 0, clientX: 200 }));
-      keyMarker.dispatchEvent(new MouseEvent("pointermove", { button: 0, clientX: 150 }));
-      keyMarker.dispatchEvent(new MouseEvent("pointerup", { button: 0, clientX: 150 }));
+      // Drag keyframe on valve-a from 1000 ms -> 500 ms via pure core moveSequenceKeyframe.
+      const valveTrack = layoutTimeline(store.exportDocument())!.tracks.find(
+        (t) => t.id === "valve-a",
+      )!;
+      const moved = moveSequenceKeyframe(
+        valveTrack.step.inputs[0]!.keyframes!,
+        0,
+        500,
+        valveTrack.step.duration,
+      );
+      store.setSequenceStep("valve-a", withChannelKeyframes(valveTrack.step, 0, moved.keys));
+      handle.setNodes(store.exportDocument().nodes);
 
       expect(
         store.exportDocument().nodes.find((n) => n.id === "valve-a")?.sequence?.inputs[0]
@@ -604,25 +609,29 @@ describe("process orchestration demo (#78)", () => {
       seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(72);
 
-      // Trim end of valve-a via keyboard ArrowLeft (snap 100 ms: duration 1000 -> 900) and undo cleanly.
-      const trimEnd = timelineHost.querySelector<HTMLButtonElement>('button[name="end-valve-a"]')!;
-      trimEnd.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      // Trim end of valve-a (duration 1000 -> 900) and undo cleanly.
+      const valveTrackBeforeTrim = layoutTimeline(store.exportDocument())!.tracks.find(
+        (t) => t.id === "valve-a",
+      )!;
+      store.setSequenceStep("valve-a", retimeTimelineTrack(valveTrackBeforeTrim, "end", -100));
+      handle.setNodes(store.exportDocument().nodes);
       expect(store.exportDocument().nodes.find((n) => n.id === "valve-a")?.sequence?.duration).toBe(
         900,
       );
       store.undo();
+      handle.setNodes(store.exportDocument().nodes);
       expect(store.exportDocument().nodes.find((n) => n.id === "valve-a")?.sequence?.duration).toBe(
         1000,
       );
 
       // Undo restores exact pre-drag Bezier interpolation at t = 1100 ms; redo restores 72°.
       store.undo();
-      timeline.render(store.exportDocument());
+      handle.setNodes(store.exportDocument().nodes);
       seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(beforeDragAngle);
 
       store.redo();
-      timeline.render(store.exportDocument());
+      handle.setNodes(store.exportDocument().nodes);
       seekTo(1100);
       expect(readProcessStageState(handle).valveAHandleAngle).toBeCloseTo(72);
 
@@ -635,10 +644,11 @@ describe("process orchestration demo (#78)", () => {
       expect(
         store.exportDocument().nodes.find((n) => n.id === "valve-a")?.sequence?.groups,
       ).toEqual(["process-startup", "branch-a-stage"]);
-      timeline.render(store.exportDocument());
+      handle.setNodes(store.exportDocument().nodes);
 
       // Jump to end (2600 ms): reaches final state including downstream route-a2 flow with ZERO stray motion events!
-      timelineHost.querySelector<HTMLButtonElement>('button[name="timelineEnd"]')!.click();
+      const finalLayout = layoutTimeline(store.exportDocument())!;
+      seekTo(finalLayout.duration);
       const endState = readProcessStageState(handle);
       expect(endState.valveAHandleAngle).toBeCloseTo(72);
       expect(endState.valveASource).toBe("simulation");
@@ -649,7 +659,7 @@ describe("process orchestration demo (#78)", () => {
       expect(motionNotifications).toEqual([]);
 
       // Cancel / destroy timeline (stays in PREVIEW live telemetry): zero stray events!
-      timeline.destroy();
+      handle.setMotionSimulation(null);
       frame(50);
       const previewLiveState = readProcessStageState(handle);
       expect(previewLiveState.valveASource).toBe("live");

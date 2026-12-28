@@ -7,16 +7,13 @@ import {
   projectSelectionMotionNotice,
   selectionMotionNotice,
   observeMotion,
+  summarizeCanvasDiagnosticIssues,
   type InspectorView,
   type MotionManagerDataAdapter,
   type MotionSources,
 } from "@ek-aiot/2d-editor-core";
 import {
   restoreScenarioRows,
-  attachTimeline,
-  simulationPanelClass,
-  attachSequenceEditor,
-  sequenceStatus,
   createScenarioPlayer,
   emptyScenario,
   type ScenarioState,
@@ -24,9 +21,6 @@ import {
   simulationFrame,
   simulationLabels,
   updateSimulationRow,
-  simulationRange,
-  simulationSelection,
-  simulationKinds,
   type SimulationRow,
   hasSimulationContent,
   VIEWER_LABELS,
@@ -66,6 +60,8 @@ import {
   Maximize,
   Route,
   SlidersHorizontal,
+  Activity,
+  X,
 } from "@lucide/vue";
 import {
   projectAgentHighlightCandidates,
@@ -128,6 +124,9 @@ import EditorToolbar from "./components/EditorToolbar.vue";
 import CanvasPurposeBadge from "./components/CanvasPurposeBadge.vue";
 import CanvasMotionContextMenu from "./components/CanvasMotionContextMenu.vue";
 import MotionManagerDialog from "./components/motion/manager/MotionManagerDialog.vue";
+import MotionDebugDock, {
+  type MotionDebugDockTab,
+} from "./components/motion/dock/MotionDebugDock.vue";
 import ProcessTraceBar from "./components/motion/ProcessTraceBar.vue";
 import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
@@ -253,7 +252,9 @@ const previewController = useMotionIsolatedPreview({
   onPreviewStart: () => {
     if (rows.value) applyRows(null);
     else player.close();
-    timelineOpen.value = false;
+    if (debugDockOpen.value && debugDockTab.value === "timeline") {
+      debugDockOpen.value = false;
+    }
   },
 });
 const { isolatedPreview, setIsolatedPreview, controlIsolatedPreview, setQuickRotationPreview } =
@@ -297,6 +298,7 @@ const unsubscribePortEditDocumentChanges = store.subscribeDocumentChanges((event
     copiedBoundDeviceNotice.value = null;
     underlayImportSession.cancelInFlight();
     underlayImportSession.clearFeedback();
+    resetDebugDockOnDocumentReplace();
   } else if (event.operation === "undo" || event.operation === "redo") {
     underlayImportSession.clearFeedback();
   }
@@ -551,7 +553,9 @@ const player = createScenarioPlayer(
     if (rows.value) rows.value = restoreScenarioRows(rows.value, inputs);
   },
 );
-onBeforeUnmount(player.stopClock);
+onBeforeUnmount(() => {
+  player.close();
+});
 const scenarios = computed(() => store.canvas.motion?.scenarios ?? []);
 function saveScenario() {
   edit((actions) =>
@@ -560,71 +564,63 @@ function saveScenario() {
 }
 const sim = computed(() => simulationLabels[props.locale]);
 
-const timelineOpen = ref(false);
-const timelineHost = ref<HTMLElement>();
-const timelineButton = ref<HTMLButtonElement>();
-function closeTimeline() {
-  timelineOpen.value = false;
-  timelineButton.value?.focus();
+const debugDockOpen = ref(false);
+const debugDockTab = ref<MotionDebugDockTab>("simulation");
+const debugDockTriggerRef = ref<ComponentPublicInstance | HTMLElement | null>(null);
+let debugDockLastTriggerEl: HTMLElement | null = null;
+
+function resolveDebugTriggerEl(): HTMLElement | null {
+  const target = debugDockTriggerRef.value;
+  if (!target) return null;
+  if (target instanceof HTMLElement) return target;
+  return target.$el instanceof HTMLElement ? target.$el : null;
 }
-watch(
-  [timelineHost, editable, sim],
-  ([host, write], _, cleanup) => {
-    if (!host) return;
-    const timeline = attachTimeline(
-      host,
-      props.locale,
-      () => stageHandle.value,
-      write ? (id, step) => edit((a) => a.setSequenceStep(id, step)) : undefined,
-      write ? (command) => edit((a) => a.executeMotionCommand(command)) : undefined,
-    );
-    const stop = watch(
-      () => store.documentRevision,
-      () => timeline.render(store.document),
-      { immediate: true, flush: "post" },
-    );
-    cleanup(() => {
-      stop();
-      timeline.destroy();
-    });
-  },
-  { flush: "post" },
-);
-watch(
-  [() => props.mode, () => props.allowSimulation, () => effectiveViewer.value.previewSource],
-  () => (timelineOpen.value = false),
-);
-const sequenceHost = ref<HTMLElement>();
-const sequence = computed(() => sequenceStatus(store.document, sim.value));
-watch([sequenceHost, sim], ([host, labels], _, cleanup) => {
-  if (host)
-    cleanup(
-      attachSequenceEditor(
-        host,
-        store.document,
-        labels,
-        () => rows.value ?? [],
-        (id, step) => edit((actions) => actions.setSequenceStep(id, step)),
-      ),
-    );
-});
-const canSimulate = computed(
-  () =>
+
+const canSimulate = computed(() => {
+  void store.documentRevision;
+  return (
     props.allowSimulation &&
     props.mode !== EditorMode.DISPLAY &&
-    hasSimulationContent(store.document),
+    hasSimulationContent(store.document)
+  );
+});
+
+const hasSequenceSteps = computed(() => {
+  void store.documentRevision;
+  return store.document.nodes.some((n) => Boolean(n.sequence));
+});
+
+const isSimulationActive = computed(
+  () =>
+    rows.value !== null ||
+    scenario.value.outcome === "playing" ||
+    scenario.value.outcome === "paused",
 );
+
+const simCapsuleText = computed(() => {
+  const dockMsg = resolvedMessages.value.motionDebugDock;
+  if (isSimulationActive.value) {
+    if (scenario.value.frames.length > 0 && scenario.value.position > 0) {
+      return `${dockMsg.capsuleSimActive} · ${(scenario.value.position / 1000).toFixed(1)}s`;
+    }
+    if (scenario.value.outcome === "playing" || scenario.value.outcome === "paused") {
+      return `${dockMsg.capsuleSimActive} · ${sim.value[scenario.value.outcome]}`;
+    }
+    return dockMsg.capsuleSimActive;
+  }
+  return `${sim.value[store.canvas.motion?.purpose ?? "monitoring"]} · ${dockMsg.capsuleSimIdle}`;
+});
+
 function applyRows(next: SimulationRow[] | null) {
   if (next) {
     setIsolatedPreview(null);
     player.stopClock();
-  } else player.close();
+  } else {
+    player.close();
+  }
   rows.value = next;
   if (next) stageHandle.value?.setMotionSimulation(simulationFrame(store.document, next));
 }
-watch(timelineOpen, (isOpen) => {
-  if (isOpen) setIsolatedPreview(null);
-});
 function readSimulationRows() {
   return simulationRows(
     {
@@ -641,13 +637,22 @@ function toggleSimulation() {
 function updateRow(i: number, kind: SimulationRow["kind"] | "sample", value?: string) {
   if (rows.value) applyRows(updateSimulationRow(rows.value, i, kind, value, readSimulationRows));
 }
+function resetDebugDockOnDocumentReplace() {
+  applyRows(null);
+  debugDockOpen.value = false;
+  inspectId.value = "";
+}
 watch(
-  [
-    () => props.mode,
-    () => props.allowSimulation,
-    () => store.documentRevision,
-    () => effectiveViewer.value.previewSource,
-  ],
+  [() => props.mode, () => props.allowSimulation, () => effectiveViewer.value.previewSource],
+  () => {
+    if (rows.value || scenario.value.outcome === "playing" || scenario.value.outcome === "paused") {
+      applyRows(null);
+    }
+    debugDockOpen.value = false;
+  },
+);
+watch(
+  () => store.documentRevision,
   () => {
     if (rows.value) applyRows(null);
   },
@@ -1085,9 +1090,119 @@ const english = computed(() => props.locale !== "zh-CN");
 const diagnosticNodes = computed(() =>
   store.nodes.filter((n) => n.motion?.rotation || n.motion?.styles?.length),
 );
-function inspectRule(id: string) {
-  inspectId.value = id;
+const diagnosticSummary = computed(() => {
+  void store.documentRevision;
+  void diagnosticsRevision.value;
+  return summarizeCanvasDiagnosticIssues(store.document, stageHandle.value?.inspectMotion);
+});
+const hasDebugCapability = computed(() => canSimulate.value || diagnosticNodes.value.length > 0);
+
+function resolveDefaultInspectId(): string {
+  const selected = store.selectedNodeIds[0];
+  if (selected && diagnosticNodes.value.some((n) => n.id === selected)) return selected;
+  if (
+    diagnosticSummary.value.firstIssueNodeId &&
+    diagnosticNodes.value.some((n) => n.id === diagnosticSummary.value.firstIssueNodeId)
+  ) {
+    return diagnosticSummary.value.firstIssueNodeId;
+  }
+  return diagnosticNodes.value[0]?.id ?? "";
 }
+
+function setDebugDockTab(tab: MotionDebugDockTab): void {
+  const resolvedTab: MotionDebugDockTab =
+    tab === "diagnostics"
+      ? diagnosticNodes.value.length > 0
+        ? "diagnostics"
+        : "simulation"
+      : canSimulate.value
+        ? tab
+        : "diagnostics";
+  if (resolvedTab === "timeline") {
+    if (rows.value) applyRows(null);
+    setIsolatedPreview(null);
+  }
+  if (resolvedTab === "diagnostics" && !inspectId.value) {
+    inspectId.value = resolveDefaultInspectId();
+  }
+  debugDockTab.value = resolvedTab;
+}
+
+function openDebugDock(
+  tab?: MotionDebugDockTab,
+  options?: { inspectNodeId?: string; startSimulation?: boolean; triggerEl?: HTMLElement | null },
+): void {
+  if (!hasDebugCapability.value) return;
+  debugDockLastTriggerEl = options?.triggerEl ?? resolveDebugTriggerEl();
+  const desiredTab =
+    tab ??
+    (isSimulationActive.value ? "simulation" : canSimulate.value ? "simulation" : "diagnostics");
+  if (options?.inspectNodeId) {
+    inspectId.value = options.inspectNodeId;
+  }
+  setDebugDockTab(desiredTab);
+  debugDockOpen.value = true;
+  if (options?.startSimulation && canSimulate.value && !rows.value) {
+    applyRows(readSimulationRows());
+  }
+}
+
+function closeDebugDock(restoreFocus = true): void {
+  debugDockOpen.value = false;
+  if (restoreFocus) {
+    void nextTick(() => {
+      restoreShellFocus(resolveDebugTriggerEl() ?? debugDockLastTriggerEl, shellRoot.value ?? null);
+    });
+  }
+}
+
+function toggleDebugDock(): void {
+  if (debugDockOpen.value) {
+    closeDebugDock(true);
+  } else {
+    openDebugDock();
+  }
+}
+
+function inspectRule(id: string) {
+  if (!id) {
+    inspectId.value = "";
+    return;
+  }
+  openDebugDock("diagnostics", { inspectNodeId: id });
+}
+
+function openSimulationFromDiag() {
+  if (!canSimulate.value) return;
+  setDebugDockTab("simulation");
+  if (!rows.value) applyRows(readSimulationRows());
+}
+
+watch(
+  () => store.selectedNodeIds[0],
+  (selectedId) => {
+    if (
+      debugDockOpen.value &&
+      debugDockTab.value === "diagnostics" &&
+      selectedId &&
+      diagnosticNodes.value.some((n) => n.id === selectedId)
+    ) {
+      inspectId.value = selectedId;
+    }
+  },
+);
+
+watch([canSimulate, () => diagnosticNodes.value.length], ([simAllowed, diagCount]) => {
+  if (!simAllowed && diagCount === 0) {
+    debugDockOpen.value = false;
+    return;
+  }
+  if (!simAllowed && debugDockTab.value !== "diagnostics") {
+    debugDockTab.value = "diagnostics";
+  } else if (diagCount === 0 && debugDockTab.value === "diagnostics") {
+    debugDockTab.value = "simulation";
+  }
+});
 provide(canvasSettingsNavigationKey, {
   request: canvasSettingsRequest,
   openCanvasSettings,
@@ -1130,17 +1245,33 @@ watch(
 );
 watch(
   () => props.mode,
-  () => inspectRule(""),
+  () => {
+    inspectId.value = "";
+  },
 );
 watch(
-  [inspectId, stageHandle, english, diagnosticNodes, () => props.canReadMotionValue],
-  ([id, stage, en, nodes], _, cleanup) => {
+  [
+    debugDockOpen,
+    debugDockTab,
+    inspectId,
+    stageHandle,
+    english,
+    diagnosticNodes,
+    () => props.canReadMotionValue,
+  ],
+  ([dockOpen, tab, id, stage, en, nodes], _, cleanup) => {
     view.value = undefined;
-    if (!nodes.some((n) => n.id === id)) {
-      inspectRule("");
+    if (!dockOpen || tab !== "diagnostics") return;
+    const effectiveId = nodes.some((n) => n.id === id) ? id : resolveDefaultInspectId();
+    if (!effectiveId) {
+      inspectId.value = "";
       return;
     }
-    if (stage) cleanup(observeMotion(stage, id, en, (v) => (view.value = v)));
+    if (effectiveId !== id) {
+      inspectId.value = effectiveId;
+      return;
+    }
+    if (stage) cleanup(observeMotion(stage, effectiveId, en, (v) => (view.value = v)));
   },
 );
 function locateInput(field: string) {
@@ -1148,19 +1279,18 @@ function locateInput(field: string) {
   const id = inspectId.value;
   const rule = store.nodes.find((n) => n.id === id)?.motion?.rotation;
   if (!rule) return;
-  inspectRule("");
   targetMotionRuleId.value = "rotation";
   targetMotionFocusField.value = field;
   openMotion(id, undefined, true);
 }
-function locateRule(index?: number) {
+function locateRule(index?: number, focusField?: string) {
   const id = inspectId.value;
   const node = store.nodes.find((item) => item.id === id);
   const styleRule = index !== undefined ? node?.motion?.styles?.[index] : undefined;
-  inspectRule("");
   targetMotionRuleId.value =
     index === undefined ? "rotation" : styleRule ? `styles:${styleRule.id}` : undefined;
-  targetMotionFocusField.value = index === undefined ? undefined : `style-name-${index}`;
+  targetMotionFocusField.value =
+    focusField ?? (index === undefined ? undefined : `style-name-${index}`);
   openMotion(id, undefined, true);
 }
 watch([canOpenMotion, () => store.selectedNodeIds], () => {
@@ -1399,6 +1529,44 @@ defineExpose({
                 ●
               </Badge>
             </Button>
+            <Tooltip v-if="hasDebugCapability">
+              <TooltipTrigger as-child>
+                <Button
+                  ref="debugDockTriggerRef"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="ek-motion-mgr-trigger"
+                  :class="debugDockOpen ? 'ek-trace-trigger--active' : undefined"
+                  name="motionDebugDock"
+                  data-testid="motion-debug-dock-trigger"
+                  :aria-expanded="debugDockOpen"
+                  :title="resolvedMessages.motionDebugDock.triggerTooltip"
+                  @keydown.stop
+                  @click="toggleDebugDock"
+                >
+                  <Activity class="size-3.5" aria-hidden="true" />
+                  <span>{{ resolvedMessages.motionDebugDock.triggerLabel }}</span>
+                  <Badge
+                    v-if="isSimulationActive"
+                    variant="simulated"
+                    class="ek-motion-mgr-trigger-badge"
+                    data-testid="debug-dock-toolbar-sim-badge"
+                  >
+                    ●
+                  </Badge>
+                  <Badge
+                    v-else-if="diagnosticSummary.issueCount > 0"
+                    variant="error"
+                    class="ek-motion-mgr-trigger-badge"
+                    data-testid="debug-dock-toolbar-issue-badge"
+                  >
+                    {{ diagnosticSummary.issueCount }}
+                  </Badge>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{{ resolvedMessages.motionDebugDock.triggerTooltip }}</TooltipContent>
+            </Tooltip>
             <MotionManagerDialog
               v-model:open="motionManagerOpen"
               :doc="store.document"
@@ -1509,529 +1677,338 @@ defineExpose({
             </div>
           </section>
           <main ref="canvasMainRef" class="ek-shell-canvas">
-            <ProcessTraceBar
-              v-if="processTraceOpen && canProcessTrace"
-              ref="processTraceBarRef"
-              v-model:steps="processTraceSteps"
-              :doc="store.document"
-              :mode="props.mode"
-              :shell-el="shellRoot ?? null"
-              :set-process-trace="stageHandle?.setProcessTrace"
-              @close="closeProcessTrace(true)"
-              @playing-change="processTracePlaying = $event"
-            />
-            <CanvasMotionContextMenu
-              v-if="canOpenMotion"
-              :open="canvasContextMenu.open"
-              :x="canvasContextMenu.x"
-              :y="canvasContextMenu.y"
-              :node-name="canvasContextNode?.name ?? ''"
-              @update:open="canvasContextMenu = { ...canvasContextMenu, open: $event }"
-              @add-motion="openMotion(canvasContextMenu.nodeId, undefined, false)"
-            />
-            <section
-              v-if="diagnosticNodes.length"
-              class="absolute right-3 top-3 z-20 max-h-[70%] max-w-[calc(100%-1.5rem)] overflow-auto rounded-lg bg-white p-2 text-xs text-slate-900 shadow-md"
-              @keydown.stop
-              @keydown.esc="inspectRule('')"
-            >
-              <button
-                type="button"
-                class="font-medium text-blue-700"
-                name="inspectMotion"
-                :aria-expanded="!!inspectId"
-                @click="
-                  inspectRule(
-                    inspectId
-                      ? ''
-                      : (
-                          diagnosticNodes.find((n) => n.id === store.selectedNodeIds[0]) ??
-                          diagnosticNodes[0]!
-                        ).id,
-                  )
-                "
+            <div class="ek-shell-canvas-stage">
+              <ProcessTraceBar
+                v-if="processTraceOpen && canProcessTrace"
+                ref="processTraceBarRef"
+                v-model:steps="processTraceSteps"
+                :doc="store.document"
+                :mode="props.mode"
+                :shell-el="shellRoot ?? null"
+                :set-process-trace="stageHandle?.setProcessTrace"
+                @close="closeProcessTrace(true)"
+                @playing-change="processTracePlaying = $event"
+              />
+              <CanvasMotionContextMenu
+                v-if="canOpenMotion"
+                :open="canvasContextMenu.open"
+                :x="canvasContextMenu.x"
+                :y="canvasContextMenu.y"
+                :node-name="canvasContextNode?.name ?? ''"
+                @update:open="canvasContextMenu = { ...canvasContextMenu, open: $event }"
+                @add-motion="openMotion(canvasContextMenu.nodeId, undefined, false)"
+              />
+              <CanvasHost
+                class="h-full w-full"
+                :mode="props.mode"
+                :motion-paused="props.motionPaused"
+                :host-alarms="props.hostAlarms"
+                :motion-viewer="effectiveViewer"
+                :edit-binding-overlays="editBindingOverlays"
+                :selected-binding="selectedBinding"
+                :binding-values="dataSourcesRuntime.resolvedBindingValues.value"
+                :node-binding-values="dataSourcesRuntime.resolvedNodeBindingValues.value"
+                :node-enum-labels="dataSourcesRuntime.resolvedNodeEnumLabels.value"
+                :feedback-issues="dataSourcesRuntime.feedbackIssues.value"
+                :pipe-binding-values="dataSourcesRuntime.resolvedPipeBindingValues.value"
+                :connection-port-edit-target="connectionPortEditTarget"
+                :underlay-renderer="props.underlayRenderer"
+                :resolve-underlay-src="props.resolveUnderlaySrc"
+                @binding-selection-change="selectMeasurement"
+                @ready="onCanvasReady"
+                @connection-port-edit-intent="onConnectionPortEditIntent"
+              />
+              <!-- Collapsed Debug Dock Corner Status Capsules -->
+              <div
+                v-if="!debugDockOpen && canSimulate"
+                class="ek-debug-capsules-left"
+                @keydown.stop
               >
-                {{ english ? "Motion diagnostics" : "动效诊断" }}
-              </button>
-              <div v-if="inspectId" class="w-72 max-w-full space-y-2 p-1">
-                <select
-                  v-model="inspectId"
-                  class="max-w-full"
-                  :aria-label="english ? 'Object' : '对象'"
-                >
-                  <option v-for="n in diagnosticNodes" :key="n.id" :value="n.id">{{ n.id }}</option>
-                </select>
-                <template v-if="view">
-                  <pre data-motion-report="" class="whitespace-pre-wrap break-all leading-5">{{
-                    view.text
-                  }}</pre>
-                  <div v-if="canOpenMotion" class="flex flex-wrap gap-2 text-blue-700">
-                    <button
-                      v-if="view.report.rotation"
-                      type="button"
-                      name="locateRotation"
-                      @click="locateRule()"
-                    >
-                      {{ english ? "Rotation settings" : "定位旋转设置" }}
-                    </button>
-                    <template v-for="link in view.links" :key="link.name">
-                      <button type="button" :name="link.name" @click="locateInput(link.field)">
-                        {{ link.label }}
-                      </button>
-                    </template>
-                    <button
-                      v-for="(s, i) in view.report.styles"
-                      :key="s.id"
-                      type="button"
-                      @click="locateRule(i)"
-                    >
-                      {{ english ? "Settings" : "定位" }} · {{ s.name }}
-                    </button>
-                  </div>
-                  <button
-                    v-if="canSimulate && !rows && !timelineOpen"
-                    type="button"
-                    class="text-blue-700"
-                    @click="toggleSimulation"
-                  >
-                    {{ english ? "Simulate inputs" : "模拟输入" }}
-                  </button>
-                  <details>
-                    <summary>{{ english ? "Recent changes" : "近期变化" }}</summary>
-                    <p v-for="(line, i) in view.recent" :key="i">{{ line }}</p>
-                  </details>
-                </template>
-              </div>
-            </section>
-            <CanvasHost
-              class="h-full w-full"
-              :mode="props.mode"
-              :motion-paused="props.motionPaused"
-              :host-alarms="props.hostAlarms"
-              :motion-viewer="effectiveViewer"
-              :edit-binding-overlays="editBindingOverlays"
-              :selected-binding="selectedBinding"
-              :binding-values="dataSourcesRuntime.resolvedBindingValues.value"
-              :node-binding-values="dataSourcesRuntime.resolvedNodeBindingValues.value"
-              :node-enum-labels="dataSourcesRuntime.resolvedNodeEnumLabels.value"
-              :feedback-issues="dataSourcesRuntime.feedbackIssues.value"
-              :pipe-binding-values="dataSourcesRuntime.resolvedPipeBindingValues.value"
-              :connection-port-edit-target="connectionPortEditTarget"
-              :underlay-renderer="props.underlayRenderer"
-              :resolve-underlay-src="props.resolveUnderlaySrc"
-              @binding-selection-change="selectMeasurement"
-              @ready="onCanvasReady"
-              @connection-port-edit-intent="onConnectionPortEditIntent"
-            />
-            <section
-              v-if="canSimulate"
-              :class="simulationPanelClass(timelineOpen)"
-              @keydown.stop
-              @keydown.esc="timelineOpen ? closeTimeline() : applyRows(null)"
-            >
-              <button
-                v-if="!timelineOpen"
-                type="button"
-                class="font-medium text-blue-700"
-                name="simulateInputs"
-                :aria-expanded="!!rows"
-                @click="toggleSimulation"
-              >
-                {{ sim[store.canvas.motion?.purpose ?? "monitoring"] }} ·
-                {{ rows ? sim.stop : sim.start }}
-              </button>
-              <button
-                v-if="!rows && (timelineOpen || store.document.nodes.some((n) => n.sequence))"
-                ref="timelineButton"
-                class="ml-2 font-medium text-blue-700"
-                type="button"
-                name="timeline"
-                :aria-expanded="timelineOpen"
-                @click="timelineOpen = !timelineOpen"
-              >
-                {{ props.locale === "zh-CN" ? "时间轴" : "Timeline" }}
-                {{ timelineOpen ? "−" : "+" }}
-              </button>
-              <div v-if="timelineOpen" ref="timelineHost" class="overflow-auto"></div>
-              <div v-if="rows" class="mt-2 flex max-w-md flex-wrap items-center gap-2">
-                <fieldset class="flex w-full flex-wrap items-center gap-2 rounded border p-2">
-                  <legend>{{ sim.sequence }} · {{ sequence.text }}</legend>
-                  <div
-                    v-if="editable"
-                    ref="sequenceHost"
-                    class="flex flex-wrap items-center gap-2"
-                  ></div>
-                  <button
-                    v-if="scenario.outcome === 'playing'"
-                    name="pauseSequence"
-                    type="button"
-                    @click="player.pauseSequence()"
-                  >
-                    {{ sim.pause }}
-                  </button>
-                  <button
-                    v-if="scenario.outcome === 'paused'"
-                    name="resumeSequence"
-                    type="button"
-                    @click="player.resumeSequence()"
-                  >
-                    {{ sim.resume }}
-                  </button>
-                  <button
-                    v-if="scenario.outcome === 'playing' || scenario.outcome === 'paused'"
-                    type="button"
-                    name="stopSequence"
-                    @click="player.stopSequence()"
-                  >
-                    {{ sim.stopSequence }}
-                  </button>
-                  <button
-                    v-else
-                    type="button"
-                    name="playSequence"
-                    :disabled="!sequence.ready"
-                    @click="player.playSequence(store.document)"
-                  >
-                    {{ sim.play }} · {{ sim.sequence }}
-                  </button>
-                  <template v-if="scenario.outcome === 'playing' || scenario.outcome === 'paused'">
-                    <label v-for="name in sequence.conditions" :key="name"
-                      ><input
-                        :disabled="scenario.outcome === 'paused'"
-                        type="checkbox"
-                        @change="
-                          player.setSequenceCondition(
-                            name,
-                            ($event.target as HTMLInputElement).checked,
-                          )
-                        "
-                      />{{ sim.condition }} · {{ name }}</label
-                    >
-                    <button
-                      v-for="name in sequence.events"
-                      :key="'event:' + name"
-                      type="button"
-                      name="emitSequenceEvent"
-                      :disabled="scenario.outcome === 'paused'"
-                      @click="player.emitSequenceEvent(name)"
-                    >
-                      {{ sim.event }} · {{ name }}
-                    </button>
-                  </template>
-                  <span v-if="scenario.outcome" role="status">{{ sim[scenario.outcome] }}</span>
-                </fieldset>
-                <select
-                  name="loadScenario"
-                  :aria-label="sim.load"
-                  :value="scenarios.some((s) => s.name === scenario.name) ? scenario.name : ''"
-                  @change="
-                    player.load(
-                      store.document,
-                      scenarios.find((s) => s.name === ($event.target as HTMLSelectElement).value),
-                    )
-                  "
-                >
-                  <option value="">{{ sim.load }}</option>
-                  <option v-for="s in scenarios" :key="s.name">{{ s.name }}</option>
-                </select>
-                <template v-if="editable">
-                  <input
-                    name="scenarioName"
-                    :placeholder="sim.scenario"
-                    :aria-label="sim.scenario"
-                    :value="scenario.name"
-                    @input="player.configure({ name: ($event.target as HTMLInputElement).value })"
-                  />
-                  <label
-                    >{{ sim.time
-                    }}<input
-                      class="w-24"
-                      type="number"
-                      min="0"
-                      name="scenarioTime"
-                      :value="scenario.time"
-                      @input="
-                        player.configure({
-                          time: Number(($event.target as HTMLInputElement).value),
-                        })
-                      "
-                  /></label>
+                <div class="inline-flex items-center gap-1">
                   <button
                     type="button"
-                    name="recordFrame"
-                    @click="player.record(store.document, rows)"
-                  >
-                    {{ sim.record }}
-                  </button>
-                  <button
-                    type="button"
-                    name="saveScenario"
-                    :disabled="!scenario.name.trim() || !scenario.frames.length"
-                    @click="saveScenario"
-                  >
-                    {{ sim.save }}
-                  </button>
-                  <span v-if="rows.some((row) => row.sampled)">{{ sim.excluded }}</span>
-                </template>
-                <template v-if="scenario.frames.length">
-                  <button type="button" @click="scenario.playing ? player.pause() : player.play()">
-                    {{ scenario.playing ? sim.pause : sim.play }}
-                  </button>
-                  <button type="button" @click="player.reset()">{{ sim.reset }}</button>
-                  <select
-                    :aria-label="sim.rate"
-                    :value="scenario.rate"
-                    @change="
-                      player.configure({ rate: Number(($event.target as HTMLSelectElement).value) })
+                    class="ek-debug-capsule"
+                    :class="isSimulationActive ? 'ek-debug-capsule--sim' : undefined"
+                    data-testid="debug-capsule-simulation"
+                    :aria-expanded="false"
+                    @click="
+                      openDebugDock('simulation', {
+                        triggerEl: $event.currentTarget as HTMLElement,
+                      })
                     "
                   >
-                    <option v-for="rate in MOTION_PREVIEW_RATES" :key="rate" :value="rate">
-                      {{ rate }}×
+                    <span class="ek-debug-capsule-dot" aria-hidden="true" />
+                    <span>{{ simCapsuleText }}</span>
+                  </button>
+                  <button
+                    v-if="isSimulationActive"
+                    type="button"
+                    class="ek-debug-capsule ek-debug-capsule--sim"
+                    data-testid="debug-capsule-sim-stop"
+                    :aria-label="resolvedMessages.motionDebugDock.capsuleStopSim"
+                    :title="resolvedMessages.motionDebugDock.capsuleStopSim"
+                    @click="applyRows(null)"
+                  >
+                    <X class="size-3" aria-hidden="true" />
+                  </button>
+                </div>
+                <button
+                  v-if="hasSequenceSteps"
+                  type="button"
+                  class="ek-debug-capsule"
+                  data-testid="debug-capsule-timeline"
+                  :aria-expanded="false"
+                  @click="
+                    openDebugDock('timeline', {
+                      triggerEl: $event.currentTarget as HTMLElement,
+                    })
+                  "
+                >
+                  <span>
+                    {{ resolvedMessages.motionDebugDock.capsuleTimeline }} ·
+                    {{ store.document.nodes.filter((n) => Boolean(n.sequence)).length }}
+                  </span>
+                </button>
+              </div>
+              <div
+                v-if="!debugDockOpen && diagnosticNodes.length > 0"
+                class="ek-debug-capsules-right"
+                @keydown.stop
+              >
+                <button
+                  type="button"
+                  class="ek-debug-capsule"
+                  :class="diagnosticSummary.issueCount > 0 ? 'ek-debug-capsule--error' : undefined"
+                  data-testid="debug-capsule-diagnostics"
+                  :aria-expanded="false"
+                  @click="
+                    openDebugDock('diagnostics', {
+                      inspectNodeId: resolveDefaultInspectId(),
+                      triggerEl: $event.currentTarget as HTMLElement,
+                    })
+                  "
+                >
+                  <span class="ek-debug-capsule-dot" aria-hidden="true" />
+                  <span>
+                    {{
+                      diagnosticSummary.issueCount > 0
+                        ? formatMessage(resolvedMessages.motionDebugDock.capsuleDiagIssues, {
+                            count: diagnosticSummary.issueCount,
+                          })
+                        : `${resolvedMessages.motionDebugDock.capsuleDiagOk} · ${diagnosticNodes.length}`
+                    }}
+                  </span>
+                </button>
+              </div>
+              <details
+                v-if="props.mode !== EditorMode.EDIT && !props.motionViewer && !rows"
+                class="ek-viewer"
+                @keydown.stop
+              >
+                <summary>
+                  {{ viewerLabels.title }} ·
+                  {{
+                    props.mode === EditorMode.DISPLAY || viewer.previewSource === "live"
+                      ? viewerLabels.live
+                      : viewerLabels.none
+                  }}
+                </summary>
+                <div>
+                  <select
+                    name="viewerQuality"
+                    :aria-label="viewerLabels.quality"
+                    :value="viewer.quality ?? 'auto'"
+                    @change="
+                      viewer = {
+                        ...viewer,
+                        quality: ($event.target as HTMLSelectElement).value as MotionQuality,
+                      }
+                    "
+                  >
+                    <option v-for="key in MOTION_QUALITIES" :key="key" :value="key">
+                      {{ viewerLabels[key] }}
                     </option>
                   </select>
-                  <input
-                    type="range"
-                    name="scenarioSeek"
-                    :aria-label="sim.seek"
-                    min="0"
-                    :max="scenario.duration"
-                    :value="scenario.position"
-                    @input="player.seek(Number(($event.target as HTMLInputElement).value))"
-                  />
-                  <span>{{ Math.round(scenario.position) }} / {{ scenario.duration }} ms</span>
+                  <span data-motion-metrics class="text-xs">{{
+                    formatMotionMetrics(viewerLabels, metrics)
+                  }}</span>
+                  <select
+                    v-if="props.mode === EditorMode.PREVIEW"
+                    name="viewerSource"
+                    :aria-label="viewerLabels.source"
+                    :value="viewer.previewSource ?? 'none'"
+                    @change="
+                      viewer = {
+                        ...viewer,
+                        previewSource:
+                          ($event.target as HTMLSelectElement).value === 'live' ? 'live' : 'none',
+                      }
+                    "
+                  >
+                    <option value="none">{{ viewerLabels.none }}</option>
+                    <option value="live">{{ viewerLabels.live }}</option>
+                  </select>
+                  <select
+                    v-model="viewerTarget"
+                    name="viewerTarget"
+                    :aria-label="viewerLabels.target"
+                  >
+                    <option value="">{{ viewerLabels.all }}</option>
+                    <option v-for="node in store.nodes" :key="node.id" :value="node.id">
+                      {{ node.name }} ({{ node.id }})
+                    </option>
+                  </select>
                   <button
-                    v-for="frame in scenario.frames"
-                    :key="frame.at"
+                    v-if="hasSceneEntrance(store.document)"
                     type="button"
-                    @click="player.seek(frame.at)"
+                    name="skipEntrance"
+                    @click="stageHandle?.motionEvents.skipEntrance()"
                   >
-                    {{ frame.at }} ms
+                    {{ props.locale === "zh-CN" ? "跳过进场" : "Skip entrance" }}
                   </button>
-                </template>
-              </div>
-              <fieldset
-                v-for="(row, i) in rows"
-                :key="i"
-                class="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t pt-1"
+                  <button
+                    type="button"
+                    name="viewerPause"
+                    :aria-pressed="!!preference.paused"
+                    @click="updateViewer({ paused: !preference.paused })"
+                  >
+                    {{ preference.paused ? viewerLabels.resume : viewerLabels.pause }}
+                  </button>
+                  <select
+                    name="viewerMode"
+                    :aria-label="viewerLabels.mode"
+                    :value="preference.mode ?? 'full'"
+                    @change="
+                      updateViewer({
+                        mode: ($event.target as HTMLSelectElement)
+                          .value as MotionPreference['mode'],
+                      })
+                    "
+                  >
+                    <option
+                      v-for="key in ['full', 'reduced', 'static'] as const"
+                      :key="key"
+                      :value="key"
+                    >
+                      {{ viewerLabels[key] }}
+                    </option>
+                  </select>
+                  <select
+                    name="viewerRate"
+                    :aria-label="viewerLabels.rate"
+                    :value="preference.rate ?? viewer.rate ?? 1"
+                    @change="
+                      updateViewer({
+                        rate: Number(
+                          ($event.target as HTMLSelectElement).value,
+                        ) as MotionPreference['rate'],
+                      })
+                    "
+                  >
+                    <option v-for="n in MOTION_PREVIEW_RATES" :key="n" :value="n">{{ n }}×</option>
+                  </select>
+                  <span class="ek-viewer-system">{{ viewerLabels.system }}</span>
+                </div>
+              </details>
+              <div
+                v-if="copiedBoundDeviceNotice"
+                class="ek-ds-copy-toast"
+                role="status"
+                data-testid="copied-bound-devices-toast"
               >
-                <legend class="break-all">{{ row.label }}</legend>
-                <select
-                  :aria-label="row.label"
-                  :name="'simulationType-' + i"
-                  :value="row.kind"
-                  @change="
-                    updateRow(
-                      i,
-                      ($event.target as HTMLSelectElement).value as SimulationRow['kind'],
-                    )
-                  "
-                >
-                  <option
-                    v-for="kind in simulationKinds"
-                    :key="kind"
-                    :value="kind"
-                    :disabled="kind === 'enum' && !row.choices.length"
-                  >
-                    {{ sim[kind] }}
-                  </option>
-                </select>
-                <input
-                  v-if="row.kind === 'number'"
-                  type="range"
-                  :aria-label="row.label"
-                  v-bind="simulationRange(row)"
-                  :value="row.value ?? 0"
-                  @input="updateRow(i, row.kind, ($event.target as HTMLInputElement).value)"
-                />
-                <input
-                  v-if="row.kind === 'number' || row.kind === 'string'"
-                  class="w-24 rounded border px-1"
-                  :aria-label="row.label"
-                  :name="'simulationValue-' + i"
-                  :type="row.kind === 'number' ? 'number' : 'text'"
-                  step="any"
-                  :value="row.value ?? ''"
-                  @input="updateRow(i, row.kind, ($event.target as HTMLInputElement).value)"
-                />
-                <select
-                  v-if="row.kind === 'boolean' || row.kind === 'enum'"
-                  :aria-label="row.label"
-                  :value="simulationSelection(row)"
-                  @change="updateRow(i, row.kind, ($event.target as HTMLSelectElement).value)"
-                >
-                  <template v-if="row.kind === 'boolean'"
-                    ><option>false</option>
-                    <option>true</option></template
-                  ><template v-else
-                    ><option v-for="(item, j) in row.choices" :key="j" :value="j">
-                      {{ item.desc }}
-                    </option></template
-                  >
-                </select>
+                <span>{{ copiedBoundDeviceNotice }}</span>
                 <button
-                  :name="'simulationSample-' + i"
                   type="button"
-                  @click="updateRow(i, 'sample')"
+                  class="ek-ds-btn ek-ds-btn--ghost ek-ds-btn--icon"
+                  :aria-label="resolvedMessages.dataSources.formCancel"
+                  @click="copiedBoundDeviceNotice = null"
                 >
-                  {{ sim.sample }}</button
-                ><span v-if="row.unavailable" role="status">{{ sim.unavailable }}</span>
-              </fieldset>
-            </section>
-            <details
-              v-if="props.mode !== EditorMode.EDIT && !props.motionViewer && !rows"
-              class="ek-viewer"
-              @keydown.stop
-            >
-              <summary>
-                {{ viewerLabels.title }} ·
-                {{
-                  props.mode === EditorMode.DISPLAY || viewer.previewSource === "live"
-                    ? viewerLabels.live
-                    : viewerLabels.none
-                }}
-              </summary>
-              <div>
-                <select
-                  name="viewerQuality"
-                  :aria-label="viewerLabels.quality"
-                  :value="viewer.quality ?? 'auto'"
-                  @change="
-                    viewer = {
-                      ...viewer,
-                      quality: ($event.target as HTMLSelectElement).value as MotionQuality,
-                    }
-                  "
-                >
-                  <option v-for="key in MOTION_QUALITIES" :key="key" :value="key">
-                    {{ viewerLabels[key] }}
-                  </option>
-                </select>
-                <span data-motion-metrics class="text-xs">{{
-                  formatMotionMetrics(viewerLabels, metrics)
-                }}</span>
-                <select
-                  v-if="props.mode === EditorMode.PREVIEW"
-                  name="viewerSource"
-                  :aria-label="viewerLabels.source"
-                  :value="viewer.previewSource ?? 'none'"
-                  @change="
-                    viewer = {
-                      ...viewer,
-                      previewSource:
-                        ($event.target as HTMLSelectElement).value === 'live' ? 'live' : 'none',
-                    }
-                  "
-                >
-                  <option value="none">{{ viewerLabels.none }}</option>
-                  <option value="live">{{ viewerLabels.live }}</option>
-                </select>
-                <select
-                  v-model="viewerTarget"
-                  name="viewerTarget"
-                  :aria-label="viewerLabels.target"
-                >
-                  <option value="">{{ viewerLabels.all }}</option>
-                  <option v-for="node in store.nodes" :key="node.id" :value="node.id">
-                    {{ node.name }} ({{ node.id }})
-                  </option>
-                </select>
-                <button
-                  v-if="hasSceneEntrance(store.document)"
-                  type="button"
-                  name="skipEntrance"
-                  @click="stageHandle?.motionEvents.skipEntrance()"
-                >
-                  {{ props.locale === "zh-CN" ? "跳过进场" : "Skip entrance" }}
+                  ×
                 </button>
-                <button
-                  type="button"
-                  name="viewerPause"
-                  :aria-pressed="!!preference.paused"
-                  @click="updateViewer({ paused: !preference.paused })"
-                >
-                  {{ preference.paused ? viewerLabels.resume : viewerLabels.pause }}
-                </button>
-                <select
-                  name="viewerMode"
-                  :aria-label="viewerLabels.mode"
-                  :value="preference.mode ?? 'full'"
-                  @change="
-                    updateViewer({
-                      mode: ($event.target as HTMLSelectElement).value as MotionPreference['mode'],
-                    })
-                  "
-                >
-                  <option
-                    v-for="key in ['full', 'reduced', 'static'] as const"
-                    :key="key"
-                    :value="key"
-                  >
-                    {{ viewerLabels[key] }}
-                  </option>
-                </select>
-                <select
-                  name="viewerRate"
-                  :aria-label="viewerLabels.rate"
-                  :value="preference.rate ?? viewer.rate ?? 1"
-                  @change="
-                    updateViewer({
-                      rate: Number(
-                        ($event.target as HTMLSelectElement).value,
-                      ) as MotionPreference['rate'],
-                    })
-                  "
-                >
-                  <option v-for="n in MOTION_PREVIEW_RATES" :key="n" :value="n">{{ n }}×</option>
-                </select>
-                <span class="ek-viewer-system">{{ viewerLabels.system }}</span>
               </div>
-            </details>
-            <div
-              v-if="copiedBoundDeviceNotice"
-              class="ek-ds-copy-toast"
-              role="status"
-              data-testid="copied-bound-devices-toast"
-            >
-              <span>{{ copiedBoundDeviceNotice }}</span>
+              <div
+                class="ek-shell-view-tools"
+                role="toolbar"
+                :aria-label="resolvedMessages.toolbar.resetView"
+              >
+                <ShellTool :label="resolvedMessages.toolbar.zoomOut" @click="zoomBy(1 / 1.05)"
+                  ><Minus :size="18"
+                /></ShellTool>
+                <ShellTool :label="resolvedMessages.toolbar.zoomIn" @click="zoomBy(1.05)"
+                  ><Plus :size="18"
+                /></ShellTool>
+                <ShellTool :label="resolvedMessages.toolbar.resetView" @click="resetView"
+                  ><RotateCcw :size="18"
+                /></ShellTool>
+                <ShellTool :label="resolvedMessages.toolbar.fitToWorld" @click="fitToWorld"
+                  ><Maximize :size="18"
+                /></ShellTool>
+              </div>
               <button
+                v-if="agentWorkspaceEnabled"
+                ref="mobileAgentTrigger"
                 type="button"
-                class="ek-ds-btn ek-ds-btn--ghost ek-ds-btn--icon"
-                :aria-label="resolvedMessages.dataSources.formCancel"
-                @click="copiedBoundDeviceNotice = null"
+                data-testid="agent-mobile-trigger"
+                :aria-label="resolvedMessages.agentWorkspace.title"
+                :title="resolvedMessages.agentWorkspace.title"
+                class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow ek-agent-mobile-trigger"
+                @click="openMobileAgent"
               >
-                ×
+                <Bot :size="19" aria-hidden="true" />
               </button>
             </div>
-            <div
-              class="ek-shell-view-tools"
-              role="toolbar"
-              :aria-label="resolvedMessages.toolbar.resetView"
-            >
-              <ShellTool :label="resolvedMessages.toolbar.zoomOut" @click="zoomBy(1 / 1.05)"
-                ><Minus :size="18"
-              /></ShellTool>
-              <ShellTool :label="resolvedMessages.toolbar.zoomIn" @click="zoomBy(1.05)"
-                ><Plus :size="18"
-              /></ShellTool>
-              <ShellTool :label="resolvedMessages.toolbar.resetView" @click="resetView"
-                ><RotateCcw :size="18"
-              /></ShellTool>
-              <ShellTool :label="resolvedMessages.toolbar.fitToWorld" @click="fitToWorld"
-                ><Maximize :size="18"
-              /></ShellTool>
-            </div>
-            <button
-              v-if="agentWorkspaceEnabled"
-              ref="mobileAgentTrigger"
-              type="button"
-              data-testid="agent-mobile-trigger"
-              :aria-label="resolvedMessages.agentWorkspace.title"
-              :title="resolvedMessages.agentWorkspace.title"
-              class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded border border-[var(--ek-panel-border)] bg-[var(--ek-panel-bg)] text-[var(--ek-text-primary)] shadow ek-agent-mobile-trigger"
-              @click="openMobileAgent"
-            >
-              <Bot :size="19" aria-hidden="true" />
-            </button>
+            <MotionDebugDock
+              v-if="debugDockOpen && hasDebugCapability"
+              :active-tab="debugDockTab"
+              :doc="store.document"
+              :revision="store.documentRevision"
+              :editable="editable"
+              :locale="props.locale"
+              :can-simulate="canSimulate"
+              :can-open-motion="canOpenMotion"
+              :diagnostic-nodes="diagnosticNodes"
+              :diagnostic-issue-count="diagnosticSummary.issueCount"
+              :inspect-id="inspectId"
+              :diagnostic-view="view"
+              :rows="rows"
+              :scenario="scenario"
+              :scenarios="scenarios"
+              :stage="stageHandle ?? null"
+              :shell-el="shellRoot ?? null"
+              :on-tab-change="setDebugDockTab"
+              :on-close="() => closeDebugDock(true)"
+              :on-toggle-simulation="toggleSimulation"
+              :on-update-row="updateRow"
+              :on-load-scenario="(item) => player.load(store.document, item)"
+              :on-configure-scenario="(patch) => player.configure(patch)"
+              :on-record-frame="() => rows && player.record(store.document, rows)"
+              :on-save-scenario="saveScenario"
+              :on-play-scenario="() => player.play()"
+              :on-pause-scenario="() => player.pause()"
+              :on-reset-scenario="() => player.reset()"
+              :on-seek-scenario="(pos) => player.seek(pos)"
+              :on-play-sequence="() => player.playSequence(store.document)"
+              :on-pause-sequence="() => player.pauseSequence()"
+              :on-resume-sequence="() => player.resumeSequence()"
+              :on-stop-sequence="() => player.stopSequence()"
+              :on-emit-sequence-event="(name) => player.emitSequenceEvent(name)"
+              :on-set-sequence-condition="(name, value) => player.setSequenceCondition(name, value)"
+              :on-save-sequence-step="
+                (id, step) => {
+                  edit((actions) => actions.setSequenceStep(id, step));
+                }
+              "
+              :on-execute-command="
+                (command) => {
+                  edit((actions) => actions.executeMotionCommand(command));
+                }
+              "
+              :on-select-inspect-id="(id) => (inspectId = id)"
+              :on-locate-rotation="() => locateRule()"
+              :on-locate-input="locateInput"
+              :on-locate-style="locateRule"
+              :on-open-simulation-from-diag="openSimulationFromDiag"
+            />
           </main>
           <section
             v-if="resolvedLayout === EditorLayout.FULL"

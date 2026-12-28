@@ -793,8 +793,17 @@ export async function verifyReactRotationAndPlayback(
   read: () => ReadonlyEditorDocument,
   setMode: (mode: "edit" | "preview" | "display") => Promise<void>,
 ) {
-  const { findControl, control, click, clickTestId, set, ensureAdvancedOpen, openTab, setPurpose } =
-    createHelpers(container, run);
+  const {
+    findControl,
+    control,
+    click,
+    clickTestId,
+    selectByTestId,
+    set,
+    ensureAdvancedOpen,
+    openTab,
+    setPurpose,
+  } = createHelpers(container, run);
   await openTab(tabName);
 
   // Layer motion shortcut opens Command Picker with context-filtered choices
@@ -846,6 +855,7 @@ export async function verifyReactRotationAndPlayback(
     container.querySelector('[data-testid="toolbar-canvas-purpose-trigger"]')?.textContent,
   ).toMatch(/生产监控|Production monitoring/);
   const originalDocument = JSON.stringify(read());
+  await clickTestId("debug-capsule-simulation");
   await click("simulateInputs");
   await set("simulationValue-0", "42");
   const point = () =>
@@ -856,9 +866,10 @@ export async function verifyReactRotationAndPlayback(
       .text();
   expect(point()).toMatch(/模拟|Simulated/);
   expect(point()).toContain("42.0");
-  await set("simulationType-0", "offline");
+  await selectByTestId("sim-row-type-0", "offline");
   expect(point()).toContain("--");
   await click("simulateInputs");
+  await clickTestId("debug-dock-close");
   expect(JSON.stringify(read())).toBe(originalDocument);
 
   await setPurpose("mixed");
@@ -918,7 +929,7 @@ export async function verifyReactRotationAndPlayback(
 
   // Diagnostics + locateRotation drills into rotation detail
   await clickTestId("motion-detail-back");
-  await click("inspectMotion");
+  await clickTestId("debug-capsule-diagnostics");
   expect(container.querySelector("[data-motion-report]")?.textContent).toContain("device");
   await click("locateRotation");
   expect(container.querySelector('[data-testid="motion-rule-detail"]')).not.toBeNull();
@@ -1099,14 +1110,15 @@ export async function verifyReactSequence(
     container,
     run,
   );
+  await clickTestId("debug-capsule-simulation");
   await click("simulateInputs");
   await set("simulationValue-0", "42");
   await click("saveStep");
   expect(read().nodes[0]?.sequence?.inputs[0]?.value).toBe(42);
   await click("simulateInputs");
-  await set("sequenceTarget", "measured");
-  await set("sequenceAfter", "device");
-  await set("sequenceRelation", "start");
+  await selectByTestId("sim-seq-target", "measured");
+  await selectByTestId("sim-seq-after", "device");
+  await selectByTestId("sim-seq-relation", "start");
   await set("sequenceDelay", "500");
   await click("saveStep");
   expect(read().nodes[1]?.sequence).toMatchObject({
@@ -1129,8 +1141,8 @@ export async function verifyReactSequence(
   await set("sequenceRepeats", "0");
   await click("retimeStep");
   await click("simulateInputs");
-  await set("sequenceTarget", "measured");
-  await set("sequenceRelation", "finish");
+  await selectByTestId("sim-seq-target", "measured");
+  await selectByTestId("sim-seq-relation", "finish");
   await click("retimeStep");
 
   await clickTestId("motion-manager-trigger");
@@ -1163,6 +1175,7 @@ export async function verifyReactSequence(
   );
   await run(() => {});
   await setMode("preview");
+  await clickTestId("debug-capsule-simulation");
   await click("simulateInputs");
   expect(findControl("saveStep")).toBeNull();
   await click("playSequence");

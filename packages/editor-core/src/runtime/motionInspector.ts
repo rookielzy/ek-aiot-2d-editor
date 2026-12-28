@@ -1,6 +1,123 @@
+import type { ReadonlyEditorDocument } from "../commands/types";
 import { operators } from "./conditions";
 import type { MotionReport } from "./motionDiagnostics";
 import type { StageHandle } from "../stage/createStage/publicTypes";
+
+export type DiagnosticBadgeTone = "live" | "simulated" | "pending" | "error" | "secondary";
+
+export interface DiagnosticLocateLink {
+  readonly field: string;
+  readonly name: string;
+  readonly label: string;
+  readonly slot: "feedback" | "parameter" | "direction" | "condition";
+  readonly kind: "input" | "policy";
+}
+
+export interface DiagnosticInputItem {
+  readonly slot: "feedback" | "parameter" | "condition" | "direction" | "style";
+  readonly slotLabel: string;
+  readonly origin: string;
+  readonly originLabel: string;
+  readonly sourceId?: string;
+  readonly devicePath: string;
+  readonly propertyId: string;
+  readonly quality: string;
+  readonly qualityLabel: string;
+  readonly qualityVariant: DiagnosticBadgeTone;
+  readonly visible: boolean;
+  readonly rawValueText: string;
+  readonly sampledAt?: string | number;
+  readonly receivedAt?: string | number;
+}
+
+export interface DiagnosticConditionItem {
+  readonly path: string;
+  readonly field?: string;
+  readonly operatorLabel: string;
+  readonly result: boolean | null;
+  readonly resultSymbol: "✓" | "✗" | "?";
+  readonly resultVariant: DiagnosticBadgeTone;
+}
+
+export interface DiagnosticRotationView {
+  readonly target: string;
+  readonly targetLabel: string;
+  readonly status: string;
+  readonly statusLabel: string;
+  readonly statusVariant: DiagnosticBadgeTone;
+  readonly playback: string;
+  readonly playbackLabel: string;
+  readonly hasIssue: boolean;
+  readonly elapsedText?: string;
+  readonly degreesText?: string;
+  readonly inputs: readonly DiagnosticInputItem[];
+  readonly conditions: readonly DiagnosticConditionItem[];
+  readonly feedbackSummary?: {
+    readonly resultLabel?: string;
+    readonly issueLabel?: string;
+    readonly fallbackLabel?: string;
+    readonly effectiveLabel?: string;
+  };
+  readonly parameterSummary?: {
+    readonly source: string;
+    readonly target: string;
+    readonly valueText: string;
+    readonly clamped: boolean;
+    readonly issueLabel?: string;
+    readonly fallbackLabel?: string;
+  };
+  readonly directionSummary?: {
+    readonly source: string;
+    readonly valueText: string;
+    readonly directionLabel?: string;
+  };
+  readonly locateLinks: readonly DiagnosticLocateLink[];
+  readonly primaryBindingField?: string;
+}
+
+export interface DiagnosticStyleDecisionItem {
+  readonly property: string;
+  readonly finalValue: string;
+  readonly reason: string;
+  readonly reasonLabel: string;
+  readonly winner: string;
+  readonly isWinner: boolean;
+  readonly colorSwatch?: string;
+}
+
+export interface DiagnosticStyleRuleView {
+  readonly id: string;
+  readonly index: number;
+  readonly name: string;
+  readonly priority: number;
+  readonly status: string;
+  readonly statusLabel: string;
+  readonly statusVariant: DiagnosticBadgeTone;
+  readonly hasIssue: boolean;
+  readonly field: DiagnosticInputItem;
+  readonly decisions: readonly DiagnosticStyleDecisionItem[];
+}
+
+export interface MotionDiagnosticsStructuredView {
+  readonly nodeId: string;
+  readonly source: MotionReport["source"];
+  readonly sourceLabel: string;
+  readonly sourceBadgeVariant: DiagnosticBadgeTone;
+  readonly mode: MotionReport["mode"];
+  readonly modeLabel: string;
+  readonly paused: boolean;
+  readonly activeEffects: readonly string[];
+  readonly hasIssues: boolean;
+  readonly issueCount: number;
+  readonly rotation?: DiagnosticRotationView;
+  readonly styles: readonly DiagnosticStyleRuleView[];
+}
+
+export interface CanvasDiagnosticIssueSummary {
+  readonly diagnosticNodeIds: readonly string[];
+  readonly issueCount: number;
+  readonly firstIssueNodeId: string | null;
+}
 
 export const zh: Record<string, string> = {
   illustration: "示意",
@@ -214,4 +331,265 @@ export function observeMotion(
   sample();
   const timer = setInterval(sample, 250);
   return () => clearInterval(timer);
+}
+
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+function diagnosticLabel(key: string, en: boolean): string {
+  return en ? key.replace(/([A-Z])/g, " $1").toLowerCase() : (zh[key] ?? key);
+}
+
+function qualityTone(quality: string): DiagnosticBadgeTone {
+  if (quality === "ok") return "live";
+  if (quality === "waiting") return "pending";
+  return "error";
+}
+
+function statusTone(status: string): DiagnosticBadgeTone {
+  if (
+    status === "active" ||
+    status === "playing" ||
+    status === "running" ||
+    status === "positioned"
+  ) {
+    return "live";
+  }
+  if (status === "degraded" || status === "missingPart" || status === "alert") {
+    return "error";
+  }
+  if (
+    status === "waiting" ||
+    status === "delayed" ||
+    status === "overridden" ||
+    status === "paused"
+  ) {
+    return "pending";
+  }
+  return "secondary";
+}
+
+function sourceTone(source: MotionReport["source"]): DiagnosticBadgeTone {
+  if (source === "live") return "live";
+  if (source === "simulation" || source === "illustration") return "simulated";
+  return "secondary";
+}
+
+function projectInputItem(
+  item: MotionReport["styles"][number]["field"],
+  en: boolean,
+): DiagnosticInputItem {
+  const devicePath = [item.device?.connectionId, item.device?.deviceId, item.propertyId]
+    .filter(Boolean)
+    .join(" / ");
+  const rawValueText = item.visible
+    ? item.value === undefined
+      ? "—"
+      : JSON.stringify(item.value)
+    : diagnosticLabel("hidden", en);
+  return {
+    slot: item.slot,
+    slotLabel: diagnosticLabel(item.slot, en),
+    origin: item.origin,
+    originLabel: diagnosticLabel(item.origin, en),
+    sourceId: item.sourceId,
+    devicePath: devicePath || item.propertyId || "—",
+    propertyId: item.propertyId,
+    quality: item.quality,
+    qualityLabel: diagnosticLabel(item.quality, en),
+    qualityVariant: qualityTone(item.quality),
+    visible: item.visible,
+    rawValueText,
+    sampledAt: item.sampledAt,
+    receivedAt: item.receivedAt,
+  };
+}
+
+function isRotationReportProblematic(rotation: NonNullable<MotionReport["rotation"]>): boolean {
+  if (rotation.status === "degraded" || rotation.status === "missingPart") return true;
+  if (rotation.feedbackIssue || rotation.parameterIssue) return true;
+  return rotation.inputs.some((i) => i.quality !== "ok" && i.quality !== "waiting");
+}
+
+function isStyleReportProblematic(style: MotionReport["styles"][number]): boolean {
+  return style.status === "degraded";
+}
+
+export function projectMotionDiagnosticsView(
+  report: MotionReport,
+  locale: "zh-CN" | "en-US",
+): MotionDiagnosticsStructuredView {
+  const en = locale !== "zh-CN";
+  const label = (key: string) => diagnosticLabel(key, en);
+  let issueCount = 0;
+
+  let rotation: DiagnosticRotationView | undefined;
+  const r = report.rotation;
+  if (r) {
+    const hasIssue = isRotationReportProblematic(r);
+    if (hasIssue) issueCount += 1;
+    const inputs = r.inputs.map((item) => projectInputItem(item, en));
+    const conditions: DiagnosticConditionItem[] = (r.conditions ?? []).map((step) => ({
+      path: step.path,
+      field: step.field,
+      operatorLabel:
+        step.op === "all" || step.op === "any" || step.op === "not"
+          ? label(step.op)
+          : operators[step.op][en ? 1 : 0],
+      result: step.result,
+      resultSymbol: step.result === null ? "?" : step.result ? "✓" : "✗",
+      resultVariant: step.result === null ? "pending" : step.result ? "live" : "secondary",
+    }));
+
+    const locateLinks: DiagnosticLocateLink[] = [];
+    for (const slot of ["feedback", "parameter", "direction", "condition"] as const) {
+      const match = r.inputs.find((item) => item.slot === slot);
+      if (!match) continue;
+      locateLinks.push({
+        field:
+          slot === "condition"
+            ? "rotationDriver"
+            : slot === "direction"
+              ? "directionSource"
+              : slot + "Field",
+        name: "locateInput-" + slot,
+        label: (en ? "Locate " : "定位 ") + label(slot) + " · " + match.propertyId,
+        slot,
+        kind: "input",
+      });
+      if (slot === "feedback" || slot === "parameter") {
+        const reason = slot === "feedback" ? r.feedbackIssue : r.parameterIssue;
+        locateLinks.push({
+          field: slot + "-" + (reason ?? "empty"),
+          name: "locatePolicy-" + slot,
+          label: label(slot) + (en ? " fallback" : "失效策略"),
+          slot,
+          kind: "policy",
+        });
+      }
+    }
+
+    const primaryBindingField = locateLinks.find((link) => link.kind === "input")?.field;
+
+    rotation = {
+      target: r.target,
+      targetLabel: label(r.target),
+      status: r.status,
+      statusLabel: label(r.status),
+      statusVariant: statusTone(r.status),
+      playback: r.playback,
+      playbackLabel: label(r.playback),
+      hasIssue,
+      elapsedText: r.elapsedMs !== undefined ? `${Math.round(r.elapsedMs)} ms` : undefined,
+      degreesText: r.degrees !== undefined ? `${r.degrees.toFixed(1)}°` : undefined,
+      inputs,
+      conditions,
+      ...(r.feedback || r.feedbackIssue || r.feedbackFallback
+        ? {
+            feedbackSummary: {
+              resultLabel: r.feedback ? label(r.feedback) : undefined,
+              issueLabel: r.feedbackIssue ? label(r.feedbackIssue) : undefined,
+              fallbackLabel: r.feedbackFallback ? label(r.feedbackFallback) : undefined,
+              effectiveLabel: r.effectiveFeedback ? label(r.effectiveFeedback) : undefined,
+            },
+          }
+        : {}),
+      ...(r.parameter || r.parameterIssue || r.fallback
+        ? {
+            parameterSummary: {
+              source: r.parameter?.source ?? "—",
+              target: r.parameter?.target ?? "",
+              valueText: r.parameter?.value !== undefined ? String(r.parameter.value) : "—",
+              clamped: Boolean(r.parameter?.clamped),
+              issueLabel: r.parameterIssue ? label(r.parameterIssue) : undefined,
+              fallbackLabel: r.fallback ? label(r.fallback) : undefined,
+            },
+          }
+        : {}),
+      ...(r.direction
+        ? {
+            directionSummary: {
+              source: r.direction.source,
+              valueText: r.direction.value !== undefined ? String(r.direction.value) : "—",
+              directionLabel: r.direction.direction ? label(r.direction.direction) : undefined,
+            },
+          }
+        : {}),
+      locateLinks,
+      primaryBindingField,
+    };
+  }
+
+  const styles: DiagnosticStyleRuleView[] = report.styles.map((style, index) => {
+    const hasIssue = isStyleReportProblematic(style);
+    if (hasIssue) issueCount += 1;
+    const decisions: DiagnosticStyleDecisionItem[] = style.decisions.map((decision) => {
+      const finalValue = decision.final === undefined ? "—" : String(decision.final);
+      return {
+        property: decision.property,
+        finalValue,
+        reason: decision.reason,
+        reasonLabel: label(decision.reason),
+        winner: decision.winner,
+        isWinner: decision.reason === "won",
+        ...(HEX_COLOR_PATTERN.test(finalValue) ? { colorSwatch: finalValue } : {}),
+      };
+    });
+    return {
+      id: style.id,
+      index,
+      name: style.name,
+      priority: style.priority,
+      status: style.status,
+      statusLabel: label(style.status),
+      statusVariant: statusTone(style.status),
+      hasIssue,
+      field: projectInputItem(style.field, en),
+      decisions,
+    };
+  });
+
+  return {
+    nodeId: report.id,
+    source: report.source,
+    sourceLabel: label(report.source),
+    sourceBadgeVariant: sourceTone(report.source),
+    mode: report.mode,
+    modeLabel: label(report.mode),
+    paused: report.paused,
+    activeEffects: [...report.activeEffects],
+    hasIssues: issueCount > 0,
+    issueCount,
+    rotation,
+    styles,
+  };
+}
+
+export function summarizeCanvasDiagnosticIssues(
+  doc: ReadonlyEditorDocument,
+  inspectMotion?: (id: string) => MotionReport | undefined,
+): CanvasDiagnosticIssueSummary {
+  const diagnosticNodes = doc.nodes.filter((n) => n.motion?.rotation || n.motion?.styles?.length);
+  const diagnosticNodeIds = diagnosticNodes.map((n) => n.id);
+  let issueCount = 0;
+  let firstIssueNodeId: string | null = null;
+
+  if (inspectMotion) {
+    for (const node of diagnosticNodes) {
+      const report = inspectMotion(node.id);
+      if (!report) continue;
+      let nodeIssues = 0;
+      if (report.rotation && isRotationReportProblematic(report.rotation)) {
+        nodeIssues += 1;
+      }
+      for (const style of report.styles) {
+        if (isStyleReportProblematic(style)) nodeIssues += 1;
+      }
+      if (nodeIssues > 0) {
+        if (firstIssueNodeId === null) firstIssueNodeId = node.id;
+        issueCount += nodeIssues;
+      }
+    }
+  }
+
+  return { diagnosticNodeIds, issueCount, firstIssueNodeId };
 }

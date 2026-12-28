@@ -217,9 +217,10 @@ export async function verifyPipePlayback(
   expect(temperature()).toContain("35.0");
   await display(false, reverse, "none");
   expect(temperature()).not.toContain("35.0");
-  const { click, set, findControl } = rotationControls(container, run);
+  const { click, set, findControl, openDebugTab, byTestId } = rotationControls(container, run);
   const real = { ...forward, "pump:t": 17 };
   await display(false, real, "live", true);
+  await openDebugTab("simulation");
   await click("simulateInputs");
   await set("simulationValue-0", "42");
   expect(temperature()).toContain("42.0");
@@ -228,12 +229,15 @@ export async function verifyPipePlayback(
   await click("simulationSample-0");
   expect(temperature()).toContain("23.0");
   await display(false, real, "live", false);
+  expect(byTestId("debug-capsule-simulation")).toBeNull();
   expect(findControl("simulateInputs")).toBeNull();
   expect(temperature()).toContain("17.0");
   await display(false, real, "live", true);
+  await openDebugTab("simulation");
   await click("simulateInputs");
   await set("simulationValue-0", "42");
   await display(false, real);
+  expect(byTestId("debug-capsule-simulation")).toBeNull();
   expect(findControl("simulateInputs")).toBeNull();
   expect(temperature()).toContain("17.0");
 }
@@ -628,6 +632,25 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
     return element;
   }
   const click = (name: string) => run(() => control(name).click());
+  const byTestId = <T extends HTMLElement = HTMLElement>(id: string) =>
+    container.querySelector<T>(`[data-testid="${id}"]`);
+  const openDebugTab = async (tab: "simulation" | "timeline" | "diagnostics") => {
+    const tabBtn = byTestId(`debug-dock-tab-${tab}`);
+    if (tabBtn) {
+      await run(() => tabBtn.click());
+      return;
+    }
+    const capsule = byTestId(`debug-capsule-${tab}`);
+    if (capsule) {
+      await run(() => capsule.click());
+      return;
+    }
+    const trigger = byTestId("motion-debug-dock-trigger");
+    if (!trigger) throw new Error(`Missing debug dock trigger or capsule for tab: ${tab}`);
+    await run(() => trigger.click());
+    const openedTab = byTestId(`debug-dock-tab-${tab}`);
+    if (openedTab) await run(() => openedTab.click());
+  };
   const setPurpose = async (purpose: string) => {
     const trigger = container.querySelector<HTMLButtonElement>(
       '[data-testid="toolbar-canvas-purpose-trigger"]',
@@ -640,9 +663,38 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
     if (!option) throw new Error(`Missing canvas purpose option: ${purpose}`);
     await run(() => option.click());
   };
-  const set = (name: string, value: string) =>
-    run(() => {
-      const element = control(name);
+  const set = async (name: string, value: string) => {
+    const element = control(name);
+    if (element.getAttribute("role") === "combobox") {
+      await run(() => {
+        element.focus();
+        element.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+        );
+      });
+      await run(() => {});
+      const escaped = value.replace(/["\\]/g, "\\$&");
+      let option = container.querySelector<HTMLElement>(
+        `[data-ek-ui-overlay="select"] [role="option"][data-value="${escaped}"]`,
+      );
+      if (!option) {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        await run(() => {});
+        option = container.querySelector<HTMLElement>(
+          `[data-ek-ui-overlay="select"] [role="option"][data-value="${escaped}"]`,
+        );
+      }
+      if (!option) throw new Error(`Missing shadcn select option "${value}" for control "${name}"`);
+      await run(() => {
+        option!.focus();
+        option!.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+        );
+      });
+      await run(() => {});
+      return;
+    }
+    await run(() => {
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!.call(
         element,
         value,
@@ -651,7 +703,8 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
         new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }),
       );
     });
-  return { findControl, control, click, set, setPurpose };
+  };
+  return { findControl, control, click, set, setPurpose, byTestId, openDebugTab };
 }
 
 export function feedbackFixture(doc: EditorDocument, independent = false, multiple = false) {
@@ -1367,7 +1420,8 @@ export function sequenceRepairDocument(doc: EditorDocument) {
 export async function verifySequenceRepair(
   ...[container, , run, history, read]: Parameters<typeof verifyRotation>
 ) {
-  const { click, control } = rotationControls(container, run);
+  const { click, control, openDebugTab } = rotationControls(container, run);
+  await openDebugTab("simulation");
   await click("simulateInputs");
   expect(control("playSequence").disabled).toBe(true);
   expect(container.textContent).toMatch(/输入已失效|Invalid inputs/);
@@ -1442,8 +1496,9 @@ export async function verifySequence(
 export async function verifyScenario(
   ...[container, , run, history, read]: Parameters<typeof verifyRotation>
 ) {
-  const { click, set, control } = rotationControls(container, run);
+  const { click, set, control, openDebugTab } = rotationControls(container, run);
   const originalDocument = JSON.stringify(read());
+  await openDebugTab("simulation");
   await click("simulateInputs");
   await set("simulationValue-0", "42");
   const point = () =>
@@ -1472,7 +1527,7 @@ export async function verifyScenario(
   expect(control("scenarioTime").value).toBe("1000");
   expect(point()).toContain("42.0");
   await set("scenarioSeek", "2000");
-  expect(control("simulationType-1").value).toBe("empty");
+  expect(control("simulationType-1").textContent).toMatch(/空值|Null/);
   expect(point()).toContain("--");
   await click("simulateInputs");
   await run(() => history.undo());
@@ -1625,7 +1680,8 @@ export async function verifyCustomEffect(
 export async function verifyKeyframes(
   ...[container, , run, history, read, setMode]: Parameters<typeof verifyRotation>
 ) {
-  const { click, set, control } = rotationControls(container, run);
+  const { click, set, control, openDebugTab } = rotationControls(container, run);
+  await openDebugTab("simulation");
   await click("simulateInputs");
   await set("simulationValue-0", "42");
   await set("sequenceRepeats", "2");
@@ -1642,7 +1698,7 @@ export async function verifyKeyframes(
       .findOne<Konva.Group>("#device")!
       .findOne<Konva.Text>("Text")!
       .text();
-  await click("timeline");
+  await openDebugTab("timeline");
   await set("timelineSeek", "700");
   const other = structuredClone(read().nodes[1]?.sequence);
   await click("keys-device");
@@ -1689,7 +1745,7 @@ export async function verifyKeyframes(
   await set("timelineSeek", "700");
   expect(point()).toContain("42.0");
   await setMode("preview");
-  await click("timeline");
+  await openDebugTab("timeline");
   await click("keys-device");
   expect(control("saveKey").disabled).toBe(true);
 }
@@ -1697,7 +1753,11 @@ export async function verifyKeyframes(
 export async function verifyTimeline(
   ...[container, , run, history, read, setMode]: Parameters<typeof verifyRotation>
 ) {
-  const { click, set, control, findControl } = rotationControls(container, run);
+  const { click, set, control, findControl, openDebugTab, byTestId } = rotationControls(
+    container,
+    run,
+  );
+  await openDebugTab("simulation");
   await click("simulateInputs");
   await set("simulationValue-0", "42");
   await click("saveStep");
@@ -1710,7 +1770,7 @@ export async function verifyTimeline(
       .findOne<Konva.Group>("#device")!
       .findOne<Konva.Text>("Text")!
       .text();
-  await click("timeline");
+  await openDebugTab("timeline");
   const pointer = (type: string, x: number) =>
     control("move-device").dispatchEvent(new MouseEvent(type, { clientX: x, bubbles: true }));
   const escape = () =>
@@ -1743,8 +1803,8 @@ export async function verifyTimeline(
   await set("timelineSeek", "700");
   await click("marker");
   await set("timelineSeek", "0");
-  await click("selectTrack-device");
-  await click("selectTrack-measured");
+  await run(() => byTestId("timeline-select-track-device")!.click());
+  await run(() => byTestId("timeline-select-track-measured")!.click());
   await click("groupTracks");
   expect(read().nodes[0]?.sequence?.groups).toHaveLength(1);
   await click("ungroupTracks");
@@ -1784,11 +1844,11 @@ export async function verifyTimeline(
   await run(escape);
   expect(findControl("timelineSeek")).toBeNull();
   await setMode("preview");
-  await click("timeline");
+  await openDebugTab("timeline");
   expect(findControl("groupTracks")).toBeNull();
   expect(control("move-device").disabled).toBe(true);
   await setMode("display");
-  expect(findControl("timeline")).toBeNull();
+  expect(byTestId("debug-capsule-timeline")).toBeNull();
 }
 
 export async function verifyScene(

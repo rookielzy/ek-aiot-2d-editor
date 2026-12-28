@@ -90,7 +90,7 @@ export function createScenarioPlayer(
       if (signals.position >= plan.stopAt) return stopSequence("timedOut");
       const handle = stage();
       if (!handle) return stopSequence("interrupted");
-      handle.seekSimulation(plan.frames, Math.min(plan.duration, signals.position));
+      handle.seekSimulation?.(plan.frames, Math.min(plan.duration, signals.position));
       if (signals.position >= plan.duration) stopSequence("completed");
     }
     return {
@@ -132,7 +132,7 @@ export function createScenarioPlayer(
     }
   }
   function show(position: number, force = false) {
-    stage()?.seekSimulation(projected, position);
+    stage()?.seekSimulation?.(projected, position);
     const before = frameIndex;
     if (force) frameIndex = -1;
     while (frameIndex + 1 < state.frames.length && state.frames[frameIndex + 1]!.at <= position)
@@ -158,7 +158,7 @@ export function createScenarioPlayer(
     clock.setRunning(false);
     sequence = undefined;
     update({ outcome });
-    stage()?.setMotionSimulation(null);
+    stage()?.setMotionSimulation?.(null);
   }
   function playSequence(doc: DeepReadonly<EditorDocument>) {
     pause();
@@ -179,7 +179,7 @@ export function createScenarioPlayer(
   }
   function pause() {
     stopClock();
-    stage()?.setMotionSimulation(null);
+    stage()?.setMotionSimulation?.(null);
   }
   function close() {
     pause();
@@ -203,7 +203,7 @@ export function createScenarioPlayer(
     if (!validScenarios([{ name: "draft", frames }])) return;
     prepare(snapshot, { name: state.name, frames });
     update({ time: frame.at + 1000 });
-    stage()?.setMotionSimulation(projected[frames.indexOf(frame)]!.frame);
+    stage()?.setMotionSimulation?.(projected[frames.indexOf(frame)]!.frame);
   }
   function seek(position: number) {
     if (!Number.isFinite(position) || position < 0) return;

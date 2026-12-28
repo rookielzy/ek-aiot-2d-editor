@@ -1130,6 +1130,12 @@ describe("React Ticket 06 — Node Motion Main List, Command Picker, Detail Shel
       await flushUi();
       expect(ui.setMotionPreview.mock.lastCall?.[0]).toMatchObject({ nodeId: "r1" });
 
+      await act(async () => {
+        ui.shell
+          .querySelector<HTMLButtonElement>('[data-testid="debug-capsule-simulation"]')!
+          .click();
+      });
+      await flushUi();
       const simBtn = ui.shell.querySelector<HTMLButtonElement>('button[name="simulateInputs"]')!;
       await act(async () => {
         simBtn.click();
@@ -1138,9 +1144,13 @@ describe("React Ticket 06 — Node Motion Main List, Command Picker, Detail Shel
       expect(ui.setMotionPreview.mock.lastCall?.[0]).toBeNull();
       expect(ui.shell.querySelector('[data-testid="motion-preview-active-banner"]')).toBeNull();
 
-      // Close simulation, restart style preview with sampleText, then deep-link to rotation via diagnostics -> clears preview & sampleText
+      // Close simulation & collapse dock, restart style preview with sampleText, then deep-link to rotation via diagnostics -> clears preview & sampleText
       await act(async () => {
         simBtn.click();
+      });
+      await flushUi();
+      await act(async () => {
+        ui.shell.querySelector<HTMLButtonElement>('[data-testid="debug-dock-close"]')!.click();
       });
       await flushUi();
       const sampleInput = ui.shell.querySelector<HTMLInputElement>(
@@ -1165,18 +1175,21 @@ describe("React Ticket 06 — Node Motion Main List, Command Picker, Detail Shel
       ui.inspectMotion.mockReturnValue({
         id: "r1",
         source: "live",
-        mode: "realtime",
+        mode: "full",
         paused: false,
+        activeEffects: [],
         rotation: {
           target: "body",
-          status: "running",
-          playback: "running",
+          status: "playing",
+          playback: "playing",
           inputs: [],
         },
         styles: [],
       });
       await act(async () => {
-        ui.shell.querySelector<HTMLButtonElement>('button[name="inspectMotion"]')?.click();
+        ui.shell
+          .querySelector<HTMLButtonElement>('[data-testid="debug-capsule-diagnostics"]')
+          ?.click();
       });
       await flushUi();
       const locateRotation = ui.shell.querySelector<HTMLButtonElement>(

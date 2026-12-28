@@ -136,6 +136,9 @@
   @apply w-full min-w-0 max-h-none h-full flex-1 border-0;
 }
 .ek-shell-canvas {
+  @apply relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden;
+}
+.ek-shell-canvas-stage {
   @apply relative flex-1 min-w-0 min-h-0 overflow-hidden;
 }
 .ek-viewer {
@@ -2441,7 +2444,449 @@
   background: var(--ek-accent-soft);
   color: var(--ek-accent);
 }
+
+/* ============================================================================
+ * Canvas Motion Debug Dock & Collapsed Status Capsules (.ek-debug-*)
+ * Strictly theme-tokenized (--ek-* / --ek-ui-*), zero hardcoded light surfaces.
+ * ============================================================================ */
+
+:where(.ek-debug-capsules-left),
+:where(.ek-debug-capsules-right) {
+  @apply absolute bottom-3 z-20 flex flex-wrap items-center gap-1.5;
+  max-width: calc(50% - 4.75rem);
+}
+:where(.ek-debug-capsules-left) {
+  @apply left-3;
+}
+:where(.ek-debug-capsules-right) {
+  @apply right-3 justify-end;
+}
+:where(.ek-debug-capsule) {
+  @apply inline-flex items-center gap-1.5 min-h-7 h-7 max-w-full rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors tabular-nums;
+  border-color: var(--ek-ui-border-subtle);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+  box-shadow: var(--ek-ui-shadow-popover);
+}
+:where(.ek-debug-capsule:hover) {
+  background: var(--ek-ui-surface-hover);
+  border-color: var(--ek-accent);
+}
+:where(.ek-debug-capsule--sim) {
+  border-style: dashed;
+  border-color: var(--ek-ui-badge-sim-border);
+  background: var(--ek-ui-badge-sim-bg);
+  color: var(--ek-ui-badge-sim-fg);
+}
+:where(.ek-debug-capsule--sim:hover) {
+  border-color: var(--ek-ui-badge-sim-fg);
+  background: var(--ek-ui-badge-sim-bg);
+}
+:where(.ek-debug-capsule--error) {
+  border-color: var(--ek-ui-badge-error-border);
+  background: var(--ek-ui-badge-error-bg);
+  color: var(--ek-ui-badge-error-fg);
+}
+:where(.ek-debug-capsule--error:hover) {
+  border-color: var(--ek-ui-badge-error-fg);
+  background: var(--ek-ui-badge-error-bg);
+}
+:where(.ek-debug-capsule-dot) {
+  @apply size-1.5 shrink-0 rounded-full;
+  background: currentColor;
+}
+:where(.ek-debug-capsule-stop) {
+  @apply inline-flex items-center justify-center size-5 -mr-1 rounded-full cursor-pointer bg-transparent;
+  color: inherit;
+}
+:where(.ek-debug-capsule-stop:hover) {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+:where(.ek-debug-dock) {
+  @apply relative flex flex-none flex-col min-w-0 overflow-hidden text-xs;
+  z-index: 24;
+  border-top: 1px solid var(--ek-ui-border-subtle);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-primary);
+  box-shadow: 0 -4px 16px rgb(15 23 42 / 8%);
+}
+:where([data-ek-theme="dark"] .ek-debug-dock) {
+  box-shadow: 0 -6px 20px rgb(0 0 0 / 35%);
+}
+:where(.ek-debug-dock--compact) {
+  height: min(14.5rem, 44%);
+}
+:where(.ek-debug-dock--standard) {
+  height: min(21.5rem, 58%);
+}
+:where(.ek-debug-dock-resize) {
+  @apply flex flex-none items-center justify-center h-2 w-full cursor-ns-resize select-none touch-none transition-colors;
+  background: transparent;
+}
+:where(.ek-debug-dock-resize:hover),
+:where(.ek-debug-dock-resize:focus-visible) {
+  background: color-mix(in srgb, var(--ek-accent) 18%, transparent);
+}
+:where(.ek-debug-dock-resize-pill) {
+  @apply h-0.5 w-8 rounded-full;
+  background: var(--ek-panel-border);
+}
+:where(.ek-debug-dock-tabs) {
+  @apply flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden;
+}
+:where(.ek-debug-dock-header) {
+  @apply flex flex-none flex-wrap items-center justify-between gap-2 px-3 py-1.5;
+  border-bottom: 1px solid var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-debug-dock-header-left) {
+  @apply flex min-w-0 flex-wrap items-center gap-2;
+}
+:where(.ek-debug-dock-tablist) {
+  @apply inline-flex items-center gap-0.5 p-0.5 rounded-md;
+  background: var(--ek-shell-bg);
+  border: 1px solid var(--ek-panel-border);
+}
+:where(.ek-debug-dock-tab) {
+  @apply inline-flex flex-none items-center gap-1.5 min-h-7 h-7 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap rounded;
+}
+:where(.ek-debug-dock-header-actions) {
+  @apply flex items-center gap-1 shrink-0;
+}
+:where(.ek-debug-dock-content) {
+  @apply flex-1 min-h-0 min-w-0 overflow-auto p-3;
+  scrollbar-gutter: stable;
+}
+:where(.ek-debug-dock-content[hidden]) {
+  display: none;
+}
+
+/* Tab 1: Simulation & Scenarios */
+:where(.ek-sim-stack) {
+  @apply flex flex-col gap-2.5 min-w-0;
+}
+:where(.ek-sim-context-bar) {
+  @apply flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2;
+  border-color: var(--ek-ui-badge-sim-border);
+  background: var(--ek-ui-badge-sim-bg);
+  color: var(--ek-ui-badge-sim-fg);
+}
+:where(.ek-sim-context-bar--idle) {
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-primary);
+}
+:where(.ek-sim-context-meta) {
+  @apply flex flex-wrap items-center gap-2 min-w-0;
+}
+:where(.ek-sim-clock) {
+  @apply inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+:where(.ek-sim-grid) {
+  @apply grid gap-2.5 min-w-0;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+}
+:where(.ek-sim-card) {
+  @apply flex flex-col gap-2 rounded-lg border p-2.5 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-sim-card-head) {
+  @apply flex flex-wrap items-center justify-between gap-2 min-w-0;
+}
+:where(.ek-sim-card-title) {
+  @apply inline-flex items-center gap-1.5 text-xs font-semibold;
+  color: var(--ek-text-primary);
+}
+:where(.ek-sim-inline-row) {
+  @apply flex flex-wrap items-center gap-1.5 min-w-0;
+}
+:where(.ek-sim-form-grid) {
+  @apply grid gap-2 min-w-0;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+}
+:where(.ek-sim-field) {
+  @apply flex flex-col gap-1 min-w-0;
+}
+:where(.ek-sim-field-label) {
+  @apply text-[11px] font-medium leading-tight;
+  color: var(--ek-text-muted);
+}
+:where(.ek-sim-input-rows) {
+  @apply flex flex-col gap-1.5 min-w-0;
+}
+:where(.ek-sim-input-row) {
+  @apply flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-sim-input-label) {
+  @apply min-w-36 flex-1 text-[11px] font-medium break-all;
+  color: var(--ek-text-primary);
+}
+:where(.ek-sim-input-controls) {
+  @apply flex flex-wrap items-center gap-1.5;
+}
+:where(.ek-sim-range) {
+  @apply w-24 cursor-pointer;
+  accent-color: var(--ek-accent);
+}
+:where(.ek-sim-sample-notice) {
+  @apply inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px];
+  border-color: var(--ek-ui-badge-pending-border);
+  background: var(--ek-ui-badge-pending-bg);
+  color: var(--ek-ui-badge-pending-fg);
+}
+
+/* Tab 2: Timeline & Keyframes */
+:where(.ek-tl-stack) {
+  @apply flex flex-col gap-2 min-w-0;
+}
+:where(.ek-tl-toolbar) {
+  @apply flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1.5;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-tl-time-readout) {
+  @apply px-1.5 text-[11px] font-semibold tabular-nums;
+  color: var(--ek-text-primary);
+}
+:where(.ek-tl-groups-bar) {
+  @apply flex flex-wrap items-center gap-1.5 text-[11px];
+}
+:where(.ek-tl-group-chip) {
+  @apply inline-flex items-center gap-1 rounded-md border px-2 py-0.5;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+  color: var(--ek-text-primary);
+}
+:where(.ek-tl-workspace) {
+  @apply flex min-w-0 rounded-lg border overflow-hidden;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-tl-tree) {
+  @apply flex flex-none flex-col border-r;
+  width: 15.5rem;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-tl-tree-head) {
+  @apply flex items-center justify-between px-2.5 text-[11px] font-semibold border-b;
+  height: 2.75rem;
+  border-color: var(--ek-panel-border);
+  color: var(--ek-text-muted);
+}
+:where(.ek-tl-tree-row) {
+  @apply flex items-center gap-1.5 px-2 border-b min-w-0;
+  height: 2.5rem;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
+}
+:where(.ek-tl-tree-row--with-keys) {
+  height: 4rem;
+  align-items: flex-start;
+  padding-top: 0.4rem;
+}
+:where(.ek-tl-tree-meta) {
+  @apply flex min-w-0 flex-1 flex-col;
+}
+:where(.ek-tl-tree-name) {
+  @apply truncate text-xs font-medium leading-tight;
+  color: var(--ek-text-primary);
+}
+:where(.ek-tl-tree-dep) {
+  @apply truncate text-[10px] leading-tight;
+  color: var(--ek-text-muted);
+}
+:where(.ek-tl-tree-actions) {
+  @apply flex items-center gap-0.5 shrink-0;
+}
+:where(.ek-tl-track-btn) {
+  @apply inline-flex items-center justify-center min-w-6 h-6 px-1 rounded border text-[10px] font-semibold cursor-pointer transition-colors;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+  color: var(--ek-text-muted);
+}
+:where(.ek-tl-track-btn:hover:not(:disabled)) {
+  border-color: var(--ek-accent);
+  color: var(--ek-text-primary);
+}
+:where(.ek-tl-track-btn[aria-pressed="true"]) {
+  border-color: var(--ek-accent);
+  background: var(--ek-accent-soft);
+  color: var(--ek-accent);
+}
+:where(.ek-tl-scroll) {
+  @apply flex-1 min-w-0 overflow-x-auto;
+}
+:where(.ek-tl-grid) {
+  @apply relative;
+}
+:where(.ek-tl-ruler-wrap) {
+  @apply relative border-b;
+  height: 2.75rem;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-tl-ruler) {
+  @apply relative h-5 text-[10px] tabular-nums select-none;
+  color: var(--ek-text-muted);
+}
+:where(.ek-tl-ruler-tick) {
+  @apply absolute top-0 border-l pl-1 whitespace-nowrap;
+  border-color: var(--ek-panel-border);
+}
+:where(.ek-tl-ruler-marker) {
+  @apply absolute top-0 text-[11px] font-bold;
+  color: var(--ek-warning);
+  transform: translateX(-50%);
+}
+:where(.ek-tl-seek-range) {
+  @apply block h-5 cursor-pointer;
+  accent-color: var(--ek-accent);
+}
+:where(.ek-tl-playhead) {
+  @apply pointer-events-none absolute inset-y-0 z-10 w-px;
+  background: var(--ek-danger);
+}
+:where(.ek-tl-lane-row) {
+  @apply relative flex items-center border-b;
+  height: 2.5rem;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
+}
+:where(.ek-tl-clip) {
+  @apply absolute flex h-7 items-stretch rounded-md border overflow-hidden select-none;
+  border-color: color-mix(in srgb, var(--ek-accent) 55%, var(--ek-panel-border));
+  background: var(--ek-accent-soft);
+  color: var(--ek-text-primary);
+}
+:where(.ek-tl-handle) {
+  @apply min-w-0 border-0 bg-transparent p-0 text-[11px] font-medium touch-none select-none overflow-hidden disabled:opacity-45 disabled:cursor-not-allowed;
+  color: inherit;
+}
+:where(.ek-tl-handle--move) {
+  @apply flex-1 px-1 text-center truncate cursor-move;
+}
+:where(.ek-tl-handle--trim) {
+  @apply w-3.5 shrink-0 cursor-ew-resize text-center;
+  background: color-mix(in srgb, var(--ek-accent) 14%, transparent);
+}
+:where(.ek-tl-keylane) {
+  @apply relative flex items-center border-b;
+  height: 1.5rem;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
+  background: color-mix(in srgb, var(--ek-shell-bg) 70%, var(--ek-panel-bg));
+}
+:where(.ek-tl-key-marker) {
+  @apply absolute top-1/2 -translate-x-1/2 -translate-y-1/2 px-0.5 text-xs font-bold touch-none select-none cursor-ew-resize bg-transparent border-0;
+  color: var(--ek-accent);
+}
+:where(.ek-tl-key-marker:hover) {
+  transform: translate(-50%, -50%) scale(1.2);
+}
+:where(.ek-tl-key-editor) {
+  @apply flex flex-col gap-2 rounded-lg border p-2.5;
+  border-color: color-mix(in srgb, var(--ek-accent) 40%, var(--ek-panel-border));
+  background: var(--ek-panel-surface);
+}
+:where(.ek-tl-curve-svg) {
+  @apply h-16 w-28 shrink-0 rounded border;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-tl-curve-frame) {
+  stroke: var(--ek-panel-border);
+}
+:where(.ek-tl-curve-path) {
+  stroke: var(--ek-accent);
+}
+
+/* Tab 3: Rule Diagnostics */
+:where(.ek-diag-stack) {
+  @apply flex flex-col gap-2.5 min-w-0;
+}
+:where(.ek-diag-head) {
+  @apply flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-2;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-diag-head-left) {
+  @apply flex flex-wrap items-center gap-2 min-w-0;
+}
+:where(.ek-diag-select) {
+  @apply min-w-44 max-w-64;
+}
+:where(.ek-diag-cards) {
+  @apply grid gap-2.5 min-w-0;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+}
+:where(.ek-diag-card) {
+  @apply flex flex-col gap-2 rounded-lg border p-2.5 min-w-0;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-diag-card--issue) {
+  border-color: var(--ek-ui-badge-error-border);
+}
+:where(.ek-diag-card-head) {
+  @apply flex flex-wrap items-center justify-between gap-2 min-w-0;
+}
+:where(.ek-diag-card-title) {
+  @apply flex flex-wrap items-center gap-1.5 text-xs font-semibold;
+  color: var(--ek-text-primary);
+}
+:where(.ek-diag-card-actions) {
+  @apply flex flex-wrap items-center gap-1 shrink-0;
+}
+:where(.ek-diag-kv-grid) {
+  @apply grid gap-1.5 min-w-0;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+}
+:where(.ek-diag-kv) {
+  @apply flex flex-col gap-0.5 rounded-md border px-2 py-1.5 min-w-0;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 80%, transparent);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-diag-kv-label) {
+  @apply text-[10px] font-medium;
+  color: var(--ek-text-muted);
+}
+:where(.ek-diag-kv-value) {
+  @apply text-[11px] font-medium break-all tabular-nums;
+  color: var(--ek-text-primary);
+}
+:where(.ek-diag-list) {
+  @apply flex flex-col gap-1 min-w-0;
+}
+:where(.ek-diag-list-row) {
+  @apply flex flex-wrap items-center justify-between gap-1.5 rounded-md border px-2 py-1 text-[11px] min-w-0;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
+  background: var(--ek-panel-bg);
+}
+:where(.ek-diag-swatch) {
+  @apply inline-block size-3 shrink-0 rounded-sm border align-middle;
+  border-color: var(--ek-panel-border);
+}
+:where(.ek-diag-recent-list) {
+  @apply flex flex-col gap-1 pt-1.5 text-[11px] tabular-nums;
+  color: var(--ek-text-muted);
+}
 @media (max-width: 48rem) {
+  :where(.ek-debug-capsules-left),
+  :where(.ek-debug-capsules-right) {
+    max-width: calc(50% - 1rem);
+    bottom: 3.75rem;
+  }
+  :where(.ek-tl-workspace) {
+    @apply flex-col;
+  }
+  :where(.ek-tl-tree) {
+    width: 100%;
+    border-right: 0;
+    border-bottom: 1px solid var(--ek-panel-border);
+  }
   :where(.ek-motion-mgr-table-head) {
     display: none;
   }

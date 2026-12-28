@@ -1,134 +1,231 @@
+import type { DeepReadonly } from "../commands/types";
 import {
+  cloneSequenceStep,
   curves,
   validEasing,
-  type SequenceKey,
+  type Bezier,
   type Easing,
-  type SequenceInput,
+  type SequenceKey,
+  type SequenceStep,
 } from "../types/scenario";
 import { ease } from "./easing";
-import type { DeepReadonly } from "../commands/types";
 
-export function editKeys(
-  host: HTMLElement,
-  input: DeepReadonly<SequenceInput>,
+export type KeyframeCurveId = keyof typeof curves | "bezier";
+
+export interface KeyframeCurveOption {
+  readonly id: KeyframeCurveId;
+  readonly labelZh: string;
+  readonly labelEn: string;
+}
+
+export const DEFAULT_BEZIER_POINTS: Readonly<Bezier> = {
+  x1: 0.25,
+  y1: 0.1,
+  x2: 0.25,
+  y2: 1,
+};
+
+export const KEYFRAME_CURVE_OPTIONS: readonly KeyframeCurveOption[] = [
+  ...(Object.entries(curves) as Array<[keyof typeof curves, string]>).map(([id, labelZh]) => ({
+    id,
+    labelZh,
+    labelEn: id,
+  })),
+  { id: "bezier", labelZh: "贝塞尔", labelEn: "bezier" },
+];
+
+export interface KeyframeDraft {
+  readonly at: string;
+  readonly value: string;
+  readonly curve: KeyframeCurveId;
+  readonly x1: string;
+  readonly y1: string;
+  readonly x2: string;
+  readonly y2: string;
+}
+
+export type KeyframeValidationResult =
+  | { readonly ok: true; readonly key: SequenceKey }
+  | { readonly ok: false; readonly error: string };
+
+export function createKeyframeDraft(
+  at: number,
+  value: number,
+  easing: Easing = "linear",
+): KeyframeDraft {
+  const bezier = typeof easing === "object" ? easing : DEFAULT_BEZIER_POINTS;
+  return {
+    at: String(at),
+    value: String(value),
+    curve: typeof easing === "string" ? easing : "bezier",
+    x1: String(bezier.x1),
+    y1: String(bezier.y1),
+    x2: String(bezier.x2),
+    y2: String(bezier.y2),
+  };
+}
+
+export function resolveKeyframeEasing(
+  draft: Pick<KeyframeDraft, "curve" | "x1" | "y1" | "x2" | "y2">,
+): Easing | undefined {
+  const candidate =
+    draft.curve === "bezier"
+      ? {
+          x1: Number(draft.x1),
+          y1: Number(draft.y1),
+          x2: Number(draft.x2),
+          y2: Number(draft.y2),
+        }
+      : draft.curve;
+  return validEasing(candidate) ? candidate : undefined;
+}
+
+export function validateKeyframeDraft(
+  draft: {
+    readonly at: number | string;
+    readonly value: number | string;
+    readonly curve: KeyframeCurveId;
+    readonly x1: number | string;
+    readonly y1: number | string;
+    readonly x2: number | string;
+    readonly y2: number | string;
+  },
   duration: number,
-  initial: number,
-  zh: boolean,
-  save: ((keys: SequenceKey[]) => void) | undefined,
-  seek: (at: number) => void,
-) {
-  const owner = host.ownerDocument;
-  const keys = input.keyframes ?? [];
-  function field<K extends "input" | "select">(tag: K, name: string, title: string) {
-    const label = owner.createElement("label");
-    label.textContent = title + " ";
-    const el = owner.createElement(tag);
-    el.name = name;
-    el.className = "rounded border px-1 " + (tag === "input" ? "w-20" : "");
-    label.append(el);
-    host.append(label);
-    return el;
-  }
-  function number(name: string, title: string, value: number) {
-    const el = field("input", name, title);
-    el.type = "number";
-    el.step = "any";
-    el.value = String(value);
-    el.oninput = refresh;
-    return el;
-  }
-  function action(name: string, title: string, click: () => void) {
-    const el = owner.createElement("button");
-    el.type = "button";
-    el.name = name;
-    el.textContent = title;
-    el.className = "rounded border px-1 disabled:opacity-50";
-    el.onclick = click;
-    host.append(el);
-    return el;
-  }
-  const time = number("keyTime", zh ? "轮内毫秒" : "Cycle ms", initial);
-  time.min = "0";
-  time.max = String(duration);
-  time.step = "1";
-  const value = number("keyValue", zh ? "模拟值" : "Simulated value", Number(input.value));
-  const curve = field("select", "keyCurve", zh ? "时间缓动（到此帧）" : "Time easing (incoming)");
-  for (const [id, title] of Object.entries({ ...curves, bezier: "贝塞尔" })) {
-    const option = owner.createElement("option");
-    option.value = id;
-    option.textContent = zh ? title : id;
-    curve.append(option);
-  }
-  curve.onchange = refresh;
-  const controls = ["x1", "y1", "x2", "y2"] as const;
-  const points = controls.map((name, i) => number(name, name, [0.25, 0.1, 0.25, 1][i]!));
-  const graph = owner.createElementNS("http://www.w3.org/2000/svg", "svg");
-  graph.setAttribute("width", "120");
-  graph.setAttribute("height", "64");
-  graph.setAttribute("viewBox", "0 -40 100 180");
-  graph.setAttribute("preserveAspectRatio", "none");
-  function line(color: string) {
-    const path = owner.createElementNS(graph.namespaceURI!, "polyline");
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", color);
-    path.setAttribute("vector-effect", "non-scaling-stroke");
-    graph.append(path);
-    return path;
-  }
-  line("#94a3b8").setAttribute("points", "100,100 0,100 0,0 100,0");
-  const path = line("#2563eb");
-  host.append(graph);
-  const error = owner.createElement("span");
-  error.role = "alert";
-  host.append(error);
-  action("resetCurve", zh ? "重置线性" : "Reset linear", () => {
-    curve.value = "linear";
-    refresh();
+  locale: "zh-CN" | "en-US",
+): KeyframeValidationResult {
+  const zh = locale === "zh-CN";
+  const easing = resolveKeyframeEasing({
+    curve: draft.curve,
+    x1: String(draft.x1),
+    y1: String(draft.y1),
+    x2: String(draft.x2),
+    y2: String(draft.y2),
   });
-  function easing() {
-    const [x1, y1, x2, y2] = points.map((p) => p.valueAsNumber);
-    const e = curve.value === "bezier" ? { x1, y1, x2, y2 } : curve.value;
-    return validEasing(e) ? e : undefined;
+  if (!easing) {
+    return { ok: false, error: "0 ≤ x ≤ 1, −10 ≤ y ≤ 10" };
   }
-  const submit = action("saveKey", zh ? "新增或更新关键帧" : "Add or update key", () => {
-    const at = time.valueAsNumber;
-    const key = { at, value: value.valueAsNumber, easing: easing() };
-    save?.([...keys.filter((k) => k.at !== at), key].sort((a, b) => a.at - b.at));
+  const atRaw = String(draft.at).trim();
+  const valueRaw = String(draft.value).trim();
+  const at = Number(atRaw);
+  const value = Number(valueRaw);
+  if (
+    !atRaw ||
+    !valueRaw ||
+    !Number.isSafeInteger(at) ||
+    at < 0 ||
+    at > duration ||
+    !Number.isFinite(value)
+  ) {
+    return {
+      ok: false,
+      error: `0 – ${duration} ms · ${zh ? "请输入数值" : "Enter a value"}`,
+    };
+  }
+  return { ok: true, key: { at, value, easing } };
+}
+
+export function upsertSequenceKeyframe(
+  keys: readonly DeepReadonly<SequenceKey>[],
+  nextKey: SequenceKey,
+): SequenceKey[] {
+  const cloned: SequenceKey[] = keys
+    .filter((k) => k.at !== nextKey.at)
+    .map((k) => ({
+      at: k.at,
+      value: k.value,
+      ...(k.easing !== undefined
+        ? { easing: typeof k.easing === "object" ? { ...k.easing } : k.easing }
+        : {}),
+    }));
+  cloned.push({
+    at: nextKey.at,
+    value: nextKey.value,
+    ...(nextKey.easing !== undefined
+      ? {
+          easing: typeof nextKey.easing === "object" ? { ...nextKey.easing } : nextKey.easing,
+        }
+      : {}),
   });
-  function refresh() {
-    for (const p of points) p.parentElement!.hidden = curve.value !== "bezier";
-    const e = easing();
-    error.textContent = !e
-      ? "0 ≤ x ≤ 1, −10 ≤ y ≤ 10"
-      : !time.value || !time.validity.valid || !value.value
-        ? "0 – " + duration + " ms · " + (zh ? "请输入数值" : "Enter a value")
-        : "";
-    submit.disabled = !save || !!error.textContent;
-    path.setAttribute(
-      "points",
-      e
-        ? Array.from({ length: 101 }, (_, i) => i + "," + (100 - 100 * ease(e, i / 100))).join(" ")
-        : "",
-    );
+  return cloned.sort((a, b) => a.at - b.at);
+}
+
+export function deleteSequenceKeyframe(
+  keys: readonly DeepReadonly<SequenceKey>[],
+  at: number,
+): SequenceKey[] {
+  return keys
+    .filter((k) => k.at !== at)
+    .map((k) => ({
+      at: k.at,
+      value: k.value,
+      ...(k.easing !== undefined
+        ? { easing: typeof k.easing === "object" ? { ...k.easing } : k.easing }
+        : {}),
+    }));
+}
+
+export function moveSequenceKeyframe(
+  keys: readonly DeepReadonly<SequenceKey>[],
+  index: number,
+  targetAt: number,
+  duration: number,
+): { readonly at: number; readonly keys: SequenceKey[] } {
+  const prev = keys[index - 1]?.at ?? -1;
+  const next = keys[index + 1]?.at ?? duration + 1;
+  const clamped = Math.min(next - 1, Math.max(prev + 1, Math.round(targetAt)));
+  const updated: SequenceKey[] = keys.map((k, idx) => ({
+    at: idx === index ? clamped : k.at,
+    value: k.value,
+    ...(k.easing !== undefined
+      ? { easing: typeof k.easing === "object" ? { ...k.easing } : k.easing }
+      : {}),
+  }));
+  return { at: clamped, keys: updated };
+}
+
+export function withChannelKeyframes(
+  step: DeepReadonly<SequenceStep>,
+  channelIndex: number,
+  nextKeys: readonly SequenceKey[],
+): SequenceStep {
+  const cloned = cloneSequenceStep(step);
+  const target = cloned.inputs[channelIndex];
+  if (!target) return cloned;
+  if (nextKeys.length > 0) {
+    target.keyframes = nextKeys.map((k) => ({
+      at: k.at,
+      value: k.value,
+      ...(k.easing !== undefined
+        ? { easing: typeof k.easing === "object" ? { ...k.easing } : k.easing }
+        : {}),
+    }));
+  } else {
+    delete target.keyframes;
   }
-  function load(at: number, v: number, e: Easing = "linear") {
-    time.value = String(at);
-    value.value = String(v);
-    curve.value = typeof e === "string" ? e : "bezier";
-    if (typeof e === "object") controls.forEach((name, i) => (points[i]!.value = String(e[name])));
-    refresh();
-  }
-  for (const key of keys) {
-    action("selectKey-" + key.at, key.at + " ms · " + key.value, () => {
-      load(key.at, key.value, key.easing);
-      seek(key.at);
-    });
-    action("deleteKey-" + key.at, zh ? "删除" : "Delete", () =>
-      save?.(keys.filter((k) => k !== key)),
-    ).disabled = !save;
-  }
-  const selected = keys.find((k) => k.at === initial);
-  if (selected) load(initial, selected.value, selected.easing);
-  else refresh();
-  return (key: SequenceKey) => load(key.at, key.value, key.easing);
+  return cloned;
+}
+
+export function sampleEasingCurvePoints(easing: Easing | undefined, samples = 100): string {
+  if (!easing || samples < 1) return "";
+  return Array.from({ length: samples + 1 }, (_, i) => {
+    const t = i / samples;
+    const x = Math.round(t * 1000) / 10;
+    const y = Math.round((100 - 100 * ease(easing, t)) * 10) / 10;
+    return `${x},${y}`;
+  }).join(" ");
+}
+
+export function computeKeyframeCycleTime(
+  position: number,
+  trackStart: number,
+  trackEnd: number,
+  duration: number,
+): { readonly cycleStart: number; readonly localMs: number } {
+  const elapsed = Math.round(Math.max(0, position - trackStart));
+  const localMs = position >= trackEnd ? duration : elapsed % duration;
+  // Earlier cycle boundaries already show the next initial value.
+  return {
+    cycleStart: trackEnd - duration,
+    localMs,
+  };
 }

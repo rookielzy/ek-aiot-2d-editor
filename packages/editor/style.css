@@ -1,4 +1,3 @@
-@source "../editor-core/src/runtime/timeline.ts";
 @config "./tailwind.config.js";
 @source "./src/**/*.{ts,tsx,vue}";
 
@@ -13,4 +12,3 @@
 
 @import "../../styles/editor-shell.css";
 @import "./src/styles/data-sources.css";
-@source "../editor-core/src/runtime/keyframeEditor.ts";
