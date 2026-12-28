@@ -1,6 +1,7 @@
 import {
   MOTION_MANAGER_LABELS,
   ROTATION_FEEDBACK_LABELS,
+  VIEWER_LABELS,
   type MotionEventRule,
 } from "@ek-aiot/2d-editor-core";
 import {
@@ -1001,6 +1002,7 @@ export interface ReactEditorMessages {
     diagNoRecentChanges: string;
   };
   motionViewer: {
+    labels: (typeof VIEWER_LABELS)["zh-CN"];
     capsuleAria: string;
     liveShort: string;
     motionOnlyShort: string;
@@ -1022,7 +1024,6 @@ export interface ReactEditorMessages {
     rateLabel: string;
     qualityLabel: string;
     metricsFps: string;
-    metricsInterval: string;
     metricsActive: string;
     metricsLatency: string;
     metricsWaiting: string;
@@ -2019,6 +2020,7 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     diagNoRecentChanges: "暂无状态变化记录",
   },
   motionViewer: {
+    labels: VIEWER_LABELS["zh-CN"],
     capsuleAria: "播放与观看控制",
     liveShort: "实时",
     motionOnlyShort: "仅动效",
@@ -2040,7 +2042,6 @@ export const DEFAULT_REACT_EDITOR_MESSAGES = {
     rateLabel: "播放倍速",
     qualityLabel: "渲染画质",
     metricsFps: "帧率",
-    metricsInterval: "帧间隔",
     metricsActive: "活跃规则",
     metricsLatency: "延迟",
     metricsWaiting: "等待实时帧指标…",
@@ -2829,6 +2830,7 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     diagNoRecentChanges: "No recent state transitions",
   },
   motionViewer: {
+    labels: VIEWER_LABELS["en-US"],
     capsuleAria: "Playback & viewer controls",
     liveShort: "Live",
     motionOnlyShort: "Motion only",
@@ -2850,7 +2852,6 @@ export const EN_US_REACT_EDITOR_MESSAGES: ReactEditorMessages = {
     rateLabel: "Playback speed",
     qualityLabel: "Render quality",
     metricsFps: "FPS",
-    metricsInterval: "Interval",
     metricsActive: "Active",
     metricsLatency: "Latency",
     metricsWaiting: "Waiting for live frame metrics…",
@@ -2979,6 +2980,7 @@ export function resolveReactEditorMessages(
     motionViewer: {
       ...base.motionViewer,
       ...override.motionViewer,
+      labels: { ...base.motionViewer.labels, ...override.motionViewer?.labels },
     },
     defaults: {
       ...base.defaults,

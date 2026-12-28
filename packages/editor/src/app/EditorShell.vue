@@ -1809,7 +1809,6 @@ defineExpose({
                 v-model:viewer="viewer"
                 v-model:target="viewerTarget"
                 :mode="props.mode"
-                :locale="props.locale"
                 :nodes="store.nodes"
                 :has-entrance="hasSceneEntrance(store.document)"
                 :metrics="metrics"

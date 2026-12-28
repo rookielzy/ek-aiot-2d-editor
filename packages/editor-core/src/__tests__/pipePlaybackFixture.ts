@@ -188,32 +188,18 @@ export async function verifyPipePlayback(
   frame(10100);
   expect(findStage()).toBe(stage);
   expect(offset()).toBeCloseTo(22);
-  const { click, set, findControl, openDebugTab, openViewerPopover, byTestId } = rotationControls(
-    container,
-    run,
-  );
+  const { click, set, findControl, openDebugTab, openViewerPopover, openSelectOverlay, byTestId } =
+    rotationControls(container, run);
   await openViewerPopover();
   const qualityTrigger = container.querySelector<HTMLElement>('[name="viewerQuality"]')!;
-  await run(() => {
-    qualityTrigger.focus();
-    qualityTrigger.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-    );
-  });
-  await run(() => {});
-  let qualityOverlay = container.querySelector<HTMLElement>('[data-ek-ui-overlay="select"]');
-  if (!qualityOverlay) {
-    await new Promise((resolve) => setTimeout(resolve, 15));
-    await run(() => {});
-    qualityOverlay = container.querySelector<HTMLElement>('[data-ek-ui-overlay="select"]');
-  }
+  const qualityOverlay = await openSelectOverlay(qualityTrigger);
   expect(
-    Array.from(qualityOverlay!.querySelectorAll<HTMLElement>('[role="option"]'), (o) =>
+    Array.from(qualityOverlay.querySelectorAll<HTMLElement>('[role="option"]'), (o) =>
       o.getAttribute("data-value"),
     ),
   ).toEqual(["auto", "high", "balanced", "performance", "static"]);
   await run(() => {
-    qualityOverlay!.dispatchEvent(
+    qualityOverlay.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
   });
@@ -698,31 +684,33 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
     if (!option) throw new Error(`Missing canvas purpose option: ${purpose}`);
     await run(() => option.click());
   };
+  const openSelectOverlay = async (trigger: HTMLElement): Promise<HTMLElement> => {
+    await run(() => {
+      trigger.focus();
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    await run(() => {});
+    let overlay = container.querySelector<HTMLElement>('[data-ek-ui-overlay="select"]');
+    if (!overlay) {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      await run(() => {});
+      overlay = container.querySelector<HTMLElement>('[data-ek-ui-overlay="select"]');
+    }
+    if (!overlay) throw new Error("Missing shadcn select overlay");
+    return overlay;
+  };
   const set = async (name: string, value: string) => {
     const element = control(name);
     if (element.getAttribute("role") === "combobox") {
-      await run(() => {
-        element.focus();
-        element.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-        );
-      });
-      await run(() => {});
+      const overlay = await openSelectOverlay(element);
       const escaped = value.replace(/["\\]/g, "\\$&");
-      let option = container.querySelector<HTMLElement>(
-        `[data-ek-ui-overlay="select"] [role="option"][data-value="${escaped}"]`,
-      );
-      if (!option) {
-        await new Promise((resolve) => setTimeout(resolve, 15));
-        await run(() => {});
-        option = container.querySelector<HTMLElement>(
-          `[data-ek-ui-overlay="select"] [role="option"][data-value="${escaped}"]`,
-        );
-      }
+      const option = overlay.querySelector<HTMLElement>(`[role="option"][data-value="${escaped}"]`);
       if (!option) throw new Error(`Missing shadcn select option "${value}" for control "${name}"`);
       await run(() => {
-        option!.focus();
-        option!.dispatchEvent(
+        option.focus();
+        option.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
         );
       });
@@ -748,6 +736,7 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
     byTestId,
     openDebugTab,
     openViewerPopover,
+    openSelectOverlay,
   };
 }
 

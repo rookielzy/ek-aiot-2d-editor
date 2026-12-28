@@ -1,4 +1,4 @@
-import type { MotionEventRule } from "@ek-aiot/2d-editor-core";
+import type { MotionEventRule, VIEWER_LABELS } from "@ek-aiot/2d-editor-core";
 
 export const EditorThemeMode = {
   LIGHT: "light",
@@ -829,6 +829,7 @@ export interface EditorMessages {
     diagNoRecentChanges: string;
   };
   motionViewer: {
+    labels: (typeof VIEWER_LABELS)["zh-CN"];
     capsuleAria: string;
     liveShort: string;
     motionOnlyShort: string;
@@ -850,7 +851,6 @@ export interface EditorMessages {
     rateLabel: string;
     qualityLabel: string;
     metricsFps: string;
-    metricsInterval: string;
     metricsActive: string;
     metricsLatency: string;
     metricsWaiting: string;

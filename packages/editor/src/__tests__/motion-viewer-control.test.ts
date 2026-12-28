@@ -129,6 +129,7 @@ function mountViewerShell(options?: {
   theme?: EditorThemeMode;
   motionViewer?: MotionViewer;
   allowSimulation?: boolean;
+  messages?: { motionViewer?: { labels?: { title?: string; pause?: string } } };
 }) {
   installJsdomPolyfills();
   let metricsListener: ((metrics: MotionMetrics) => void) | null = null;
@@ -214,6 +215,7 @@ function mountViewerShell(options?: {
         theme: state.theme,
         motionViewer: state.motionViewer,
         allowSimulation: state.allowSimulation,
+        messages: options?.messages,
       }),
   });
   app.use(pinia);
@@ -561,6 +563,85 @@ describe("Vue MotionViewerControl (Ticket 10)", () => {
       await settleUi();
       expect(ui.shell.querySelector('[data-testid="motion-viewer-popover"]')).toBeNull();
     } finally {
+      ui.dispose();
+    }
+  });
+
+  it("stops Space inside Popover from leaking to window, reflects auto-degraded static metrics, stays truthful across global/object scope, and honors host messages overrides", async () => {
+    createMatchMediaMock(false);
+    const ui = mountViewerShell({
+      mode: EditorMode.PREVIEW,
+      messages: { motionViewer: { labels: { title: "自定义播放面板", pause: "临时停播" } } },
+    });
+    const windowKeydown = vi.fn();
+    window.addEventListener("keydown", windowKeydown);
+    try {
+      await settleUi();
+
+      // Host messages override applies to pause aria-label and Popover title
+      const pauseBtn = ui.shell.querySelector<HTMLButtonElement>(
+        '[data-testid="motion-viewer-pause"]',
+      )!;
+      expect(pauseBtn.getAttribute("aria-label")).toBe("临时停播");
+
+      // Open Popover and verify Space on Switch does not leak to window
+      ui.shell
+        .querySelector<HTMLButtonElement>('[data-testid="motion-viewer-settings-trigger"]')!
+        .click();
+      await settleUi();
+      expect(
+        ui.shell.querySelector('[data-testid="motion-viewer-popover"]')?.textContent,
+      ).toContain("自定义播放面板");
+
+      const sourceSwitch = ui.shell.querySelector<HTMLButtonElement>(
+        '[data-testid="motion-viewer-source-switch"]',
+      )!;
+      sourceSwitch.focus();
+      sourceSwitch.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }),
+      );
+      await settleUi();
+      expect(windowKeydown).not.toHaveBeenCalled();
+
+      // Auto-degraded static metrics reflect on capsule badge
+      ui.emitMetrics({
+        level: "static",
+        reason: "slow",
+        activeCount: 0,
+        frameIntervalMs: 120,
+        updateLatencyMs: null,
+        degradations: 3,
+      });
+      await settleUi();
+      expect(
+        ui.shell.querySelector('[data-testid="motion-viewer-motion-status"]')?.textContent,
+      ).toContain("静态");
+
+      // Global pause + global reduced mode remain truthful after switching scope to a specific object
+      pauseBtn.click();
+      await settleUi();
+      expect(pauseBtn.getAttribute("aria-pressed")).toBe("true");
+      const modeTrigger = ui.shell.querySelector<HTMLElement>(
+        '[data-testid="motion-viewer-mode-select"]',
+      )!;
+      await chooseShadcnSelectOption(ui.shell, modeTrigger, "reduced");
+      const targetTrigger = ui.shell.querySelector<HTMLElement>(
+        '[data-testid="motion-viewer-target-select"]',
+      )!;
+      await chooseShadcnSelectOption(ui.shell, targetTrigger, "device");
+      expect(pauseBtn.getAttribute("aria-pressed")).toBe("true");
+      expect(modeTrigger.textContent).toContain("减少动效");
+
+      // Clicking resume from object scope clears global pause so playback actually resumes
+      pauseBtn.click();
+      await settleUi();
+      expect(pauseBtn.getAttribute("aria-pressed")).toBe("false");
+      expect(ui.setMotionViewer).toHaveBeenLastCalledWith(
+        expect.objectContaining({ paused: false }),
+        expect.anything(),
+      );
+    } finally {
+      window.removeEventListener("keydown", windowKeydown);
       ui.dispose();
     }
   });

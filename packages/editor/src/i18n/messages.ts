@@ -1,4 +1,8 @@
-import { MOTION_MANAGER_LABELS, ROTATION_FEEDBACK_LABELS } from "@ek-aiot/2d-editor-core";
+import {
+  MOTION_MANAGER_LABELS,
+  ROTATION_FEEDBACK_LABELS,
+  VIEWER_LABELS,
+} from "@ek-aiot/2d-editor-core";
 import {
   EditorLocale,
   type DeepPartial,
@@ -1229,6 +1233,7 @@ export const ZH_CN_MESSAGES = {
     diagNoRecentChanges: "暂无状态变化记录",
   },
   motionViewer: {
+    labels: VIEWER_LABELS["zh-CN"],
     capsuleAria: "播放与观看控制",
     liveShort: "实时",
     motionOnlyShort: "仅动效",
@@ -1250,7 +1255,6 @@ export const ZH_CN_MESSAGES = {
     rateLabel: "播放倍速",
     qualityLabel: "渲染画质",
     metricsFps: "帧率",
-    metricsInterval: "帧间隔",
     metricsActive: "活跃规则",
     metricsLatency: "延迟",
     metricsWaiting: "等待实时帧指标…",
@@ -2526,6 +2530,7 @@ export const EN_US_MESSAGES = {
     diagNoRecentChanges: "No recent state transitions",
   },
   motionViewer: {
+    labels: VIEWER_LABELS["en-US"],
     capsuleAria: "Playback & viewer controls",
     liveShort: "Live",
     motionOnlyShort: "Motion only",
@@ -2547,7 +2552,6 @@ export const EN_US_MESSAGES = {
     rateLabel: "Playback speed",
     qualityLabel: "Render quality",
     metricsFps: "FPS",
-    metricsInterval: "Interval",
     metricsActive: "Active",
     metricsLatency: "Latency",
     metricsWaiting: "Waiting for live frame metrics…",
@@ -2609,7 +2613,11 @@ export function resolveEditorMessages(
     },
     motionManagerWorkbench: { ...base.motionManagerWorkbench, ...motionManagerWorkbench },
     motionDebugDock: { ...base.motionDebugDock, ...motionDebugDock },
-    motionViewer: { ...base.motionViewer, ...motionViewer },
+    motionViewer: {
+      ...base.motionViewer,
+      ...motionViewer,
+      labels: { ...base.motionViewer.labels, ...motionViewer.labels },
+    },
     agentWorkspace: { ...base.agentWorkspace, ...agentWorkspace },
     canvasSettings: { ...base.canvasSettings, ...canvasSettings },
     multiSelection: { ...base.multiSelection, ...multiSelection },

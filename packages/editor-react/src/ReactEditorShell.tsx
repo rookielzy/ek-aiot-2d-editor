@@ -2054,7 +2054,6 @@ function ReactEditorShellContent({
                     {shellMode !== EditorMode.EDIT && !motionViewer && !rows && (
                       <MotionViewerControl
                         mode={shellMode}
-                        locale={locale ?? "zh-CN"}
                         messages={messages.motionViewer}
                         viewer={viewer}
                         onViewerChange={setViewer}

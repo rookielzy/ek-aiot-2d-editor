@@ -652,9 +652,19 @@ export {
   viewerPreference,
   changeViewer,
   resolveViewerMotionStatus,
+  resolveEffectiveViewerControlState,
+  toggleViewerPause,
+  isViewerModeBlockedByCanvas,
+  parseViewerMode,
+  parseViewerRate,
+  parseViewerQuality,
   buildViewerMetricsView,
 } from "./runtime/motionViewer";
-export type { ViewerMetricsView, ViewerMotionStatus } from "./runtime/motionViewer";
+export type {
+  EffectiveViewerControlState,
+  ViewerMetricsView,
+  ViewerMotionStatus,
+} from "./runtime/motionViewer";
 
 export * from "./runtime/pathEffects";
 export * from "./runtime/rangeFill";

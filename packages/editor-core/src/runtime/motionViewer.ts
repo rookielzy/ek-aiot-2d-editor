@@ -1,8 +1,10 @@
 import { EditorMode } from "../types/interaction";
-import type {
-  MotionPreference,
-  MotionViewer,
-  MotionMetrics,
+import {
+  MOTION_PREVIEW_RATES,
+  type MotionMetrics,
+  type MotionPreference,
+  type MotionQuality,
+  type MotionViewer,
 } from "../stage/createStage/publicTypes";
 
 export const VIEWER_LABELS = {
@@ -96,18 +98,111 @@ export const MOTION_QUALITIES = ["auto", "high", "balanced", "performance", "sta
 
 export type ViewerMotionStatus = "full" | "reduced" | "static";
 
+const MOTION_MODE_RANK: Record<ViewerMotionStatus, number> = {
+  full: 0,
+  reduced: 1,
+  static: 2,
+};
+
+function formatDurationMs(value: number | null): string {
+  return value === null ? "—" : `${value.toFixed(1)} ms`;
+}
+
 export function resolveViewerMotionStatus(
   viewer: MotionViewer,
   preference: MotionPreference,
   systemReducedMotion: boolean,
+  metricsLevel?: MotionMetrics["level"],
 ): ViewerMotionStatus {
-  if (viewer.quality === "static" || viewer.mode === "static" || preference.mode === "static") {
+  if (
+    metricsLevel === "static" ||
+    viewer.quality === "static" ||
+    viewer.mode === "static" ||
+    preference.mode === "static"
+  ) {
     return "static";
   }
   if (systemReducedMotion || viewer.mode === "reduced" || preference.mode === "reduced") {
     return "reduced";
   }
   return "full";
+}
+
+export interface EffectiveViewerControlState {
+  preference: MotionPreference;
+  effectivePaused: boolean;
+  effectiveMode: ViewerMotionStatus;
+  effectiveRate: NonNullable<MotionPreference["rate"]>;
+  motionStatus: ViewerMotionStatus;
+}
+
+export function resolveEffectiveViewerControlState(
+  viewer: MotionViewer,
+  target: string,
+  systemReducedMotion: boolean,
+  metrics?: MotionMetrics,
+): EffectiveViewerControlState {
+  const preference = viewerPreference(viewer, target);
+  const effectivePaused = Boolean(viewer.paused || preference.paused);
+  const effectiveMode: ViewerMotionStatus =
+    viewer.mode === "static" || preference.mode === "static"
+      ? "static"
+      : viewer.mode === "reduced" || preference.mode === "reduced"
+        ? "reduced"
+        : "full";
+  const effectiveRate = preference.rate ?? viewer.rate ?? 1;
+  const motionStatus = resolveViewerMotionStatus(
+    viewer,
+    preference,
+    systemReducedMotion,
+    metrics?.level,
+  );
+  return {
+    preference,
+    effectivePaused,
+    effectiveMode,
+    effectiveRate,
+    motionStatus,
+  };
+}
+
+export function toggleViewerPause(viewer: MotionViewer, target: string): MotionViewer {
+  const preference = viewerPreference(viewer, target);
+  const effectivePaused = Boolean(viewer.paused || preference.paused);
+  if (effectivePaused && target && viewer.paused) {
+    return {
+      ...changeViewer(viewer, target, { paused: false }),
+      paused: false,
+    };
+  }
+  return changeViewer(viewer, target, { paused: !effectivePaused });
+}
+
+export function isViewerModeBlockedByCanvas(
+  viewer: MotionViewer,
+  target: string,
+  candidate: ViewerMotionStatus,
+): boolean {
+  if (!target || !viewer.mode) return false;
+  return MOTION_MODE_RANK[candidate] < MOTION_MODE_RANK[viewer.mode];
+}
+
+export function parseViewerMode(value: unknown): MotionPreference["mode"] | null {
+  if (value === "full" || value === "reduced" || value === "static") return value;
+  return null;
+}
+
+export function parseViewerRate(value: unknown): MotionPreference["rate"] | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return (MOTION_PREVIEW_RATES as readonly number[]).includes(parsed)
+    ? (parsed as MotionPreference["rate"])
+    : null;
+}
+
+export function parseViewerQuality(value: unknown): MotionQuality | null {
+  if (typeof value !== "string") return null;
+  return (MOTION_QUALITIES as readonly string[]).includes(value) ? (value as MotionQuality) : null;
 }
 
 export interface ViewerMetricsView {
@@ -127,7 +222,6 @@ export function buildViewerMetricsView(
   metrics?: MotionMetrics,
 ): ViewerMetricsView | null {
   if (!metrics) return null;
-  const formatMs = (value: number | null) => (value === null ? "—" : `${value.toFixed(1)} ms`);
   const fps =
     metrics.frameIntervalMs !== null &&
     Number.isFinite(metrics.frameIntervalMs) &&
@@ -141,8 +235,8 @@ export function buildViewerMetricsView(
     reasonLabel: metrics.reason ? labels[metrics.reason] : null,
     activeCount: metrics.activeCount,
     fps,
-    frameIntervalText: formatMs(metrics.frameIntervalMs),
-    updateLatencyText: formatMs(metrics.updateLatencyMs),
+    frameIntervalText: formatDurationMs(metrics.frameIntervalMs),
+    updateLatencyText: formatDurationMs(metrics.updateLatencyMs),
     degraded: metrics.reason !== null && metrics.reason !== "manual",
   };
 }
@@ -152,14 +246,13 @@ export function formatMotionMetrics(
   metrics?: MotionMetrics,
 ) {
   if (!metrics) return "";
-  const ms = (value: number | null) => (value === null ? "—" : value.toFixed(1) + " ms");
   const { level, reason, activeCount, frameIntervalMs, updateLatencyMs } = metrics;
   return [
     labels[level],
     reason && labels[reason],
     labels.active + " " + activeCount,
-    labels.interval + " " + ms(frameIntervalMs),
-    labels.latency + " " + ms(updateLatencyMs),
+    labels.interval + " " + formatDurationMs(frameIntervalMs),
+    labels.latency + " " + formatDurationMs(updateLatencyMs),
   ]
     .filter(Boolean)
     .join(" · ");

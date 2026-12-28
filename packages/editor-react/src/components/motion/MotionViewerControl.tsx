@@ -5,22 +5,24 @@ import {
   EditorMode,
   MOTION_PREVIEW_RATES,
   MOTION_QUALITIES,
-  VIEWER_LABELS,
   buildViewerMetricsView,
   changeViewer,
   decodeSelectValue,
   encodeSelectValue,
-  resolveViewerMotionStatus,
+  isViewerModeBlockedByCanvas,
+  parseViewerMode,
+  parseViewerQuality,
+  parseViewerRate,
+  resolveEffectiveViewerControlState,
+  toggleViewerPause,
   usesLiveInput,
-  viewerPreference,
   type EditorModeType,
   type MotionMetrics,
   type MotionPreference,
-  type MotionQuality,
   type MotionViewer,
 } from "@ek-aiot/2d-editor-core";
 
-import type { ReactEditorLocale, ReactEditorMessages } from "../../i18n/messages";
+import type { ReactEditorMessages } from "../../i18n/messages";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
@@ -29,7 +31,6 @@ import { Switch } from "../ui/switch";
 
 export interface MotionViewerControlProps {
   mode: EditorModeType;
-  locale: ReactEditorLocale;
   messages: ReactEditorMessages["motionViewer"];
   viewer: MotionViewer;
   onViewerChange: (next: MotionViewer) => void;
@@ -43,7 +44,6 @@ export interface MotionViewerControlProps {
 
 export function MotionViewerControl({
   mode,
-  locale,
   messages: msg,
   viewer,
   onViewerChange,
@@ -85,11 +85,14 @@ export function MotionViewerControl({
     }
   }, [nodes, onTargetChange, target]);
 
-  const labels = VIEWER_LABELS[locale];
+  const labels = msg.labels;
   const live = usesLiveInput(mode, viewer.previewSource);
-  const preference = viewerPreference(viewer, target);
-  const effectiveStatus = resolveViewerMotionStatus(viewer, preference, systemReducedMotion);
-  const activeRate = preference.rate ?? viewer.rate ?? 1;
+  const controlState = resolveEffectiveViewerControlState(
+    viewer,
+    target,
+    systemReducedMotion,
+    metrics,
+  );
   const metricsView = useMemo(() => buildViewerMetricsView(labels, metrics), [labels, metrics]);
   const encodedTarget = encodeSelectValue(target);
   const motionModes = useMemo(
@@ -106,6 +109,10 @@ export function MotionViewerControl({
     onViewerChange(changeViewer(viewer, target, patch));
   }
 
+  function handleTogglePause(): void {
+    onViewerChange(toggleViewerPause(viewer, target));
+  }
+
   function handleSourceChange(checked: boolean): void {
     onViewerChange({
       ...viewer,
@@ -118,27 +125,30 @@ export function MotionViewerControl({
   }
 
   function handleModeChange(value: string): void {
-    if (value !== "full" && value !== "reduced" && value !== "static") return;
-    patchViewer({ mode: value });
+    const nextMode = parseViewerMode(value);
+    if (!nextMode) return;
+    patchViewer({ mode: nextMode });
   }
 
   function handleRateChange(value: string): void {
-    const parsed = Number(value);
-    if (parsed !== 0.5 && parsed !== 1 && parsed !== 2) return;
-    patchViewer({ rate: parsed });
+    const rate = parseViewerRate(value);
+    if (!rate) return;
+    patchViewer({ rate });
   }
 
   function handleQualityChange(value: string): void {
-    if (!(MOTION_QUALITIES as readonly string[]).includes(value)) return;
+    const quality = parseViewerQuality(value);
+    if (!quality) return;
     onViewerChange({
       ...viewer,
-      quality: value as MotionQuality,
+      quality,
     });
   }
 
-  function handleCapsuleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+  function stopNonEscapeKeyDown(event: ReactKeyboardEvent<HTMLElement>): void {
     if (event.key === "Escape") return;
     event.stopPropagation();
+    event.nativeEvent.stopPropagation();
   }
 
   function handleSettingsTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>): void {
@@ -154,21 +164,21 @@ export function MotionViewerControl({
       role="toolbar"
       aria-label={msg.capsuleAria}
       data-testid="motion-viewer-capsule"
-      onKeyDown={handleCapsuleKeyDown}
+      onKeyDown={stopNonEscapeKeyDown}
     >
       <button
         type="button"
         name="viewerPause"
         className={`ek-viewer-capsule-btn ek-viewer-capsule-btn--icon${
-          preference.paused ? " ek-viewer-capsule-btn--active" : ""
+          controlState.effectivePaused ? " ek-viewer-capsule-btn--active" : ""
         }`}
         data-testid="motion-viewer-pause"
-        aria-pressed={Boolean(preference.paused)}
-        aria-label={preference.paused ? labels.resume : labels.pause}
-        title={preference.paused ? labels.resume : labels.pause}
-        onClick={() => patchViewer({ paused: !preference.paused })}
+        aria-pressed={controlState.effectivePaused}
+        aria-label={controlState.effectivePaused ? labels.resume : labels.pause}
+        title={controlState.effectivePaused ? labels.resume : labels.pause}
+        onClick={handleTogglePause}
       >
-        {preference.paused ? (
+        {controlState.effectivePaused ? (
           <Play size={13} aria-hidden="true" />
         ) : (
           <Pause size={13} aria-hidden="true" />
@@ -181,18 +191,18 @@ export function MotionViewerControl({
           <span>{live ? msg.liveShort : msg.motionOnlyShort}</span>
         </Badge>
 
-        {effectiveStatus !== "full" ? (
+        {controlState.motionStatus !== "full" ? (
           <Badge
-            variant={effectiveStatus === "reduced" ? "pending" : "outline"}
+            variant={controlState.motionStatus === "reduced" ? "pending" : "outline"}
             data-testid="motion-viewer-motion-status"
           >
-            {effectiveStatus === "reduced" ? msg.reducedShort : msg.staticShort}
+            {controlState.motionStatus === "reduced" ? msg.reducedShort : msg.staticShort}
           </Badge>
         ) : null}
 
-        {activeRate !== 1 ? (
+        {controlState.effectiveRate !== 1 ? (
           <span className="ek-viewer-capsule-rate" data-testid="motion-viewer-rate-badge">
-            {activeRate}×
+            {controlState.effectiveRate}×
           </span>
         ) : null}
       </div>
@@ -241,6 +251,7 @@ export function MotionViewerControl({
           sideOffset={8}
           className="ek-viewer-popover"
           data-testid="motion-viewer-popover"
+          onKeyDown={stopNonEscapeKeyDown}
         >
           <div className="ek-viewer-popover-head">
             <span className="ek-viewer-popover-title">{labels.title}</span>
@@ -303,7 +314,7 @@ export function MotionViewerControl({
             <div className="ek-viewer-grid-2">
               <div className="ek-viewer-field">
                 <span className="ek-viewer-field-label">{msg.modeLabel}</span>
-                <Select value={preference.mode ?? "full"} onValueChange={handleModeChange}>
+                <Select value={controlState.effectiveMode} onValueChange={handleModeChange}>
                   <SelectTrigger
                     size="sm"
                     name="viewerMode"
@@ -314,7 +325,11 @@ export function MotionViewerControl({
                   </SelectTrigger>
                   <SelectContent>
                     {motionModes.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
+                      <SelectItem
+                        key={item.value}
+                        value={item.value}
+                        disabled={isViewerModeBlockedByCanvas(viewer, target, item.value)}
+                      >
                         {item.label}
                       </SelectItem>
                     ))}
@@ -324,7 +339,7 @@ export function MotionViewerControl({
 
               <div className="ek-viewer-field">
                 <span className="ek-viewer-field-label">{msg.rateLabel}</span>
-                <Select value={String(activeRate)} onValueChange={handleRateChange}>
+                <Select value={String(controlState.effectiveRate)} onValueChange={handleRateChange}>
                   <SelectTrigger
                     size="sm"
                     name="viewerRate"
