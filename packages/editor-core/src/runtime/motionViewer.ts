@@ -93,6 +93,60 @@ export function usesLiveInput(mode: EditorMode, source: MotionViewer["previewSou
 }
 
 export const MOTION_QUALITIES = ["auto", "high", "balanced", "performance", "static"] as const;
+
+export type ViewerMotionStatus = "full" | "reduced" | "static";
+
+export function resolveViewerMotionStatus(
+  viewer: MotionViewer,
+  preference: MotionPreference,
+  systemReducedMotion: boolean,
+): ViewerMotionStatus {
+  if (viewer.quality === "static" || viewer.mode === "static" || preference.mode === "static") {
+    return "static";
+  }
+  if (systemReducedMotion || viewer.mode === "reduced" || preference.mode === "reduced") {
+    return "reduced";
+  }
+  return "full";
+}
+
+export interface ViewerMetricsView {
+  level: MotionMetrics["level"];
+  levelLabel: string;
+  reason: MotionMetrics["reason"];
+  reasonLabel: string | null;
+  activeCount: number;
+  fps: number | null;
+  frameIntervalText: string;
+  updateLatencyText: string;
+  degraded: boolean;
+}
+
+export function buildViewerMetricsView(
+  labels: (typeof VIEWER_LABELS)["en-US"],
+  metrics?: MotionMetrics,
+): ViewerMetricsView | null {
+  if (!metrics) return null;
+  const formatMs = (value: number | null) => (value === null ? "—" : `${value.toFixed(1)} ms`);
+  const fps =
+    metrics.frameIntervalMs !== null &&
+    Number.isFinite(metrics.frameIntervalMs) &&
+    metrics.frameIntervalMs > 0
+      ? Math.round(1000 / metrics.frameIntervalMs)
+      : null;
+  return {
+    level: metrics.level,
+    levelLabel: labels[metrics.level],
+    reason: metrics.reason,
+    reasonLabel: metrics.reason ? labels[metrics.reason] : null,
+    activeCount: metrics.activeCount,
+    fps,
+    frameIntervalText: formatMs(metrics.frameIntervalMs),
+    updateLatencyText: formatMs(metrics.updateLatencyMs),
+    degraded: metrics.reason !== null && metrics.reason !== "manual",
+  };
+}
+
 export function formatMotionMetrics(
   labels: (typeof VIEWER_LABELS)["en-US"],
   metrics?: MotionMetrics,

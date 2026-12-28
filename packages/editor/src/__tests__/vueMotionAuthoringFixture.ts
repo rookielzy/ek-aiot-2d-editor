@@ -796,6 +796,7 @@ export async function verifyVueRotationAndPlayback(
   const {
     findControl,
     control,
+    byTestId,
     click,
     clickTestId,
     selectByTestId,
@@ -946,17 +947,25 @@ export async function verifyVueRotationAndPlayback(
   expect(body.offset()).toEqual({ x: 25, y: 45 });
   expect(stage.findOne<Konva.Text>(".rotation-illustration")?.isVisible()).toBe(true);
   expect(JSON.stringify(read())).toBe(before);
+  await clickTestId("motion-viewer-settings-trigger");
+  expect(container.querySelector('[data-testid="motion-viewer-source-switch"]')).toBeNull();
   expect(findControl("viewerSource")).toBeNull();
 
   await setMode("preview");
-  expect(control("viewerSource").value).toBe("none");
-  await set("viewerSource", "live");
+  await clickTestId("motion-viewer-settings-trigger");
+  const sourceSwitch = byTestId<HTMLButtonElement>("motion-viewer-source-switch");
+  expect(sourceSwitch.getAttribute("aria-checked")).toBe("false");
+  await clickTestId("motion-viewer-source-switch");
+  expect(sourceSwitch.getAttribute("aria-checked")).toBe("true");
   await set("viewerTarget", "device");
   await click("viewerPause");
   frame(2000);
   frame(2500);
   expect(angle()).toBe(0);
   await click("viewerPause");
+  if (!container.querySelector('[data-testid="motion-viewer-popover"]')) {
+    await clickTestId("motion-viewer-settings-trigger");
+  }
   await set("viewerRate", "2");
   frame(3000);
   frame(3500);

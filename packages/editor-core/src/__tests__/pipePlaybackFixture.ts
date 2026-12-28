@@ -188,25 +188,41 @@ export async function verifyPipePlayback(
   frame(10100);
   expect(findStage()).toBe(stage);
   expect(offset()).toBeCloseTo(22);
-  const quality = container.querySelector<HTMLSelectElement>('[name="viewerQuality"]')!;
-  expect(Array.from(quality.options, (o) => o.value)).toEqual([
-    "auto",
-    "high",
-    "balanced",
-    "performance",
-    "static",
-  ]);
+  const { click, set, findControl, openDebugTab, openViewerPopover, byTestId } = rotationControls(
+    container,
+    run,
+  );
+  await openViewerPopover();
+  const qualityTrigger = container.querySelector<HTMLElement>('[name="viewerQuality"]')!;
   await run(() => {
-    quality.value = "static";
-    quality.dispatchEvent(new Event("change", { bubbles: true }));
+    qualityTrigger.focus();
+    qualityTrigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
   });
+  await run(() => {});
+  let qualityOverlay = container.querySelector<HTMLElement>('[data-ek-ui-overlay="select"]');
+  if (!qualityOverlay) {
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await run(() => {});
+    qualityOverlay = container.querySelector<HTMLElement>('[data-ek-ui-overlay="select"]');
+  }
+  expect(
+    Array.from(qualityOverlay!.querySelectorAll<HTMLElement>('[role="option"]'), (o) =>
+      o.getAttribute("data-value"),
+    ),
+  ).toEqual(["auto", "high", "balanced", "performance", "static"]);
+  await run(() => {
+    qualityOverlay!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  await run(() => {});
+  await set("viewerQuality", "static");
   frame(10200);
   expect(offset()).toBeCloseTo(22);
   expect(container.querySelector("[data-motion-metrics]")?.textContent).toContain("100.0 ms");
-  await run(() => {
-    quality.value = "auto";
-    quality.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await set("viewerQuality", "auto");
   const temperature = () =>
     findStage().findOne<Konva.Group>("#device")!.findOne<Konva.Text>("Text")!.text();
   await display(false, forward, "none");
@@ -217,7 +233,6 @@ export async function verifyPipePlayback(
   expect(temperature()).toContain("35.0");
   await display(false, reverse, "none");
   expect(temperature()).not.toContain("35.0");
-  const { click, set, findControl, openDebugTab, byTestId } = rotationControls(container, run);
   const real = { ...forward, "pump:t": 17 };
   await display(false, real, "live", true);
   await openDebugTab("simulation");
@@ -260,7 +275,8 @@ export async function verifyRotation(
   );
   expect(tab).toBeDefined();
   await run(() => tab!.click());
-  const { findControl, control, click, set, setPurpose } = rotationControls(container, run);
+  const { findControl, control, click, set, setPurpose, byTestId, openViewerPopover } =
+    rotationControls(container, run);
   await run(() =>
     [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
       .find((t) => /Layers|图层/.test(t.textContent ?? ""))!
@@ -593,11 +609,19 @@ export async function verifyRotation(
     tabName === "动效" ? "示意" : "Illustrative",
   );
   expect(JSON.stringify(read())).toBe(before);
+  await openViewerPopover();
+  expect(byTestId("motion-viewer-source-switch")).toBeNull();
   expect(findControl("viewerSource")).toBeNull();
   await setMode("preview");
-  expect(control("viewerSource").value).toBe("none");
-  expect(control("viewerSource").textContent).toContain(tabName === "动效" ? "只读实时" : "Live");
-  await set("viewerSource", "live");
+  await openViewerPopover();
+  const sourceSwitch = byTestId<HTMLButtonElement>("motion-viewer-source-switch")!;
+  expect(sourceSwitch.getAttribute("aria-checked")).toBe("false");
+  await run(() => sourceSwitch.click());
+  await run(() => {});
+  expect(sourceSwitch.getAttribute("aria-checked")).toBe("true");
+  expect(byTestId("motion-viewer-popover")?.textContent).toContain(
+    tabName === "动效" ? "只读实时" : "live",
+  );
   await set("viewerTarget", "device");
   control("viewerPause").focus();
   await click("viewerPause");
@@ -606,6 +630,7 @@ export async function verifyRotation(
   frame(2500);
   expect(angle()).toBe(0);
   await click("viewerPause");
+  await openViewerPopover();
   await set("viewerRate", "2");
   frame(3000);
   frame(3500);
@@ -616,8 +641,11 @@ export async function verifyRotation(
   await setMode("edit");
   expect(findControl("viewerPause")).toBeNull();
   await setMode("preview");
-  expect(control("viewerSource").value).toBe("none");
-  expect(control("viewerTarget").value).toBe("");
+  await openViewerPopover();
+  expect(
+    byTestId<HTMLButtonElement>("motion-viewer-source-switch")?.getAttribute("aria-checked"),
+  ).toBe("false");
+  expect(control("viewerTarget").textContent).toMatch(/全部对象|All objects/);
   expect(JSON.stringify(read())).toBe(before);
 }
 
@@ -634,6 +662,13 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
   const click = (name: string) => run(() => control(name).click());
   const byTestId = <T extends HTMLElement = HTMLElement>(id: string) =>
     container.querySelector<T>(`[data-testid="${id}"]`);
+  const openViewerPopover = async () => {
+    if (byTestId("motion-viewer-popover")) return;
+    const trigger = byTestId<HTMLButtonElement>("motion-viewer-settings-trigger");
+    if (!trigger) throw new Error("Missing motion-viewer-settings-trigger");
+    await run(() => trigger.click());
+    await run(() => {});
+  };
   const openDebugTab = async (tab: "simulation" | "timeline" | "diagnostics") => {
     const tabBtn = byTestId(`debug-dock-tab-${tab}`);
     if (tabBtn) {
@@ -704,7 +739,16 @@ function rotationControls(container: HTMLElement, run: (action: () => void) => P
       );
     });
   };
-  return { findControl, control, click, set, setPurpose, byTestId, openDebugTab };
+  return {
+    findControl,
+    control,
+    click,
+    set,
+    setPurpose,
+    byTestId,
+    openDebugTab,
+    openViewerPopover,
+  };
 }
 
 export function feedbackFixture(doc: EditorDocument, independent = false, multiple = false) {

@@ -344,6 +344,11 @@ describe("ReactEditorShell layout, theme and canvas bridge", () => {
         ),
       );
       expect(stop).toHaveBeenCalled();
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="motion-viewer-settings-trigger"]')!
+          .click();
+      });
       expect(container.querySelector("[data-motion-metrics]")?.textContent).toContain("18.0 ms");
     } finally {
       await act(async () => root.unmount());

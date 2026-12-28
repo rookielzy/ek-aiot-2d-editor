@@ -828,6 +828,34 @@ export interface EditorMessages {
     diagRecentChanges: string;
     diagNoRecentChanges: string;
   };
+  motionViewer: {
+    capsuleAria: string;
+    liveShort: string;
+    motionOnlyShort: string;
+    reducedShort: string;
+    staticShort: string;
+    skipEntrance: string;
+    settingsAria: string;
+    sourceLabel: string;
+    sourceNone: string;
+    sourceLive: string;
+    sourceDisplayLocked: string;
+    targetLabel: string;
+    targetAll: string;
+    modeLabel: string;
+    modeFull: string;
+    modeReduced: string;
+    modeStatic: string;
+    systemReducedHint: string;
+    rateLabel: string;
+    qualityLabel: string;
+    metricsFps: string;
+    metricsInterval: string;
+    metricsActive: string;
+    metricsLatency: string;
+    metricsWaiting: string;
+    localPreferenceHint: string;
+  };
   agentWorkspace: {
     title: string;
     properties: string;

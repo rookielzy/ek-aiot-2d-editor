@@ -23,17 +23,9 @@ import {
   updateSimulationRow,
   type SimulationRow,
   hasSimulationContent,
-  VIEWER_LABELS,
-  MOTION_QUALITIES,
-  formatMotionMetrics,
-  type MotionQuality,
   type MotionMetrics,
-  viewerPreference,
-  changeViewer,
-  MOTION_PREVIEW_RATES,
   type HostAlarms,
   type MotionViewer,
-  type MotionPreference,
 } from "@ek-aiot/2d-editor-core";
 import {
   computed,
@@ -127,6 +119,7 @@ import MotionManagerDialog from "./components/motion/manager/MotionManagerDialog
 import MotionDebugDock, {
   type MotionDebugDockTab,
 } from "./components/motion/dock/MotionDebugDock.vue";
+import MotionViewerControl from "./components/motion/MotionViewerControl.vue";
 import ProcessTraceBar from "./components/motion/ProcessTraceBar.vue";
 import DataSourcesPanel from "./components/dataSources/DataSourcesPanel.vue";
 import { formatMessage } from "./components/dataSources/dataSourceMessages";
@@ -658,12 +651,6 @@ watch(
   },
 );
 const viewerTarget = ref("");
-const viewerLabels = computed(() => VIEWER_LABELS[props.locale]);
-const preference = computed(() => viewerPreference(viewer.value, viewerTarget.value));
-
-function updateViewer(patch: MotionPreference) {
-  viewer.value = changeViewer(viewer.value, viewerTarget.value, patch);
-}
 watch(
   () => props.mode,
   () => {
@@ -1817,116 +1804,17 @@ defineExpose({
                   </span>
                 </button>
               </div>
-              <details
+              <MotionViewerControl
                 v-if="props.mode !== EditorMode.EDIT && !props.motionViewer && !rows"
-                class="ek-viewer"
-                @keydown.stop
-              >
-                <summary>
-                  {{ viewerLabels.title }} ·
-                  {{
-                    props.mode === EditorMode.DISPLAY || viewer.previewSource === "live"
-                      ? viewerLabels.live
-                      : viewerLabels.none
-                  }}
-                </summary>
-                <div>
-                  <select
-                    name="viewerQuality"
-                    :aria-label="viewerLabels.quality"
-                    :value="viewer.quality ?? 'auto'"
-                    @change="
-                      viewer = {
-                        ...viewer,
-                        quality: ($event.target as HTMLSelectElement).value as MotionQuality,
-                      }
-                    "
-                  >
-                    <option v-for="key in MOTION_QUALITIES" :key="key" :value="key">
-                      {{ viewerLabels[key] }}
-                    </option>
-                  </select>
-                  <span data-motion-metrics class="text-xs">{{
-                    formatMotionMetrics(viewerLabels, metrics)
-                  }}</span>
-                  <select
-                    v-if="props.mode === EditorMode.PREVIEW"
-                    name="viewerSource"
-                    :aria-label="viewerLabels.source"
-                    :value="viewer.previewSource ?? 'none'"
-                    @change="
-                      viewer = {
-                        ...viewer,
-                        previewSource:
-                          ($event.target as HTMLSelectElement).value === 'live' ? 'live' : 'none',
-                      }
-                    "
-                  >
-                    <option value="none">{{ viewerLabels.none }}</option>
-                    <option value="live">{{ viewerLabels.live }}</option>
-                  </select>
-                  <select
-                    v-model="viewerTarget"
-                    name="viewerTarget"
-                    :aria-label="viewerLabels.target"
-                  >
-                    <option value="">{{ viewerLabels.all }}</option>
-                    <option v-for="node in store.nodes" :key="node.id" :value="node.id">
-                      {{ node.name }} ({{ node.id }})
-                    </option>
-                  </select>
-                  <button
-                    v-if="hasSceneEntrance(store.document)"
-                    type="button"
-                    name="skipEntrance"
-                    @click="stageHandle?.motionEvents.skipEntrance()"
-                  >
-                    {{ props.locale === "zh-CN" ? "跳过进场" : "Skip entrance" }}
-                  </button>
-                  <button
-                    type="button"
-                    name="viewerPause"
-                    :aria-pressed="!!preference.paused"
-                    @click="updateViewer({ paused: !preference.paused })"
-                  >
-                    {{ preference.paused ? viewerLabels.resume : viewerLabels.pause }}
-                  </button>
-                  <select
-                    name="viewerMode"
-                    :aria-label="viewerLabels.mode"
-                    :value="preference.mode ?? 'full'"
-                    @change="
-                      updateViewer({
-                        mode: ($event.target as HTMLSelectElement)
-                          .value as MotionPreference['mode'],
-                      })
-                    "
-                  >
-                    <option
-                      v-for="key in ['full', 'reduced', 'static'] as const"
-                      :key="key"
-                      :value="key"
-                    >
-                      {{ viewerLabels[key] }}
-                    </option>
-                  </select>
-                  <select
-                    name="viewerRate"
-                    :aria-label="viewerLabels.rate"
-                    :value="preference.rate ?? viewer.rate ?? 1"
-                    @change="
-                      updateViewer({
-                        rate: Number(
-                          ($event.target as HTMLSelectElement).value,
-                        ) as MotionPreference['rate'],
-                      })
-                    "
-                  >
-                    <option v-for="n in MOTION_PREVIEW_RATES" :key="n" :value="n">{{ n }}×</option>
-                  </select>
-                  <span class="ek-viewer-system">{{ viewerLabels.system }}</span>
-                </div>
-              </details>
+                v-model:viewer="viewer"
+                v-model:target="viewerTarget"
+                :mode="props.mode"
+                :locale="props.locale"
+                :nodes="store.nodes"
+                :has-entrance="hasSceneEntrance(store.document)"
+                :metrics="metrics"
+                @skip-entrance="stageHandle?.motionEvents.skipEntrance()"
+              />
               <div
                 v-if="copiedBoundDeviceNotice"
                 class="ek-ds-copy-toast"

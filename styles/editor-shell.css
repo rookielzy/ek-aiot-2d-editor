@@ -141,35 +141,144 @@
 .ek-shell-canvas-stage {
   @apply relative flex-1 min-w-0 min-h-0 overflow-hidden;
 }
-.ek-viewer {
-  @apply absolute top-2 right-2 z-10 box-border rounded-lg p-2 text-sm shadow-sm;
-  max-width: calc(100% - 1rem);
-  max-height: calc(100% - 1rem);
-  overflow: auto;
+/* Compact Viewer Playback Capsule & Popover (.ek-viewer-*) */
+:where(.ek-viewer-capsule) {
+  @apply absolute top-3 right-3 z-20 inline-flex items-center gap-1 min-h-8 h-8 rounded-full border px-1 text-xs select-none;
+  max-width: calc(100% - 1.5rem);
+  border-color: var(--ek-ui-border-subtle);
+  background: color-mix(in srgb, var(--ek-panel-bg) 94%, transparent);
   color: var(--ek-text-primary);
+  box-shadow: var(--ek-ui-shadow-popover);
+  backdrop-filter: blur(8px);
+}
+:where(.ek-viewer-capsule-btn) {
+  @apply inline-flex items-center justify-center gap-1 min-w-6 h-6 rounded-full border-0 bg-transparent px-1.5 text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap;
+  color: var(--ek-text-primary);
+}
+:where(.ek-viewer-capsule-btn:hover:not(:disabled)) {
+  background: var(--ek-ui-surface-hover);
+}
+:where(.ek-viewer-capsule-btn:focus-visible) {
+  outline: 2px solid var(--ek-ui-focus-ring);
+  outline-offset: 1px;
+}
+:where(.ek-viewer-capsule-btn--icon) {
+  @apply w-6 px-0;
+}
+:where(.ek-viewer-capsule-btn--active) {
+  background: var(--ek-accent-soft);
+  color: var(--ek-accent);
+}
+:where(.ek-viewer-capsule-btn--active:hover:not(:disabled)) {
+  background: color-mix(in srgb, var(--ek-accent) 18%, transparent);
+}
+:where(.ek-viewer-capsule-status) {
+  @apply inline-flex items-center gap-1 min-w-0;
+}
+:where(.ek-viewer-capsule-dot) {
+  @apply inline-block size-1.5 shrink-0 rounded-full;
+  background: var(--ek-text-muted);
+}
+:where(.ek-viewer-capsule-rate) {
+  @apply inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums;
+  background: var(--ek-shell-bg);
+  color: var(--ek-text-muted);
+}
+:where(.ek-viewer-capsule-divider) {
+  @apply inline-block w-px h-3.5 shrink-0;
+  background: var(--ek-panel-border);
+}
+:where(.ek-viewer-capsule-chevron) {
+  @apply size-3 opacity-70 transition-transform;
+}
+:where(.ek-viewer-capsule-chevron--open) {
+  transform: rotate(180deg);
+}
+
+:where(.ek-viewer-popover) {
+  @apply flex flex-col gap-2.5 p-3 text-xs;
+  width: 19.5rem;
+  max-width: min(21rem, calc(100vw - 1.5rem));
+}
+:where(.ek-viewer-popover-head) {
+  @apply flex items-center justify-between gap-2;
+}
+:where(.ek-viewer-popover-title) {
+  @apply text-xs font-semibold;
+  color: var(--ek-text-primary);
+}
+:where(.ek-viewer-section) {
+  @apply flex flex-col gap-1.5;
+}
+:where(.ek-viewer-switch-row) {
+  @apply flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-viewer-switch-meta) {
+  @apply flex flex-col gap-0.5 min-w-0;
+}
+:where(.ek-viewer-field-label) {
+  @apply text-[11px] font-medium leading-tight;
+  color: var(--ek-text-muted);
+}
+:where(.ek-viewer-switch-desc) {
+  @apply text-[11px] font-medium leading-tight truncate;
+  color: var(--ek-text-primary);
+}
+:where(.ek-viewer-locked-row) {
+  @apply flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px];
+  border-color: var(--ek-ui-badge-live-border);
+  background: var(--ek-ui-badge-live-bg);
+  color: var(--ek-ui-badge-live-fg);
+}
+:where(.ek-viewer-grid-2) {
+  @apply grid grid-cols-2 gap-2;
+}
+:where(.ek-viewer-field) {
+  @apply flex flex-col gap-1 min-w-0;
+}
+:where(.ek-viewer-system-notice) {
+  @apply flex items-start gap-1.5 rounded-md border px-2 py-1.5 text-[11px] leading-snug;
+  border-color: var(--ek-ui-badge-pending-border);
+  background: var(--ek-ui-badge-pending-bg);
+  color: var(--ek-ui-badge-pending-fg);
+}
+:where(.ek-viewer-metrics) {
+  @apply flex flex-col gap-1.5 rounded-md border p-2 tabular-nums;
+  border-color: var(--ek-panel-border);
+  background: var(--ek-panel-surface);
+}
+:where(.ek-viewer-metrics-head) {
+  @apply flex flex-wrap items-center justify-between gap-1.5;
+}
+:where(.ek-viewer-metrics-grid) {
+  @apply grid grid-cols-3 gap-1.5;
+}
+:where(.ek-viewer-metric-cell) {
+  @apply flex flex-col gap-0.5 rounded border px-1.5 py-1 min-w-0;
+  border-color: color-mix(in srgb, var(--ek-panel-border) 75%, transparent);
   background: var(--ek-panel-bg);
-  border: 1px solid var(--ek-panel-border);
 }
-.ek-viewer-system {
-  @apply hidden;
+:where(.ek-viewer-metric-label) {
+  @apply text-[10px] leading-none truncate;
+  color: var(--ek-text-muted);
 }
-@media (prefers-reduced-motion: reduce) {
-  .ek-viewer-system {
-    @apply block;
-  }
+:where(.ek-viewer-metric-value) {
+  @apply text-[11px] font-semibold leading-tight truncate tabular-nums;
+  color: var(--ek-text-primary);
 }
-.ek-viewer summary {
-  @apply cursor-pointer;
+:where(.ek-viewer-metric-sub) {
+  @apply text-[10px] leading-none truncate tabular-nums;
+  color: var(--ek-text-muted);
 }
-.ek-viewer > div {
-  @apply flex flex-wrap gap-2 pt-2;
+:where(.ek-viewer-metrics-empty) {
+  @apply text-[11px];
+  color: var(--ek-text-muted);
 }
-.ek-viewer select,
-.ek-viewer button {
-  @apply min-w-0 max-w-40 rounded-md px-2 py-1 cursor-pointer;
-  color: inherit;
-  background: var(--ek-panel-bg);
-  border: 1px solid var(--ek-panel-border);
+:where(.ek-viewer-footer-hint) {
+  @apply text-[10px] leading-snug;
+  color: var(--ek-text-muted);
 }
 .ek-shell-view-tools {
   @apply absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1 p-1.5 rounded-xl;

@@ -29,17 +29,9 @@ import {
   updateSimulationRow,
   type SimulationRow,
   hasSimulationContent,
-  VIEWER_LABELS,
-  MOTION_QUALITIES,
-  formatMotionMetrics,
-  type MotionQuality,
   type MotionMetrics,
-  viewerPreference,
-  changeViewer,
-  MOTION_PREVIEW_RATES,
   type HostAlarms,
   type MotionViewer,
-  type MotionPreference,
 } from "@ek-aiot/2d-editor-core";
 import {
   projectAgentHighlightCandidates,
@@ -116,6 +108,7 @@ import { motionAvailable } from "@ek-aiot/2d-editor-core";
 import { CanvasMotionContextMenu } from "./components/CanvasMotionContextMenu";
 import { MotionManagerDialog } from "./components/motion/manager/MotionManagerDialog";
 import { MotionDebugDock, type MotionDebugDockTab } from "./components/motion/dock/MotionDebugDock";
+import { MotionViewerControl } from "./components/motion/MotionViewerControl";
 import { ProcessTraceBar, type ProcessTraceBarHandle } from "./components/motion/ProcessTraceBar";
 import { MotionNavigation } from "./motionNavigation";
 import { useMotionIsolatedPreview } from "./hooks/useMotionIsolatedPreview";
@@ -341,10 +334,6 @@ function ReactEditorShellContent({
   const shellMode = mode ?? snapshot.mode;
   const [viewer, setViewer] = useState<MotionViewer>({});
   const [target, setTarget] = useState("");
-  const labels = VIEWER_LABELS[locale ?? "zh-CN"];
-  const preference = viewerPreference(viewer, target);
-  const updateViewer = (patch: MotionPreference) =>
-    setViewer((prev) => changeViewer(prev, target, patch));
   const effectiveViewer = motionViewer ?? viewer;
   const live = usesLiveInput(shellMode, effectiveViewer.previewSource);
   useEffect(() => {
@@ -2063,107 +2052,19 @@ function ReactEditorShellContent({
                       </div>
                     ) : null}
                     {shellMode !== EditorMode.EDIT && !motionViewer && !rows && (
-                      <details className="ek-viewer" onKeyDown={(e) => e.stopPropagation()}>
-                        <summary>
-                          {labels.title} · {live ? labels.live : labels.none}
-                        </summary>
-                        <div>
-                          <select
-                            name="viewerQuality"
-                            aria-label={labels.quality}
-                            value={viewer.quality ?? "auto"}
-                            onChange={(e) =>
-                              setViewer({ ...viewer, quality: e.target.value as MotionQuality })
-                            }
-                          >
-                            {MOTION_QUALITIES.map((key) => (
-                              <option key={key} value={key}>
-                                {labels[key]}
-                              </option>
-                            ))}
-                          </select>
-                          <span data-motion-metrics className="text-xs">
-                            {formatMotionMetrics(labels, metrics)}
-                          </span>
-                          {shellMode === EditorMode.PREVIEW && (
-                            <select
-                              name="viewerSource"
-                              aria-label={labels.source}
-                              value={viewer.previewSource ?? "none"}
-                              onChange={(e) =>
-                                setViewer({
-                                  ...viewer,
-                                  previewSource: e.target.value === "live" ? "live" : "none",
-                                })
-                              }
-                            >
-                              <option value="none">{labels.none}</option>
-                              <option value="live">{labels.live}</option>
-                            </select>
-                          )}
-                          <select
-                            name="viewerTarget"
-                            aria-label={labels.target}
-                            value={target}
-                            onChange={(e) => setTarget(e.target.value)}
-                          >
-                            <option value="">{labels.all}</option>
-                            {snapshot.document.nodes.map((node) => (
-                              <option key={node.id} value={node.id}>
-                                {node.name} ({node.id})
-                              </option>
-                            ))}
-                          </select>
-                          {hasSceneEntrance(snapshot.document) && (
-                            <button
-                              type="button"
-                              name="skipEntrance"
-                              onClick={() => stageRef.current?.motionEvents.skipEntrance()}
-                            >
-                              {locale === "en-US" ? "Skip entrance" : "跳过进场"}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            name="viewerPause"
-                            aria-pressed={!!preference.paused}
-                            onClick={() => updateViewer({ paused: !preference.paused })}
-                          >
-                            {preference.paused ? labels.resume : labels.pause}
-                          </button>
-                          <select
-                            name="viewerMode"
-                            aria-label={labels.mode}
-                            value={preference.mode ?? "full"}
-                            onChange={(e) =>
-                              updateViewer({ mode: e.target.value as MotionPreference["mode"] })
-                            }
-                          >
-                            {(["full", "reduced", "static"] as const).map((key) => (
-                              <option key={key} value={key}>
-                                {labels[key]}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            name="viewerRate"
-                            aria-label={labels.rate}
-                            value={preference.rate ?? viewer.rate ?? 1}
-                            onChange={(e) =>
-                              updateViewer({
-                                rate: Number(e.target.value) as MotionPreference["rate"],
-                              })
-                            }
-                          >
-                            {MOTION_PREVIEW_RATES.map((n) => (
-                              <option key={n} value={n}>
-                                {n}×
-                              </option>
-                            ))}
-                          </select>
-                          <span className="ek-viewer-system">{labels.system}</span>
-                        </div>
-                      </details>
+                      <MotionViewerControl
+                        mode={shellMode}
+                        locale={locale ?? "zh-CN"}
+                        messages={messages.motionViewer}
+                        viewer={viewer}
+                        onViewerChange={setViewer}
+                        target={target}
+                        onTargetChange={setTarget}
+                        nodes={snapshot.document.nodes}
+                        hasEntrance={hasSceneEntrance(snapshot.document)}
+                        metrics={metrics}
+                        onSkipEntrance={() => stageRef.current?.motionEvents.skipEntrance()}
+                      />
                     )}
                     {copyNoticeDevices.length > 0 && editable ? (
                       <div className="ek-editor-react__copy-notice" role="status">

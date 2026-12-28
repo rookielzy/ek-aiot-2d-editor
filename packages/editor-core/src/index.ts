@@ -651,7 +651,10 @@ export {
   formatMotionMetrics,
   viewerPreference,
   changeViewer,
+  resolveViewerMotionStatus,
+  buildViewerMetricsView,
 } from "./runtime/motionViewer";
+export type { ViewerMetricsView, ViewerMotionStatus } from "./runtime/motionViewer";
 
 export * from "./runtime/pathEffects";
 export * from "./runtime/rangeFill";

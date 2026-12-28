@@ -1228,6 +1228,34 @@ export const ZH_CN_MESSAGES = {
     diagRecentChanges: "近期状态变化",
     diagNoRecentChanges: "暂无状态变化记录",
   },
+  motionViewer: {
+    capsuleAria: "播放与观看控制",
+    liveShort: "实时",
+    motionOnlyShort: "仅动效",
+    reducedShort: "已减弱",
+    staticShort: "静态",
+    skipEntrance: "跳过进场",
+    settingsAria: "展开观看设置",
+    sourceLabel: "数据来源",
+    sourceNone: "无实时数据",
+    sourceLive: "只读实时数据",
+    sourceDisplayLocked: "展示模式锁定实时数据",
+    targetLabel: "作用范围",
+    targetAll: "全部对象",
+    modeLabel: "动效偏好",
+    modeFull: "完整",
+    modeReduced: "减少动效",
+    modeStatic: "静态",
+    systemReducedHint: "系统已开启「减少动效」，非必要动画已自动减弱。",
+    rateLabel: "播放倍速",
+    qualityLabel: "渲染画质",
+    metricsFps: "帧率",
+    metricsInterval: "帧间隔",
+    metricsActive: "活跃规则",
+    metricsLatency: "延迟",
+    metricsWaiting: "等待实时帧指标…",
+    localPreferenceHint: "仅影响本地观看，不修改文档或阻断实时数据",
+  },
 } satisfies EditorMessages;
 
 export const EN_US_MESSAGES = {
@@ -2497,6 +2525,34 @@ export const EN_US_MESSAGES = {
     diagRecentChanges: "Recent changes",
     diagNoRecentChanges: "No recent state transitions",
   },
+  motionViewer: {
+    capsuleAria: "Playback & viewer controls",
+    liveShort: "Live",
+    motionOnlyShort: "Motion only",
+    reducedShort: "Reduced",
+    staticShort: "Static",
+    skipEntrance: "Skip entrance",
+    settingsAria: "Open playback settings",
+    sourceLabel: "Data source",
+    sourceNone: "No live data",
+    sourceLive: "Read-only live data",
+    sourceDisplayLocked: "Live data locked in display mode",
+    targetLabel: "Scope",
+    targetAll: "All objects",
+    modeLabel: "Motion preference",
+    modeFull: "Full",
+    modeReduced: "Reduced motion",
+    modeStatic: "Static",
+    systemReducedHint: "System reduced motion is active; non-essential animations are softened.",
+    rateLabel: "Playback speed",
+    qualityLabel: "Render quality",
+    metricsFps: "FPS",
+    metricsInterval: "Interval",
+    metricsActive: "Active",
+    metricsLatency: "Latency",
+    metricsWaiting: "Waiting for live frame metrics…",
+    localPreferenceHint: "Local viewer preference only; never edits document or blocks live data",
+  },
 } satisfies EditorMessages;
 
 function getBuiltinEditorMessages(locale: EditorLocaleValue): EditorMessages {
@@ -2516,6 +2572,7 @@ export function resolveEditorMessages(
   const motionPanel = override.motionPanel ?? {};
   const motionManagerWorkbench = override.motionManagerWorkbench ?? {};
   const motionDebugDock = override.motionDebugDock ?? {};
+  const motionViewer = override.motionViewer ?? {};
   const agentWorkspace = override.agentWorkspace ?? {};
   const canvasSettings = override.canvasSettings ?? {};
   const multiSelection = override.multiSelection ?? {};
@@ -2552,6 +2609,7 @@ export function resolveEditorMessages(
     },
     motionManagerWorkbench: { ...base.motionManagerWorkbench, ...motionManagerWorkbench },
     motionDebugDock: { ...base.motionDebugDock, ...motionDebugDock },
+    motionViewer: { ...base.motionViewer, ...motionViewer },
     agentWorkspace: { ...base.agentWorkspace, ...agentWorkspace },
     canvasSettings: { ...base.canvasSettings, ...canvasSettings },
     multiSelection: { ...base.multiSelection, ...multiSelection },
