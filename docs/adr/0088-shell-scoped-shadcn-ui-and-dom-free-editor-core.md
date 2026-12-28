@@ -8,5 +8,5 @@
 
 ## Consequences
 
-- 新增或调整动效交互界面时，逻辑与状态投影优先沉淀到 `editor-core` 的纯 ViewModel/表单辅助模块，双壳层组件仅负责声明式渲染与命令派发，遵循 [ADR-0069](./0069-react-shell-architecture.md) 与 [ADR-0085](./0085-shared-motion-engine-and-host-extensions.md)。
+- 新增或调整动效交互界面时，逻辑与状态投影优先沉淀到 `editor-core` 的纯 ViewModel/表单辅助模块，双壳层组件仅负责声明式渲染与命令派发，遵循 [ADR-0069](./0069-vue-and-react-shells-share-one-user-experience.md) 与 [ADR-0085](./0085-shared-motion-engine-and-host-extensions.md)。
 - 所有弹层必须经壳层 Portal 挂载在 `.ek-editor` / `.ek-editor-react` 作用域内，以确保仅引入预编译 `style.css` 且无宿主 Tailwind 配置时样式隔离与主题变量完整生效。

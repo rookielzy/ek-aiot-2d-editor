@@ -29,7 +29,7 @@ import {
   createFetchDataRequestExecutor,
 } from "./dataSourceExecutor";
 import { createSampleDocument } from "../../shared/sampleDocument";
-import { readDemoAppearanceFromQuery } from "../../shared/demoControls";
+import { DEMO_ACCENT_COLOR_OPTIONS, readDemoAppearanceFromQuery } from "../../shared/demoControls";
 import { createHttpAgentConfig } from "./httpAgentTransport";
 import {
   TOPOLOGY_FIXTURE_OPTIONS,
@@ -465,11 +465,13 @@ const behaviorHints = computed<string[]>(() => {
                     data-testid="accent-control"
                     :class="playgroundInputClass"
                   >
-                    <option value="">默认强调色</option>
-                    <option value="#3155ff">工业蓝 (#3155ff)</option>
-                    <option value="#087e72">深青绿 (#087e72)</option>
-                    <option value="#d97706">工业琥珀 (#d97706)</option>
-                    <option value="#e11d48">警示红 (#e11d48)</option>
+                    <option
+                      v-for="option in DEMO_ACCENT_COLOR_OPTIONS"
+                      :key="option.value"
+                      :value="option.value"
+                    >
+                      {{ option.label }}
+                    </option>
                   </select>
                 </label>
 

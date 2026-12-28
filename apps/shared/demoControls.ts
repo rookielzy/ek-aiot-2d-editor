@@ -20,6 +20,14 @@ export interface DemoAppearanceProps {
   accentColor?: string;
 }
 
+export const DEMO_ACCENT_COLOR_OPTIONS = [
+  { value: "", label: "默认强调色" },
+  { value: "#3155ff", label: "工业蓝 (#3155ff)" },
+  { value: "#087e72", label: "深青绿 (#087e72)" },
+  { value: "#d97706", label: "工业琥珀 (#d97706)" },
+  { value: "#e11d48", label: "警示红 (#e11d48)" },
+] as const;
+
 const VALID_THEMES = new Set<string>(["light", "dark", "system"]);
 
 export function readDemoAppearanceFromQuery(
@@ -38,7 +46,7 @@ export function readDemoAppearanceFromQuery(
   return appearance;
 }
 
-export interface DemoShellProps {
+export interface DemoShellProps extends DemoAppearanceProps {
   dataRequestExecutor: DataRequestExecutor;
   mode: EditorModeType;
   bindingValues: BindingValues;
@@ -47,8 +55,6 @@ export interface DemoShellProps {
   locale: DemoLocale;
   motionViewer: MotionViewer;
   materials?: MaterialItem[];
-  theme?: DemoThemeMode;
-  accentColor?: string;
 }
 
 export interface DemoFrame {

@@ -195,11 +195,6 @@
   transform: rotate(180deg);
 }
 
-.ek-ui-popover-content.ek-viewer-popover {
-  @apply flex flex-col gap-2.5 p-3 text-xs;
-  width: 19.5rem;
-  max-width: min(21rem, calc(100vw - 1.5rem));
-}
 :where(.ek-viewer-popover-head) {
   @apply flex items-center justify-between gap-2;
 }
@@ -429,18 +424,8 @@
 :where(.ek-resource-asset-actions) {
   @apply flex flex-col gap-1.5 mb-2;
 }
-.ek-ui-button.ek-resource-asset-btn {
+.ek-resource-asset-btn {
   @apply w-full justify-start gap-1.5;
-}
-.ek-ui-dialog-content.ek-asset-dialog {
-  @apply flex flex-col gap-0 p-0 overflow-hidden;
-  width: min(56rem, calc(100vw - 2rem));
-  max-width: min(56rem, calc(100vw - 2rem));
-  max-height: min(90vh, 52rem);
-}
-.ek-ui-dialog-content.ek-asset-dialog--compact {
-  width: min(36rem, calc(100vw - 2rem));
-  max-width: min(36rem, calc(100vw - 2rem));
 }
 :where(.ek-asset-dialog-header) {
   @apply flex flex-col gap-1 px-4 pt-4 pb-3 border-b shrink-0;
@@ -1990,16 +1975,6 @@
   background: var(--ek-panel-bg);
   border-bottom: 1px solid var(--ek-panel-border);
 }
-:where(.ek-motion-detail-header)::before {
-  content: "";
-  position: absolute;
-  left: -0.75rem;
-  right: -0.75rem;
-  bottom: 100%;
-  height: 0.75rem;
-  background: var(--ek-panel-bg);
-  pointer-events: none;
-}
 :where(.ek-motion-detail-back-row) {
   @apply flex items-center justify-between gap-2 min-w-0;
 }
@@ -2084,16 +2059,6 @@
   border-color: var(--ek-panel-border);
   background: var(--ek-panel-bg);
   box-shadow: 0 -4px 12px rgb(15 23 42 / 6%);
-}
-:where(.ek-motion-preview-bar)::after {
-  content: "";
-  position: absolute;
-  left: -0.75rem;
-  right: -0.75rem;
-  top: calc(100% + 1px);
-  height: 0.875rem;
-  background: var(--ek-panel-bg);
-  pointer-events: none;
 }
 :where(.ek-motion-preview-bar[data-active="true"]) {
   border-color: var(--ek-accent);
@@ -2497,16 +2462,6 @@
   @apply sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-md;
   border-color: color-mix(in srgb, var(--ek-accent) 45%, var(--ek-panel-border));
   background: var(--ek-panel-bg);
-}
-:where(.ek-motion-mgr-batch-bar)::after {
-  content: "";
-  position: absolute;
-  left: -1rem;
-  right: -1rem;
-  top: calc(100% + 1px);
-  height: 1.125rem;
-  background: var(--ek-panel-bg);
-  pointer-events: none;
 }
 :where(.ek-motion-mgr-batch-actions) {
   @apply flex flex-wrap items-center gap-1.5;
@@ -3126,4 +3081,52 @@
   :where(.ek-motion-mgr-row) {
     grid-template-columns: 1.5rem minmax(0, 1fr) auto;
   }
+}
+
+/* Low-specificity overlay overrides placed after base :where(.ek-ui-*) rules
+ * so source order overrides primitive defaults while keeping (0,1,0) specificity. */
+:where(.ek-viewer-popover) {
+  @apply flex flex-col gap-2.5 p-3 text-xs;
+  width: 19.5rem;
+  max-width: min(21rem, calc(100vw - 1.5rem));
+}
+:where(.ek-asset-dialog) {
+  @apply flex flex-col gap-0 p-0 overflow-hidden;
+  width: min(56rem, calc(100vw - 2rem));
+  max-width: min(56rem, calc(100vw - 2rem));
+  max-height: min(90vh, 52rem);
+}
+:where(.ek-asset-dialog--compact) {
+  width: min(36rem, calc(100vw - 2rem));
+  max-width: min(36rem, calc(100vw - 2rem));
+}
+
+/* Sticky scroll-container padding masks: cover scrollport padding gaps
+ * (0.75rem for .ek-properties-content p-3; 1rem for .ek-motion-mgr-tab-content p-4)
+ * so scrolled controls do not peek past sticky headers or bottom bars. */
+:where(.ek-motion-detail-header)::before,
+:where(.ek-motion-preview-bar)::after,
+:where(.ek-motion-mgr-batch-bar)::after {
+  content: "";
+  position: absolute;
+  background: var(--ek-panel-bg);
+  pointer-events: none;
+}
+:where(.ek-motion-detail-header)::before {
+  left: -0.75rem;
+  right: -0.75rem;
+  bottom: 100%;
+  height: 0.75rem;
+}
+:where(.ek-motion-preview-bar)::after {
+  left: -0.75rem;
+  right: -0.75rem;
+  top: calc(100% + 1px);
+  height: 0.875rem;
+}
+:where(.ek-motion-mgr-batch-bar)::after {
+  left: -1rem;
+  right: -1rem;
+  top: calc(100% + 1px);
+  height: 1.125rem;
 }

@@ -11,7 +11,11 @@ import { mountMaterialDemoControls } from "../../shared/materialDemoControls";
 import { mountMotionHost, type HostProps } from "../../shared/motionHostControls";
 import { mountProcessDemoControls } from "../../shared/processDemoControls";
 import { getDemoCase } from "../../shared/demoCatalog";
-import { mountDemoControls, readDemoAppearanceFromQuery } from "../../shared/demoControls";
+import {
+  mountDemoControls,
+  readDemoAppearanceFromQuery,
+  type DemoShellProps,
+} from "../../shared/demoControls";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
@@ -35,6 +39,7 @@ if (demoParam === "motion-host") {
       app.render(
         <ReactEditorShell
           {...props}
+          {...demoAppearance}
           initialDocument={doc}
           shellRef={ref}
           onStageHandleChange={ready}
@@ -45,6 +50,14 @@ if (demoParam === "motion-host") {
   });
 } else {
   const app = createRoot(root);
+  const renderDemoShell = (
+    props: DemoShellProps,
+    extra: Pick<
+      Parameters<typeof ReactEditorShell>[0],
+      "controller" | "initialDocument" | "onStageHandleChange"
+    >,
+  ) => app.render(<ReactEditorShell {...extra} {...props} {...demoAppearance} />);
+
   if (demoParam === "basics" && demoCase) {
     const initialDocument = demoCase.createDocument();
     const controller = createEditorController({ initialDocument });
@@ -53,16 +66,12 @@ if (demoParam === "motion-host") {
       root,
       initialDocument,
       (props) =>
-        app.render(
-          <ReactEditorShell
-            controller={controller}
-            onStageHandleChange={(next) => {
-              stage = next;
-            }}
-            {...props}
-            {...demoAppearance}
-          />,
-        ),
+        renderDemoShell(props, {
+          controller,
+          onStageHandleChange: (next) => {
+            stage = next;
+          },
+        }),
       {
         getStage: () => stage,
         onSelectNode: (id) => {
@@ -78,16 +87,12 @@ if (demoParam === "motion-host") {
       root,
       initialDocument,
       (props) =>
-        app.render(
-          <ReactEditorShell
-            controller={controller}
-            onStageHandleChange={(next) => {
-              stage = next;
-            }}
-            {...props}
-            {...demoAppearance}
-          />,
-        ),
+        renderDemoShell(props, {
+          controller,
+          onStageHandleChange: (next) => {
+            stage = next;
+          },
+        }),
       {
         getStage: () => stage,
         getDocument: () => controller.exportDocument(),
@@ -107,8 +112,7 @@ if (demoParam === "motion-host") {
       root,
       initialDocument,
       initialMaterials,
-      (props) =>
-        app.render(<ReactEditorShell controller={controller} {...props} {...demoAppearance} />),
+      (props) => renderDemoShell(props, { controller }),
       {
         getDocument: () => controller.exportDocument(),
         getMaterials: () => controller.getSnapshot().materials,
@@ -128,16 +132,12 @@ if (demoParam === "motion-host") {
       root,
       initialDocument,
       (props) =>
-        app.render(
-          <ReactEditorShell
-            controller={controller}
-            onStageHandleChange={(next) => {
-              stage = next;
-            }}
-            {...props}
-            {...demoAppearance}
-          />,
-        ),
+        renderDemoShell(props, {
+          controller,
+          onStageHandleChange: (next) => {
+            stage = next;
+          },
+        }),
       {
         getStage: () => stage,
         getDocument: () => controller.exportDocument(),
@@ -156,9 +156,7 @@ if (demoParam === "motion-host") {
   } else if (demoCase) {
     const initialDocument = demoCase.createDocument();
     mountDemoControls(root, demoCase, initialDocument, (props) =>
-      app.render(
-        <ReactEditorShell initialDocument={initialDocument} {...props} {...demoAppearance} />,
-      ),
+      renderDemoShell(props, { initialDocument }),
     );
   } else app.render(<App />);
 }

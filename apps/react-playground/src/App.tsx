@@ -51,7 +51,11 @@ import {
 } from "../../shared/underlayDemo";
 import { createPlaygroundAgentConfig } from "../../shared/fakeAgent";
 import { createHttpAgentConfig } from "../../shared/httpAgentTransport";
-import { readDemoAppearanceFromQuery, type DemoThemeMode } from "../../shared/demoControls";
+import {
+  DEMO_ACCENT_COLOR_OPTIONS,
+  readDemoAppearanceFromQuery,
+  type DemoThemeMode,
+} from "../../shared/demoControls";
 
 type LayoutControlValue = "auto" | EditorLayoutType;
 
@@ -337,11 +341,11 @@ export function App() {
                   value={accentColor}
                   onChange={(event) => setAccentColor(event.currentTarget.value)}
                 >
-                  <option value="">默认强调色</option>
-                  <option value="#3155ff">工业蓝 (#3155ff)</option>
-                  <option value="#087e72">深青绿 (#087e72)</option>
-                  <option value="#d97706">工业琥珀 (#d97706)</option>
-                  <option value="#e11d48">警示红 (#e11d48)</option>
+                  {DEMO_ACCENT_COLOR_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </label>
 

@@ -32,7 +32,7 @@ const demoAppearance = readDemoAppearanceFromQuery();
 
 if (demoParam === "motion-host") {
   const root = document.getElementById("app")!;
-  mountMotionHost(root, mountMotionShell(root));
+  mountMotionHost(root, mountMotionShell(root, demoAppearance));
 } else if (demoCase) {
   const props = shallowRef<DemoShellProps>();
   const initialDocument = demoCase.createDocument();
