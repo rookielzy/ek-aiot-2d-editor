@@ -38,7 +38,6 @@ export type MaterialPanelProps = {
 export function MaterialPanel({
   onMotion,
   onMaterialImport,
-  english = false,
   editable,
   messages,
   nodeDeviceLabels,
@@ -46,7 +45,6 @@ export function MaterialPanel({
   const controller = useEditorController();
   const snapshot = useEditorSnapshot();
   const nav = useMotionNavigation();
-  const locale = nav?.locale ?? (english ? "en-US" : "zh-CN");
   const materialMessages = messages.materials;
   const ma = messages.motionAssets;
   const [activeTab, setActiveTab] = useState<"materials" | "layers">("materials");
@@ -227,7 +225,7 @@ export function MaterialPanel({
             <div className="ek-editor-react__material-list ek-resource-list">
               {editable ? (
                 <div className="ek-resource-asset-actions">
-                  {selectedHasAssets ? (
+                  {activeTab === "materials" && selectedHasAssets ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -274,7 +272,6 @@ export function MaterialPanel({
                 materials={snapshot.materials}
                 publisher={nav?.publisher}
                 editable={editable}
-                locale={locale}
                 messages={messages}
                 initialTab={assetsInitialTab}
                 onOpenChange={setAssetsDialogOpen}
@@ -340,6 +337,26 @@ export function MaterialPanel({
               aria-label={materialMessages.layersTitle ?? "图层"}
               aria-multiselectable="true"
             >
+              {editable && activeTab === "layers" && selectedHasAssets ? (
+                <div className="ek-resource-asset-actions">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="ek-resource-asset-btn"
+                    name={selectedEditableSvg ? "editSvgPart" : undefined}
+                    data-testid="material-panel-assets-trigger"
+                    onClick={openMaterialAssets}
+                  >
+                    {selectedEditableSvg ? (
+                      <Puzzle className="size-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Package className="size-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{assetTriggerLabel}</span>
+                  </Button>
+                </div>
+              ) : null}
               {filteredLayerNodes.length === 0 ? (
                 <div className="ek-editor-react__layer-empty">
                   {layerNodes.length === 0

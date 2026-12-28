@@ -1,4 +1,5 @@
 import {
+  BITMAP_COMPATIBILITY_HINT,
   MOTION_MANAGER_LABELS,
   ROTATION_FEEDBACK_LABELS,
   VIEWER_LABELS,
@@ -1265,7 +1266,6 @@ export const ZH_CN_MESSAGES = {
     importSvgTitle: "导入自定义 SVG 物料",
     importSvgDescription: "安全清洗 SVG 矢量并可选识别活动部件，确认后加入当前物料库。",
     importChooseFile: "选择 SVG 文件",
-    importReselectFile: "重新选择文件",
     importFileHint: "支持最大 1 MB 的安全 SVG 文件，脚本与外链资源将被拦截。",
     importFailedPrefix: "无法导入 · ",
     importStaticPreview: "静态预览",
@@ -1332,6 +1332,7 @@ export const ZH_CN_MESSAGES = {
     svgPartUnsavedWarning: "修改尚未应用。",
     svgPartKeepEditing: "继续编辑",
     svgPartDiscardChanges: "放弃修改",
+    bitmapCompatibilityHint: BITMAP_COMPATIBILITY_HINT["zh-CN"],
     bitmapSectionTitle: "位图分层（底图 / 叶片 / 前盖）",
     bitmapRoleBase: "底图",
     bitmapRoleBlade: "叶片",
@@ -2717,7 +2718,6 @@ export const EN_US_MESSAGES = {
     importSvgDescription:
       "Sanitize SVG geometry and optionally select a moving part before adding to the catalog.",
     importChooseFile: "Choose SVG file",
-    importReselectFile: "Choose another file",
     importFileHint:
       "Supports safe SVG files up to 1 MB. Scripts and external references are blocked.",
     importFailedPrefix: "Import failed · ",
@@ -2786,6 +2786,7 @@ export const EN_US_MESSAGES = {
     svgPartUnsavedWarning: "Unsaved changes.",
     svgPartKeepEditing: "Keep editing",
     svgPartDiscardChanges: "Discard",
+    bitmapCompatibilityHint: BITMAP_COMPATIBILITY_HINT["en-US"],
     bitmapSectionTitle: "Bitmap Layers (Base / Blades / Cover)",
     bitmapRoleBase: "Base",
     bitmapRoleBlade: "Blades",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -11,7 +11,6 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  BITMAP_COMPATIBILITY_HINT,
   EMPTY_SELECT_VALUE,
   MAX_FPS,
   MAX_FRAMES,
@@ -35,7 +34,7 @@ import {
   type NodeInstance,
 } from "@ek-aiot/2d-editor-core";
 
-import type { ReactEditorLocale, ReactEditorMessages } from "../../../i18n/messages";
+import type { ReactEditorMessages } from "../../../i18n/messages";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
@@ -49,7 +48,6 @@ export interface BitmapAndFrameEditorTabProps {
   node: DeepReadonly<NodeInstance>;
   materials: readonly DeepReadonly<MaterialItem>[];
   editable: boolean;
-  locale: ReactEditorLocale;
   messages: ReactEditorMessages;
   onSaveLayers: (layers: BitmapLayer[] | null) => void;
   onSaveFrames: (asset: FrameAsset | null) => void;
@@ -59,13 +57,12 @@ export function BitmapAndFrameEditorTab({
   node,
   materials,
   editable,
-  locale,
   messages,
   onSaveLayers,
   onSaveFrames,
 }: BitmapAndFrameEditorTabProps) {
   const ma = messages.motionAssets;
-  const compatibilityHint = BITMAP_COMPATIBILITY_HINT[locale === "en-US" ? "en-US" : "zh-CN"];
+  const idPrefix = useId();
 
   const sourceMaterial = useMemo(
     () => materials.find((item) => item.type === node.type),
@@ -77,6 +74,8 @@ export function BitmapAndFrameEditorTab({
     createBitmapLayersDraft(node),
   );
   const [bitmapSavedNotice, setBitmapSavedNotice] = useState(false);
+  const pendingLayersSaveAckRef = useRef(false);
+  const prevLayersNodeIdRef = useRef(node.id);
 
   const [frameDraft, setFrameDraft] = useState<FrameAssetDraft>(() =>
     createFrameAssetDraft(node.frameAsset),
@@ -85,14 +84,30 @@ export function BitmapAndFrameEditorTab({
     bitmapOptions[0] ? encodeSelectValue(bitmapOptions[0].type) : EMPTY_SELECT_VALUE,
   );
   const [frameSavedNotice, setFrameSavedNotice] = useState(false);
+  const pendingFrameSaveAckRef = useRef(false);
+  const prevFrameNodeIdRef = useRef(node.id);
 
   useEffect(() => {
     setLayersDraft(createBitmapLayersDraft(node));
+    const sameNode = prevLayersNodeIdRef.current === node.id;
+    prevLayersNodeIdRef.current = node.id;
+    if (sameNode && pendingLayersSaveAckRef.current) {
+      pendingLayersSaveAckRef.current = false;
+      return;
+    }
+    pendingLayersSaveAckRef.current = false;
     setBitmapSavedNotice(false);
   }, [node.id, node.bitmapLayers]);
 
   useEffect(() => {
     setFrameDraft(createFrameAssetDraft(node.frameAsset));
+    const sameNode = prevFrameNodeIdRef.current === node.id;
+    prevFrameNodeIdRef.current = node.id;
+    if (sameNode && pendingFrameSaveAckRef.current) {
+      pendingFrameSaveAckRef.current = false;
+      return;
+    }
+    pendingFrameSaveAckRef.current = false;
     setFrameSavedNotice(false);
   }, [node.id, node.frameAsset]);
 
@@ -163,6 +178,7 @@ export function BitmapAndFrameEditorTab({
 
   function handleApplyLayers(): void {
     if (!editable || !bitmapValid) return;
+    pendingLayersSaveAckRef.current = true;
     onSaveLayers(layersDraft.map((layer) => ({ ...layer })));
     setBitmapSavedNotice(true);
   }
@@ -210,6 +226,7 @@ export function BitmapAndFrameEditorTab({
 
   function handleApplyFrames(): void {
     if (!editable || !frameValidation.ok) return;
+    pendingFrameSaveAckRef.current = true;
     onSaveFrames(frameValidation.asset);
     setFrameSavedNotice(true);
   }
@@ -227,7 +244,7 @@ export function BitmapAndFrameEditorTab({
         data-testid="bitmap-compatibility-hint"
       >
         <Info className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
-        <span>{compatibilityHint}</span>
+        <span>{ma.bitmapCompatibilityHint}</span>
       </div>
 
       {/* Section 1: Bitmap Layers */}
@@ -356,7 +373,11 @@ export function BitmapAndFrameEditorTab({
             {ma.bitmapInvalidHint}
           </p>
         ) : bitmapSavedNotice ? (
-          <div role="status" className="ek-asset-alert ek-asset-alert--success">
+          <div
+            role="status"
+            className="ek-asset-alert ek-asset-alert--success"
+            data-testid="bitmap-saved-notice"
+          >
             <CheckCircle2 className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{ma.bitmapSavedNotice}</span>
           </div>
@@ -481,9 +502,9 @@ export function BitmapAndFrameEditorTab({
 
         <div className="ek-asset-field-grid ek-asset-field-grid--3">
           <div className="ek-asset-field">
-            <Label htmlFor="ek-react-frame-columns">{ma.frameColumns}</Label>
+            <Label htmlFor={`${idPrefix}-columns`}>{ma.frameColumns}</Label>
             <Input
-              id="ek-react-frame-columns"
+              id={`${idPrefix}-columns`}
               type="number"
               min="1"
               size="sm"
@@ -495,9 +516,9 @@ export function BitmapAndFrameEditorTab({
             />
           </div>
           <div className="ek-asset-field">
-            <Label htmlFor="ek-react-frame-rows">{ma.frameRows}</Label>
+            <Label htmlFor={`${idPrefix}-rows`}>{ma.frameRows}</Label>
             <Input
-              id="ek-react-frame-rows"
+              id={`${idPrefix}-rows`}
               type="number"
               min="1"
               size="sm"
@@ -509,9 +530,9 @@ export function BitmapAndFrameEditorTab({
             />
           </div>
           <div className="ek-asset-field">
-            <Label htmlFor="ek-react-frame-fps">{ma.frameFps}</Label>
+            <Label htmlFor={`${idPrefix}-fps`}>{ma.frameFps}</Label>
             <Input
-              id="ek-react-frame-fps"
+              id={`${idPrefix}-fps`}
               type="number"
               min={MIN_FPS}
               max={MAX_FPS}
@@ -526,9 +547,9 @@ export function BitmapAndFrameEditorTab({
           </div>
 
           <div className="ek-asset-field">
-            <Label htmlFor="ek-react-frame-start">{ma.frameStart}</Label>
+            <Label htmlFor={`${idPrefix}-start`}>{ma.frameStart}</Label>
             <Input
-              id="ek-react-frame-start"
+              id={`${idPrefix}-start`}
               type="number"
               min="1"
               size="sm"
@@ -540,9 +561,9 @@ export function BitmapAndFrameEditorTab({
             />
           </div>
           <div className="ek-asset-field">
-            <Label htmlFor="ek-react-frame-end">{ma.frameEnd}</Label>
+            <Label htmlFor={`${idPrefix}-end`}>{ma.frameEnd}</Label>
             <Input
-              id="ek-react-frame-end"
+              id={`${idPrefix}-end`}
               type="number"
               min="1"
               size="sm"
@@ -554,9 +575,9 @@ export function BitmapAndFrameEditorTab({
             />
           </div>
           <div className="ek-asset-field">
-            <Label htmlFor="ek-react-frame-cycles">{ma.frameCycles}</Label>
+            <Label htmlFor={`${idPrefix}-cycles`}>{ma.frameCycles}</Label>
             <Input
-              id="ek-react-frame-cycles"
+              id={`${idPrefix}-cycles`}
               type="number"
               min="0"
               size="sm"
@@ -569,9 +590,9 @@ export function BitmapAndFrameEditorTab({
           </div>
 
           <div className="ek-asset-field">
-            <Label htmlFor="ek-react-frame-stop">{ma.frameStop}</Label>
+            <Label htmlFor={`${idPrefix}-stop`}>{ma.frameStop}</Label>
             <Input
-              id="ek-react-frame-stop"
+              id={`${idPrefix}-stop`}
               type="number"
               min="0"
               size="sm"
@@ -613,7 +634,11 @@ export function BitmapAndFrameEditorTab({
               .replace("{maxFrames}", String(MAX_FRAMES))}
           </p>
         ) : frameSavedNotice ? (
-          <div role="status" className="ek-asset-alert ek-asset-alert--success">
+          <div
+            role="status"
+            className="ek-asset-alert ek-asset-alert--success"
+            data-testid="frame-saved-notice"
+          >
             <CheckCircle2 className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{ma.frameSavedNotice}</span>
           </div>

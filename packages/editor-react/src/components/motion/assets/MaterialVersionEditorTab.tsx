@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, GitBranch, PackagePlus, RefreshCw } from "lucide-react";
 import {
   assessMaterialAdoptNodes,
@@ -44,17 +44,37 @@ export function MaterialVersionEditorTab({
   onExecuteCommand,
 }: MaterialVersionEditorTabProps) {
   const ma = messages.motionAssets;
+  const idPrefix = useId();
 
   const overview = useMemo(
     () => buildMaterialVersionOverview(node, nodes, materials),
     [node, nodes, materials],
   );
 
-  const [selectedTargetType, setSelectedTargetType] = useState<string>(
-    () => overview.switchableOptions[0]?.type ?? "",
+  const familyNodes = useMemo(() => {
+    const allowed = new Set(overview.familyNodeIds);
+    return nodes.filter((candidate) => allowed.has(candidate.id));
+  }, [nodes, overview.familyNodeIds]);
+
+  const canUseBatchUpgrade = familyNodes.length > 1 && overview.batchTargetOptions.length > 0;
+  const hasAnyUpgradeTarget = overview.switchableOptions.length > 0 || canUseBatchUpgrade;
+
+  const initialStartBatch = overview.switchableOptions.length === 0 && canUseBatchUpgrade;
+  const [scopeMode, setScopeMode] = useState<"single" | "batch">(() =>
+    initialStartBatch ? "batch" : "single",
   );
-  const [scopeMode, setScopeMode] = useState<"single" | "batch">("single");
-  const [selectedBatchNodeIds, setSelectedBatchNodeIds] = useState<string[]>(() => [node.id]);
+  const [selectedTargetType, setSelectedTargetType] = useState<string>(() =>
+    initialStartBatch
+      ? (overview.batchTargetOptions[0]?.type ?? "")
+      : (overview.switchableOptions[0]?.type ?? ""),
+  );
+  const [selectedBatchNodeIds, setSelectedBatchNodeIds] = useState<string[]>(() => {
+    if (!initialStartBatch) return [node.id];
+    const target = overview.batchTargetOptions[0]?.type ?? "";
+    return familyNodes
+      .filter((candidate) => candidate.type !== target)
+      .map((candidate) => candidate.id);
+  });
   const [resetOverrides, setResetOverrides] = useState(false);
   const [relinkConfirmations, setRelinkConfirmations] = useState<Record<string, boolean>>({});
 
@@ -68,15 +88,44 @@ export function MaterialVersionEditorTab({
   const [releaseError, setReleaseError] = useState("");
   const [releaseSuccess, setReleaseSuccess] = useState("");
 
+  const targetVersionOptions = useMemo(
+    () => (scopeMode === "batch" ? overview.batchTargetOptions : overview.switchableOptions),
+    [scopeMode, overview.batchTargetOptions, overview.switchableOptions],
+  );
+
+  const targetVersionOptionsKey = useMemo(
+    () => targetVersionOptions.map((item) => item.type).join("\0"),
+    [targetVersionOptions],
+  );
+
+  // Reset scope & selections only when switching target node or its material version
   useEffect(() => {
-    const switchable = overview.switchableOptions;
-    setSelectedTargetType((prev) =>
-      switchable.some((item) => item.type === prev) ? prev : (switchable[0]?.type ?? ""),
+    const startBatch = overview.switchableOptions.length === 0 && canUseBatchUpgrade;
+    const initialTarget = startBatch
+      ? (overview.batchTargetOptions[0]?.type ?? "")
+      : (overview.switchableOptions[0]?.type ?? "");
+    setScopeMode(startBatch ? "batch" : "single");
+    setSelectedTargetType(initialTarget);
+    setSelectedBatchNodeIds(
+      startBatch
+        ? familyNodes
+            .filter((candidate) => candidate.type !== initialTarget)
+            .map((candidate) => candidate.id)
+        : [node.id],
     );
-    setScopeMode("single");
-    setSelectedBatchNodeIds([node.id]);
+    setResetOverrides(false);
     setRelinkConfirmations({});
-  }, [node.id, node.type, overview.switchableOptions]);
+    // Intentionally keyed on node identity/version only to avoid clobbering user batch selection
+  }, [node.id, node.type]);
+
+  // Reconcile selected target version when available options change without resetting batch state
+  useEffect(() => {
+    setSelectedTargetType((prev) =>
+      targetVersionOptions.some((item) => item.type === prev)
+        ? prev
+        : (targetVersionOptions[0]?.type ?? ""),
+    );
+  }, [targetVersionOptionsKey, targetVersionOptions]);
 
   useEffect(() => {
     setReleaseFamily(overview.family);
@@ -88,13 +137,13 @@ export function MaterialVersionEditorTab({
   }, [node.id, node.type, overview.family, overview.currentName]);
 
   useEffect(() => {
+    setResetOverrides(false);
     setRelinkConfirmations({});
-  }, [selectedTargetType, resetOverrides, scopeMode]);
+  }, [selectedTargetType]);
 
-  const familyNodes = useMemo(() => {
-    const allowed = new Set(overview.familyNodeIds);
-    return nodes.filter((candidate) => allowed.has(candidate.id));
-  }, [nodes, overview.familyNodeIds]);
+  useEffect(() => {
+    setRelinkConfirmations({});
+  }, [resetOverrides, scopeMode]);
 
   const effectiveTargetNodeIds = useMemo(
     () => (scopeMode === "single" ? [node.id] : selectedBatchNodeIds),
@@ -183,6 +232,8 @@ export function MaterialVersionEditorTab({
           resetOverrides,
         ),
       );
+      setResetOverrides(false);
+      setRelinkConfirmations({});
       return;
     }
     onExecuteCommand(
@@ -197,6 +248,8 @@ export function MaterialVersionEditorTab({
         resetOverrides,
       ),
     );
+    setResetOverrides(false);
+    setRelinkConfirmations({});
   }
 
   function clearReleaseTransient(): void {
@@ -278,7 +331,7 @@ export function MaterialVersionEditorTab({
           </h3>
         </div>
 
-        {overview.switchableOptions.length === 0 ? (
+        {!hasAnyUpgradeTarget ? (
           <p className="ek-asset-hint">{ma.versionNoOtherVersions}</p>
         ) : (
           <>
@@ -287,7 +340,7 @@ export function MaterialVersionEditorTab({
                 <Label>{ma.versionTargetLabel}</Label>
                 <Select
                   value={selectedTargetType}
-                  disabled={!editable}
+                  disabled={!editable || targetVersionOptions.length === 0}
                   onValueChange={setSelectedTargetType}
                 >
                   <SelectTrigger
@@ -299,7 +352,7 @@ export function MaterialVersionEditorTab({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {overview.switchableOptions.map((option) => (
+                    {targetVersionOptions.map((option) => (
                       <SelectItem key={option.type} value={option.type}>
                         {option.name} · {formatVersionLabel(option.version)}
                         {option.isLatest ? ` (${ma.versionLatestTag})` : ""}
@@ -317,6 +370,7 @@ export function MaterialVersionEditorTab({
                       type="button"
                       size="sm"
                       variant={scopeMode === "single" ? "default" : "outline"}
+                      disabled={overview.switchableOptions.length === 0}
                       data-testid="version-scope-single"
                       onClick={() => setScopeMode("single")}
                     >
@@ -326,6 +380,7 @@ export function MaterialVersionEditorTab({
                       type="button"
                       size="sm"
                       variant={scopeMode === "batch" ? "default" : "outline"}
+                      disabled={overview.batchTargetOptions.length === 0}
                       data-testid="version-scope-batch"
                       onClick={() => setScopeMode("batch")}
                     >
@@ -493,9 +548,9 @@ export function MaterialVersionEditorTab({
           <>
             <div className="ek-asset-field-grid ek-asset-field-grid--3">
               <div className="ek-asset-field">
-                <Label htmlFor="ek-react-version-family">{ma.versionMaterialId}</Label>
+                <Label htmlFor={`${idPrefix}-family`}>{ma.versionMaterialId}</Label>
                 <Input
-                  id="ek-react-version-family"
+                  id={`${idPrefix}-family`}
                   size="sm"
                   data-testid="version-release-family"
                   value={releaseFamily}
@@ -507,9 +562,9 @@ export function MaterialVersionEditorTab({
                 />
               </div>
               <div className="ek-asset-field">
-                <Label htmlFor="ek-react-version-tag">{ma.versionReleaseTag}</Label>
+                <Label htmlFor={`${idPrefix}-tag`}>{ma.versionReleaseTag}</Label>
                 <Input
-                  id="ek-react-version-tag"
+                  id={`${idPrefix}-tag`}
                   size="sm"
                   data-testid="version-release-tag"
                   value={releaseVersion}
@@ -521,9 +576,9 @@ export function MaterialVersionEditorTab({
                 />
               </div>
               <div className="ek-asset-field">
-                <Label htmlFor="ek-react-version-name">{ma.versionReleaseName}</Label>
+                <Label htmlFor={`${idPrefix}-name`}>{ma.versionReleaseName}</Label>
                 <Input
-                  id="ek-react-version-name"
+                  id={`${idPrefix}-name`}
                   size="sm"
                   data-testid="version-release-name"
                   value={releaseName}

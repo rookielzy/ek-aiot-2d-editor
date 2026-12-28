@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { AlertCircle, CheckCircle2, GitBranch, PackagePlus, RefreshCw } from "@lucide/vue";
 import {
   assessMaterialAdoptNodes,
@@ -45,10 +45,16 @@ const emit = defineEmits<{
 
 const runtime = useEditorUiRuntime();
 const ma = computed(() => runtime.messages.motionAssets);
+const idPrefix = useId();
 
 const overview = computed(() =>
   buildMaterialVersionOverview(props.node, props.nodes, props.materials),
 );
+
+const familyNodes = computed(() => {
+  const allowed = new Set(overview.value.familyNodeIds);
+  return props.nodes.filter((candidate) => allowed.has(candidate.id));
+});
 
 const selectedTargetType = ref("");
 const scopeMode = ref<"single" | "batch">("single");
@@ -66,19 +72,53 @@ const releasePreview = ref<{
 const releaseError = ref("");
 const releaseSuccess = ref("");
 
+const canUseBatchUpgrade = computed(
+  () => familyNodes.value.length > 1 && overview.value.batchTargetOptions.length > 0,
+);
+
+const hasAnyUpgradeTarget = computed(
+  () => overview.value.switchableOptions.length > 0 || canUseBatchUpgrade.value,
+);
+
+const targetVersionOptions = computed(() =>
+  scopeMode.value === "batch"
+    ? overview.value.batchTargetOptions
+    : overview.value.switchableOptions,
+);
+
+const targetVersionOptionsKey = computed(() =>
+  targetVersionOptions.value.map((item) => item.type).join("\0"),
+);
+
+// Reset scope & selection only when switching target node or node version
 watch(
-  () => [props.node.id, props.node.type, overview.value.switchableOptions] as const,
+  () => [props.node.id, props.node.type] as const,
   () => {
-    const switchable = overview.value.switchableOptions;
-    if (!switchable.some((item) => item.type === selectedTargetType.value)) {
-      selectedTargetType.value = switchable[0]?.type ?? "";
-    }
-    scopeMode.value = "single";
-    selectedBatchNodeIds.value = [props.node.id];
+    const startBatch = overview.value.switchableOptions.length === 0 && canUseBatchUpgrade.value;
+    scopeMode.value = startBatch ? "batch" : "single";
+    const initialOptions = startBatch
+      ? overview.value.batchTargetOptions
+      : overview.value.switchableOptions;
+    const initialTarget = initialOptions[0]?.type ?? "";
+    selectedTargetType.value = initialTarget;
+    selectedBatchNodeIds.value = startBatch
+      ? familyNodes.value
+          .filter((candidate) => candidate.type !== initialTarget)
+          .map((candidate) => candidate.id)
+      : [props.node.id];
+    resetOverrides.value = false;
     relinkConfirmations.value = {};
   },
   { immediate: true },
 );
+
+// Reconcile selected target version without clobbering user batch selection
+watch(targetVersionOptionsKey, () => {
+  const options = targetVersionOptions.value;
+  if (!options.some((item) => item.type === selectedTargetType.value)) {
+    selectedTargetType.value = options[0]?.type ?? "";
+  }
+});
 
 watch(
   () =>
@@ -94,13 +134,13 @@ watch(
   { immediate: true },
 );
 
-watch([selectedTargetType, resetOverrides, scopeMode], () => {
+watch(selectedTargetType, () => {
+  resetOverrides.value = false;
   relinkConfirmations.value = {};
 });
 
-const familyNodes = computed(() => {
-  const allowed = new Set(overview.value.familyNodeIds);
-  return props.nodes.filter((candidate) => allowed.has(candidate.id));
+watch([resetOverrides, scopeMode], () => {
+  relinkConfirmations.value = {};
 });
 
 const effectiveTargetNodeIds = computed(() =>
@@ -190,6 +230,8 @@ function handleAdopt(): void {
       first.repair,
       resetOverrides.value,
     );
+    resetOverrides.value = false;
+    relinkConfirmations.value = {};
     emit("executeCommand", command);
     return;
   }
@@ -203,6 +245,8 @@ function handleAdopt(): void {
     selectedTargetType.value,
     resetOverrides.value,
   );
+  resetOverrides.value = false;
+  relinkConfirmations.value = {};
   emit("executeCommand", command);
 }
 
@@ -295,7 +339,7 @@ function handleConfirmRelease(): void {
         </h3>
       </div>
 
-      <p v-if="overview.switchableOptions.length === 0" class="ek-asset-hint">
+      <p v-if="!hasAnyUpgradeTarget" class="ek-asset-hint">
         {{ ma.versionNoOtherVersions }}
       </p>
 
@@ -305,7 +349,7 @@ function handleConfirmRelease(): void {
             <Label>{{ ma.versionTargetLabel }}</Label>
             <Select
               :model-value="selectedTargetType"
-              :disabled="!props.editable"
+              :disabled="!props.editable || targetVersionOptions.length === 0"
               @update:model-value="selectedTargetType = String($event ?? '')"
             >
               <SelectTrigger
@@ -318,7 +362,7 @@ function handleConfirmRelease(): void {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem
-                  v-for="option in overview.switchableOptions"
+                  v-for="option in targetVersionOptions"
                   :key="option.type"
                   :value="option.type"
                 >
@@ -337,6 +381,7 @@ function handleConfirmRelease(): void {
                 type="button"
                 size="sm"
                 :variant="scopeMode === 'single' ? 'default' : 'outline'"
+                :disabled="overview.switchableOptions.length === 0"
                 data-testid="version-scope-single"
                 @click="scopeMode = 'single'"
               >
@@ -346,6 +391,7 @@ function handleConfirmRelease(): void {
                 type="button"
                 size="sm"
                 :variant="scopeMode === 'batch' ? 'default' : 'outline'"
+                :disabled="overview.batchTargetOptions.length === 0"
                 data-testid="version-scope-batch"
                 @click="scopeMode = 'batch'"
               >
@@ -514,9 +560,9 @@ function handleConfirmRelease(): void {
       <template v-else>
         <div class="ek-asset-field-grid ek-asset-field-grid--3">
           <div class="ek-asset-field">
-            <Label for="ek-version-family">{{ ma.versionMaterialId }}</Label>
+            <Label :for="`${idPrefix}-family`">{{ ma.versionMaterialId }}</Label>
             <Input
-              id="ek-version-family"
+              :id="`${idPrefix}-family`"
               size="sm"
               data-testid="version-release-family"
               :model-value="releaseFamily"
@@ -528,9 +574,9 @@ function handleConfirmRelease(): void {
             />
           </div>
           <div class="ek-asset-field">
-            <Label for="ek-version-tag">{{ ma.versionReleaseTag }}</Label>
+            <Label :for="`${idPrefix}-tag`">{{ ma.versionReleaseTag }}</Label>
             <Input
-              id="ek-version-tag"
+              :id="`${idPrefix}-tag`"
               size="sm"
               data-testid="version-release-tag"
               :model-value="releaseVersion"
@@ -542,9 +588,9 @@ function handleConfirmRelease(): void {
             />
           </div>
           <div class="ek-asset-field">
-            <Label for="ek-version-name">{{ ma.versionReleaseName }}</Label>
+            <Label :for="`${idPrefix}-name`">{{ ma.versionReleaseName }}</Label>
             <Input
-              id="ek-version-name"
+              :id="`${idPrefix}-name`"
               size="sm"
               data-testid="version-release-name"
               :model-value="releaseName"

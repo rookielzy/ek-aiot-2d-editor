@@ -164,6 +164,58 @@ export function compareMaterialVersions(node: Node, catalog: Catalog, type: stri
     result,
   };
 }
+interface AdoptMaterialPlan {
+  readonly nodeId: string;
+  readonly before: string;
+  readonly assets: Partial<Pick<NodeInstance, "bitmapLayers" | "frameAsset" | "svgPart">>;
+  readonly part: MaterialItem["impeller"] | MaterialItem["valveHandle"] | undefined;
+  readonly keepPivot: boolean;
+}
+
+function buildAdoptMaterialPlan(
+  node: Node,
+  catalog: Catalog,
+  type: string,
+  repair: string | undefined,
+  reset: boolean,
+): AdoptMaterialPlan {
+  const diff = compareMaterialVersions(node, catalog, type, reset);
+  if (diff.blocked || diff.repair !== repair) {
+    throw new Error("Confirm part mapping or restore material defaults");
+  }
+  const { bitmapLayers, frameAsset, svgPart } = diff.result;
+  return {
+    nodeId: node.id,
+    before: JSON.stringify(cloneNodeInstance(node)),
+    assets: {
+      ...copyMaterialAssets({ bitmapLayers, frameAsset }),
+      ...(svgPart !== undefined ? { svgPart: svgPart ? cloneSvgPart(svgPart) : null } : {}),
+    },
+    part: diff.part ? { ...diff.part } : undefined,
+    keepPivot: !reset && diff.overrides.includes("pivot"),
+  };
+}
+
+function applyAdoptMaterialPlan(target: NodeInstance, type: string, plan: AdoptMaterialPlan): void {
+  target.type = type;
+  delete target.svgPart;
+  delete target.frameAsset;
+  delete target.bitmapLayers;
+  Object.assign(target, structuredClone(plan.assets));
+  const rotation = target.motion?.rotation;
+  if (rotation?.target && rotation.target.kind !== "marker" && plan.part) {
+    rotation.target = {
+      ...rotation.target,
+      partId: plan.part.partId,
+      version: plan.part.version,
+    };
+    if (!plan.keepPivot) {
+      rotation.pivotX = plan.part.pivotX;
+      rotation.pivotY = plan.part.pivotY;
+    }
+  }
+}
+
 export function createAdoptMaterialCommand(
   node: Node,
   catalog: Catalog,
@@ -171,22 +223,13 @@ export function createAdoptMaterialCommand(
   repair?: string,
   reset = false,
 ) {
-  const diff = compareMaterialVersions(node, catalog, type, reset);
-  if (diff.blocked || diff.repair !== repair)
-    throw new Error("Confirm part mapping or restore material defaults");
-  const before = JSON.stringify(cloneNodeInstance(node));
-  const { bitmapLayers, frameAsset, svgPart } = diff.result;
-  const assets = {
-    ...copyMaterialAssets({ bitmapLayers, frameAsset }),
-    ...(svgPart !== undefined ? { svgPart: svgPart ? cloneSvgPart(svgPart) : null } : {}),
-  };
-  const part = diff.part ? { ...diff.part } : undefined;
+  const plan = buildAdoptMaterialPlan(node, catalog, type, repair, reset);
   return issueDocumentCommand(
     { type: "node.adopt-material" },
     { id: node.id, type },
-    (draft, x) => {
-      const n = draft.nodes.find((v) => v.id === x.id);
-      if (!n || JSON.stringify(cloneNodeInstance(n)) !== before)
+    (draft, intent) => {
+      const current = draft.nodes.find((candidate) => candidate.id === intent.id);
+      if (!current || JSON.stringify(cloneNodeInstance(current)) !== plan.before) {
         return {
           domainError: {
             code: "material-stale",
@@ -194,19 +237,8 @@ export function createAdoptMaterialCommand(
             details: {},
           },
         };
-      n.type = x.type;
-      delete n.svgPart;
-      delete n.frameAsset;
-      delete n.bitmapLayers;
-      Object.assign(n, structuredClone(assets));
-      const r = n.motion?.rotation;
-      if (r?.target && r.target.kind !== "marker" && part) {
-        r.target = { ...r.target, partId: part.partId, version: part.version };
-        if (reset || !diff.overrides.includes("pivot")) {
-          r.pivotX = part.pivotX;
-          r.pivotY = part.pivotY;
-        }
       }
+      applyAdoptMaterialPlan(current, intent.type, plan);
       return {};
     },
   );
@@ -231,21 +263,7 @@ export function createBatchAdoptMaterialCommand(
   const plans = selections.map((selection) => {
     const node = nodesById.get(selection.nodeId);
     if (!node) throw new Error("Unknown target node");
-    const diff = compareMaterialVersions(node, catalog, type, reset);
-    if (diff.blocked || diff.repair !== selection.repair) {
-      throw new Error("Confirm part mapping or restore material defaults");
-    }
-    const { bitmapLayers, frameAsset, svgPart } = diff.result;
-    return {
-      nodeId: node.id,
-      before: JSON.stringify(cloneNodeInstance(node)),
-      assets: {
-        ...copyMaterialAssets({ bitmapLayers, frameAsset }),
-        ...(svgPart !== undefined ? { svgPart: svgPart ? cloneSvgPart(svgPart) : null } : {}),
-      },
-      part: diff.part ? { ...diff.part } : undefined,
-      keepPivot: !reset && diff.overrides.includes("pivot"),
-    };
+    return buildAdoptMaterialPlan(node, catalog, type, selection.repair, reset);
   });
 
   return issueDocumentCommand(
@@ -266,24 +284,7 @@ export function createBatchAdoptMaterialCommand(
       }
       for (const plan of plans) {
         const current = draft.nodes.find((candidate) => candidate.id === plan.nodeId);
-        if (!current) continue;
-        current.type = intent.type;
-        delete current.svgPart;
-        delete current.frameAsset;
-        delete current.bitmapLayers;
-        Object.assign(current, structuredClone(plan.assets));
-        const rotation = current.motion?.rotation;
-        if (rotation?.target && rotation.target.kind !== "marker" && plan.part) {
-          rotation.target = {
-            ...rotation.target,
-            partId: plan.part.partId,
-            version: plan.part.version,
-          };
-          if (!plan.keepPivot) {
-            rotation.pivotX = plan.part.pivotX;
-            rotation.pivotY = plan.part.pivotY;
-          }
-        }
+        if (current) applyAdoptMaterialPlan(current, intent.type, plan);
       }
       return {};
     },

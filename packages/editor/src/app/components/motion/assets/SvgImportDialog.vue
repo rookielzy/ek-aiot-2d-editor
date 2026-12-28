@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { AlertCircle, CheckCircle2, FileUp, Layers, Plus, Upload } from "@lucide/vue";
 import {
   EMPTY_SELECT_VALUE,
@@ -50,10 +50,10 @@ const emit = defineEmits<{
 
 const runtime = useEditorUiRuntime();
 const ma = computed(() => runtime.messages.motionAssets);
+const idPrefix = useId();
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const draft = ref<SvgImportDraft | null>(null);
-const fileName = ref("");
 const materialName = ref("");
 const selectedCandidate = ref<string>(EMPTY_SELECT_VALUE);
 const partName = ref("");
@@ -92,7 +92,6 @@ function abortReader(): void {
 function resetWizard(): void {
   abortReader();
   draft.value = null;
-  fileName.value = "";
   materialName.value = "";
   selectedCandidate.value = EMPTY_SELECT_VALUE;
   partName.value = "";
@@ -157,7 +156,6 @@ function handleFileChange(event: Event): void {
     try {
       const inspected = inspectSvg(String(reader.result ?? ""));
       draft.value = inspected;
-      fileName.value = file.name;
       materialName.value = stripSvgFileExtension(file.name);
       selectedCandidate.value = EMPTY_SELECT_VALUE;
       partName.value = "";
@@ -189,7 +187,6 @@ function handleConfirm(): void {
     idx !== null ? { index: idx, name: partName.value } : undefined,
   );
   draft.value = null;
-  fileName.value = "";
   materialName.value = "";
   selectedCandidate.value = EMPTY_SELECT_VALUE;
   partName.value = "";
@@ -315,9 +312,9 @@ function handleDialogKeydown(event: KeyboardEvent): void {
 
             <div class="ek-asset-field-grid">
               <div class="ek-asset-field ek-asset-field--full">
-                <Label for="ek-svg-import-name">{{ ma.importMaterialName }}</Label>
+                <Label :for="`${idPrefix}-name`">{{ ma.importMaterialName }}</Label>
                 <Input
-                  id="ek-svg-import-name"
+                  :id="`${idPrefix}-name`"
                   v-model="materialName"
                   name="svgName"
                   size="sm"
@@ -358,9 +355,9 @@ function handleDialogKeydown(event: KeyboardEvent): void {
                 </div>
 
                 <div v-if="candidateIndex !== null" class="ek-asset-field">
-                  <Label for="ek-svg-import-part-name">{{ ma.importPartName }}</Label>
+                  <Label :for="`${idPrefix}-part-name`">{{ ma.importPartName }}</Label>
                   <Input
-                    id="ek-svg-import-part-name"
+                    :id="`${idPrefix}-part-name`"
                     v-model="partName"
                     name="svgPart"
                     size="sm"

@@ -59,6 +59,10 @@ const sourceMaterial = computed(() =>
 
 const activeTab = ref<MaterialAssetTabId>("version");
 const svgPartDirty = ref(false);
+const discardPromptNonce = ref(0);
+const pendingDiscardAction = ref<
+  { kind: "close" } | { kind: "tab"; tab: MaterialAssetTabId } | null
+>(null);
 const expiredToastVisible = ref(false);
 let expiredTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -80,6 +84,7 @@ watch(
     const wasOpen = prev?.[0] ?? false;
     if (!isOpen) {
       svgPartDirty.value = false;
+      pendingDiscardAction.value = null;
       return;
     }
     if (tabs.length === 0) {
@@ -109,6 +114,36 @@ watch(
   },
 );
 
+function handleDialogOpenChange(nextOpen: boolean): void {
+  if (!nextOpen && activeTab.value === "svg-part" && svgPartDirty.value) {
+    pendingDiscardAction.value = { kind: "close" };
+    discardPromptNonce.value += 1;
+    return;
+  }
+  emit("update:open", nextOpen);
+}
+
+function handleTabChange(nextTab: MaterialAssetTabId): void {
+  if (nextTab === activeTab.value) return;
+  if (activeTab.value === "svg-part" && svgPartDirty.value) {
+    pendingDiscardAction.value = { kind: "tab", tab: nextTab };
+    discardPromptNonce.value += 1;
+    return;
+  }
+  activeTab.value = nextTab;
+}
+
+function handleSvgPartDiscarded(): void {
+  svgPartDirty.value = false;
+  const action = pendingDiscardAction.value;
+  pendingDiscardAction.value = null;
+  if (action?.kind === "tab") {
+    activeTab.value = action.tab;
+    return;
+  }
+  emit("update:open", false);
+}
+
 function handleDialogKeydown(event: KeyboardEvent): void {
   if (event.key !== "Escape") {
     event.stopPropagation();
@@ -117,7 +152,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <Dialog :open="props.open && Boolean(props.node)" @update:open="emit('update:open', $event)">
+  <Dialog :open="props.open && Boolean(props.node)" @update:open="handleDialogOpenChange">
     <DialogContent
       class="ek-asset-dialog"
       data-testid="motion-material-assets-dialog"
@@ -142,7 +177,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
           v-if="props.node && availableTabs.length > 0"
           :model-value="activeTab"
           class="ek-asset-tabs"
-          @update:model-value="activeTab = String($event) as MaterialAssetTabId"
+          @update:model-value="handleTabChange(String($event) as MaterialAssetTabId)"
         >
           <div class="ek-asset-tablist-wrap">
             <TabsList :aria-label="ma.dialogTitle">
@@ -150,7 +185,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
                 v-if="availableTabs.includes('svg-part')"
                 value="svg-part"
                 data-testid="asset-tab-svg-part"
-                @click="activeTab = 'svg-part'"
+                @click="handleTabChange('svg-part')"
               >
                 <Puzzle class="size-3.5 mr-1" aria-hidden="true" />
                 <span>{{ ma.tabSvgPart }}</span>
@@ -159,7 +194,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
                 v-if="availableTabs.includes('bitmap-frame')"
                 value="bitmap-frame"
                 data-testid="asset-tab-bitmap-frame"
-                @click="activeTab = 'bitmap-frame'"
+                @click="handleTabChange('bitmap-frame')"
               >
                 <Layers class="size-3.5 mr-1" aria-hidden="true" />
                 <span>{{ ma.tabBitmapFrame }}</span>
@@ -168,7 +203,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
                 v-if="availableTabs.includes('version')"
                 value="version"
                 data-testid="asset-tab-version"
-                @click="activeTab = 'version'"
+                @click="handleTabChange('version')"
               >
                 <GitBranch class="size-3.5 mr-1" aria-hidden="true" />
                 <span>{{ ma.tabVersion }}</span>
@@ -185,7 +220,10 @@ function handleDialogKeydown(event: KeyboardEvent): void {
               :node="props.node"
               :material="sourceMaterial"
               :editable="props.editable"
+              :discard-prompt-nonce="discardPromptNonce"
               @dirty-change="svgPartDirty = $event"
+              @keep-editing="pendingDiscardAction = null"
+              @discarded="handleSvgPartDiscarded"
               @save="emit('saveSvgPart', props.node.id, $event)"
               @close="emit('update:open', false)"
             />

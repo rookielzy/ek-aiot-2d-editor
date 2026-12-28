@@ -27,6 +27,7 @@ export interface MaterialVersionOverview {
   readonly isUpToDate: boolean;
   readonly options: readonly MaterialVersionOption[];
   readonly switchableOptions: readonly MaterialVersionOption[];
+  readonly batchTargetOptions: readonly MaterialVersionOption[];
   readonly familyNodeIds: readonly string[];
 }
 
@@ -117,9 +118,13 @@ export function buildMaterialVersionOverview(
   });
   const latestOption = options.find((opt) => opt.isLatest) ?? null;
   const switchableOptions = options.filter((opt) => !opt.isCurrent);
-  const familyNodeIds = nodes
-    .filter((candidate) => materialIdentity(candidate.type).family === family)
-    .map((candidate) => candidate.id);
+  const familyNodes = nodes.filter(
+    (candidate) => materialIdentity(candidate.type).family === family,
+  );
+  const familyNodeIds = familyNodes.map((candidate) => candidate.id);
+  const batchTargetOptions = options.filter((opt) =>
+    familyNodes.some((candidate) => candidate.type !== opt.type),
+  );
 
   return {
     supported,
@@ -131,6 +136,7 @@ export function buildMaterialVersionOverview(
     isUpToDate: Boolean(source && (!latestOption || latestOption.isCurrent)),
     options,
     switchableOptions,
+    batchTargetOptions,
     familyNodeIds,
   };
 }
@@ -142,6 +148,9 @@ export function assessMaterialAdoptNodes(
   targetType: string,
   reset: boolean,
 ): BatchAdoptNodeAssessment[] {
+  if (!catalog.some((item) => item.type === targetType)) {
+    return [];
+  }
   const targetFamily = materialIdentity(targetType).family;
   const nodesById = new Map(nodes.map((item) => [item.id, item]));
   const result: BatchAdoptNodeAssessment[] = [];

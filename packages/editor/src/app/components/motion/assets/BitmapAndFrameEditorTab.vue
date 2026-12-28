@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import {
   ArrowDown,
   ArrowUp,
@@ -12,7 +12,6 @@ import {
   Trash2,
 } from "@lucide/vue";
 import {
-  BITMAP_COMPATIBILITY_HINT,
   EMPTY_SELECT_VALUE,
   MAX_FPS,
   MAX_FRAMES,
@@ -65,10 +64,8 @@ const emit = defineEmits<{
 
 const runtime = useEditorUiRuntime();
 const ma = computed(() => runtime.messages.motionAssets);
+const idPrefix = useId();
 
-const compatibilityHint = computed(
-  () => BITMAP_COMPATIBILITY_HINT[runtime.locale === "en-US" ? "en-US" : "zh-CN"],
-);
 const sourceMaterial = computed(() =>
   props.materials.find((item) => item.type === props.node.type),
 );
@@ -76,15 +73,22 @@ const bitmapOptions = computed(() => listBitmapMaterialOptions(props.materials))
 
 const layersDraft = ref<BitmapLayer[]>([]);
 const bitmapSavedNotice = ref(false);
+let pendingLayersSaveAck = false;
 
 const frameDraft = ref<FrameAssetDraft>(createFrameAssetDraft(undefined));
 const selectedFrameSource = ref<string>(EMPTY_SELECT_VALUE);
 const frameSavedNotice = ref(false);
+let pendingFrameSaveAck = false;
 
 watch(
   () => [props.node.id, props.node.bitmapLayers] as const,
-  () => {
+  ([nodeId], prev) => {
     layersDraft.value = createBitmapLayersDraft(props.node);
+    if (prev && prev[0] === nodeId && pendingLayersSaveAck) {
+      pendingLayersSaveAck = false;
+      return;
+    }
+    pendingLayersSaveAck = false;
     bitmapSavedNotice.value = false;
   },
   { immediate: true },
@@ -92,8 +96,13 @@ watch(
 
 watch(
   () => [props.node.id, props.node.frameAsset] as const,
-  () => {
+  ([nodeId], prev) => {
     frameDraft.value = createFrameAssetDraft(props.node.frameAsset);
+    if (prev && prev[0] === nodeId && pendingFrameSaveAck) {
+      pendingFrameSaveAck = false;
+      return;
+    }
+    pendingFrameSaveAck = false;
     frameSavedNotice.value = false;
   },
   { immediate: true },
@@ -168,6 +177,7 @@ function handleMoveLayer(index: number, delta: -1 | 1): void {
 
 function handleApplyLayers(): void {
   if (!props.editable || !bitmapValid.value) return;
+  pendingLayersSaveAck = true;
   emit(
     "saveLayers",
     layersDraft.value.map((layer) => ({ ...layer })),
@@ -222,6 +232,7 @@ function handleFrameNumericChange(
 
 function handleApplyFrames(): void {
   if (!props.editable || !frameValidation.value.ok) return;
+  pendingFrameSaveAck = true;
   emit("saveFrames", frameValidation.value.asset);
   frameSavedNotice.value = true;
 }
@@ -238,7 +249,7 @@ function handleRemoveFrames(): void {
     <!-- Compatibility Hint -->
     <div class="ek-asset-alert ek-asset-alert--warning" data-testid="bitmap-compatibility-hint">
       <Info class="size-4 shrink-0 mt-0.5" aria-hidden="true" />
-      <span>{{ compatibilityHint }}</span>
+      <span>{{ ma.bitmapCompatibilityHint }}</span>
     </div>
 
     <!-- Section 1: Bitmap Layers -->
@@ -366,6 +377,7 @@ function handleRemoveFrames(): void {
         v-else-if="bitmapSavedNotice"
         role="status"
         class="ek-asset-alert ek-asset-alert--success"
+        data-testid="bitmap-saved-notice"
       >
         <CheckCircle2 class="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
         <span>{{ ma.bitmapSavedNotice }}</span>
@@ -489,9 +501,9 @@ function handleRemoveFrames(): void {
       <!-- Grid & Playback Controls -->
       <div class="ek-asset-field-grid ek-asset-field-grid--3">
         <div class="ek-asset-field">
-          <Label for="ek-frame-columns">{{ ma.frameColumns }}</Label>
+          <Label :for="`${idPrefix}-columns`">{{ ma.frameColumns }}</Label>
           <Input
-            id="ek-frame-columns"
+            :id="`${idPrefix}-columns`"
             type="number"
             min="1"
             size="sm"
@@ -503,9 +515,9 @@ function handleRemoveFrames(): void {
           />
         </div>
         <div class="ek-asset-field">
-          <Label for="ek-frame-rows">{{ ma.frameRows }}</Label>
+          <Label :for="`${idPrefix}-rows`">{{ ma.frameRows }}</Label>
           <Input
-            id="ek-frame-rows"
+            :id="`${idPrefix}-rows`"
             type="number"
             min="1"
             size="sm"
@@ -517,9 +529,9 @@ function handleRemoveFrames(): void {
           />
         </div>
         <div class="ek-asset-field">
-          <Label for="ek-frame-fps">{{ ma.frameFps }}</Label>
+          <Label :for="`${idPrefix}-fps`">{{ ma.frameFps }}</Label>
           <Input
-            id="ek-frame-fps"
+            :id="`${idPrefix}-fps`"
             type="number"
             :min="MIN_FPS"
             :max="MAX_FPS"
@@ -534,9 +546,9 @@ function handleRemoveFrames(): void {
         </div>
 
         <div class="ek-asset-field">
-          <Label for="ek-frame-start">{{ ma.frameStart }}</Label>
+          <Label :for="`${idPrefix}-start`">{{ ma.frameStart }}</Label>
           <Input
-            id="ek-frame-start"
+            :id="`${idPrefix}-start`"
             type="number"
             min="1"
             size="sm"
@@ -548,9 +560,9 @@ function handleRemoveFrames(): void {
           />
         </div>
         <div class="ek-asset-field">
-          <Label for="ek-frame-end">{{ ma.frameEnd }}</Label>
+          <Label :for="`${idPrefix}-end`">{{ ma.frameEnd }}</Label>
           <Input
-            id="ek-frame-end"
+            :id="`${idPrefix}-end`"
             type="number"
             min="1"
             size="sm"
@@ -562,9 +574,9 @@ function handleRemoveFrames(): void {
           />
         </div>
         <div class="ek-asset-field">
-          <Label for="ek-frame-cycles">{{ ma.frameCycles }}</Label>
+          <Label :for="`${idPrefix}-cycles`">{{ ma.frameCycles }}</Label>
           <Input
-            id="ek-frame-cycles"
+            :id="`${idPrefix}-cycles`"
             type="number"
             min="0"
             size="sm"
@@ -577,9 +589,9 @@ function handleRemoveFrames(): void {
         </div>
 
         <div class="ek-asset-field">
-          <Label for="ek-frame-stop">{{ ma.frameStop }}</Label>
+          <Label :for="`${idPrefix}-stop`">{{ ma.frameStop }}</Label>
           <Input
-            id="ek-frame-stop"
+            :id="`${idPrefix}-stop`"
             type="number"
             min="0"
             size="sm"
@@ -630,6 +642,7 @@ function handleRemoveFrames(): void {
         v-else-if="frameSavedNotice"
         role="status"
         class="ek-asset-alert ek-asset-alert--success"
+        data-testid="frame-saved-notice"
       >
         <CheckCircle2 class="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
         <span>{{ ma.frameSavedNotice }}</span>

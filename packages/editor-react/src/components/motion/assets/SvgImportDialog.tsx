@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { AlertCircle, CheckCircle2, FileUp, Layers, Plus, Upload } from "lucide-react";
 import {
   EMPTY_SELECT_VALUE,
@@ -48,6 +48,7 @@ export function SvgImportDialog({
   onPlace,
 }: SvgImportDialogProps) {
   const ma = messages.motionAssets;
+  const idPrefix = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeReaderRef = useRef<FileReader | undefined>(undefined);
   const [dialogPortalEl, setDialogPortalEl] = useState<HTMLDivElement | null>(null);
@@ -298,9 +299,9 @@ export function SvgImportDialog({
 
                 <div className="ek-asset-field-grid">
                   <div className="ek-asset-field ek-asset-field--full">
-                    <Label htmlFor="ek-react-svg-import-name">{ma.importMaterialName}</Label>
+                    <Label htmlFor={`${idPrefix}-name`}>{ma.importMaterialName}</Label>
                     <Input
-                      id="ek-react-svg-import-name"
+                      id={`${idPrefix}-name`}
                       name="svgName"
                       size="sm"
                       data-testid="svg-import-name"
@@ -342,9 +343,9 @@ export function SvgImportDialog({
 
                       {candidateIndex !== null ? (
                         <div className="ek-asset-field">
-                          <Label htmlFor="ek-react-svg-import-part-name">{ma.importPartName}</Label>
+                          <Label htmlFor={`${idPrefix}-part-name`}>{ma.importPartName}</Label>
                           <Input
-                            id="ek-react-svg-import-part-name"
+                            id={`${idPrefix}-part-name`}
                             name="svgPart"
                             size="sm"
                             data-testid="svg-import-part-name"

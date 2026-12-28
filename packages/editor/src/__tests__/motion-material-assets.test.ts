@@ -327,8 +327,15 @@ describe("Vue material motion asset dialogs", () => {
     expect(dialog.querySelectorAll('[data-testid="svg-part-canvas"] img')).toHaveLength(3);
     expect(ui.store.nodes[0]?.svgPart).toBeUndefined();
 
-    // Unsaved discard warning on cancel -> keep editing preserves draft
-    dialog.querySelector<HTMLButtonElement>('[data-testid="svg-part-cancel"]')!.click();
+    // Unsaved discard warning on tab switch and Escape -> keep editing preserves draft
+    dialog.querySelector<HTMLButtonElement>('[data-testid="asset-tab-version"]')!.click();
+    await settleUi(5);
+    expect(dialog.querySelector('[data-testid="svg-part-unsaved-confirm"]')).not.toBeNull();
+    expect(dialog.querySelector('[data-testid="svg-part-editor-tab"]')).not.toBeNull();
+    dialog.querySelector<HTMLButtonElement>('[data-testid="svg-part-keep-editing"]')!.click();
+    await settleUi(5);
+
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settleUi(5);
     expect(dialog.querySelector('[data-testid="svg-part-unsaved-confirm"]')).not.toBeNull();
     dialog.querySelector<HTMLButtonElement>('[data-testid="svg-part-keep-editing"]')!.click();
@@ -445,6 +452,7 @@ describe("Vue material motion asset dialogs", () => {
     expect(applyBitmapBtn.disabled).toBe(false);
     applyBitmapBtn.click();
     await settleUi(10);
+    expect(dialog.querySelector('[data-testid="bitmap-saved-notice"]')).not.toBeNull();
 
     expect(
       ui.store.nodes[0]?.bitmapLayers?.map((l) => ({ type: l.type, visible: l.visible })),
@@ -474,6 +482,7 @@ describe("Vue material motion asset dialogs", () => {
     expect(applyFrameBtn.disabled).toBe(false);
     applyFrameBtn.click();
     await settleUi(10);
+    expect(dialog.querySelector('[data-testid="frame-saved-notice"]')).not.toBeNull();
 
     expect(ui.store.nodes[0]?.frameAsset).toMatchObject({ types: ["front", "back"], end: 1 });
 
@@ -608,5 +617,14 @@ describe("Vue material motion asset dialogs", () => {
     ui.store.undo();
     await nextTick();
     expect(ui.store.exportDocument()).toEqual(docBeforeUpgrade);
+
+    // Layers tab in MaterialPanel also exposes the selected node's asset trigger
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settleUi(10);
+    ui.container.querySelector<HTMLButtonElement>('[data-testid="left-panel-tab-layers"]')!.click();
+    await settleUi(10);
+    expect(
+      ui.container.querySelector('[data-testid="material-panel-assets-trigger"]'),
+    ).not.toBeNull();
   });
 });

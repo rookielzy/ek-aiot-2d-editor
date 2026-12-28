@@ -709,7 +709,6 @@ export function NodeMotionPanel({
                   materials={snapshot.materials}
                   publisher={nav?.publisher}
                   editable={editable}
-                  locale={locale}
                   messages={messages}
                   onOpenChange={setAssetsDialogOpen}
                   onSaveSvgPart={(id, part) => editable && controller.actions.setSvgPart(id, part)}

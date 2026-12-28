@@ -1,6 +1,7 @@
 import { createSetTravelCommand } from "../commands/motionCommands";
 import { editableSvg } from "../materials/svgImport";
-import { materialIdentity } from "../materials/versions";
+import { canEditBitmapNode } from "./bitmapEditor";
+import { canEditMaterialVersions } from "./versionEditor";
 import type {
   BodyTransform,
   Emphasis,
@@ -419,25 +420,14 @@ export function getMaterialAssetTabs(
   materials: readonly DeepReadonly<MaterialItem>[],
 ): MaterialAssetTabId[] {
   const source = materials.find((item) => item.type === node.type);
-  const { family, version } = materialIdentity(node.type);
-
   const tabs: MaterialAssetTabId[] = [];
-  if (editableSvg(source as MaterialItem | undefined)) {
+  if (editableSvg(source)) {
     tabs.push("svg-part");
   }
-  if (
-    source?.defaultVisual.renderType === "image" &&
-    (!source.impeller || source.impeller.bitmap) &&
-    !source.valveHandle
-  ) {
+  if (canEditBitmapNode(node, materials)) {
     tabs.push("bitmap-frame");
   }
-  if (
-    version ||
-    (source
-      ? ["image", "svg"].includes(source.defaultVisual.renderType)
-      : materials.some((item) => materialIdentity(item.type).family === family))
-  ) {
+  if (canEditMaterialVersions(node, materials)) {
     tabs.push("version");
   }
   return tabs;

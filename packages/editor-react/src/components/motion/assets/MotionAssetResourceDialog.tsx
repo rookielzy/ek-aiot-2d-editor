@@ -13,7 +13,7 @@ import {
   type SvgPartChange,
 } from "@ek-aiot/2d-editor-core";
 
-import type { ReactEditorLocale, ReactEditorMessages } from "../../../i18n/messages";
+import type { ReactEditorMessages } from "../../../i18n/messages";
 import {
   Dialog,
   DialogContent,
@@ -34,7 +34,6 @@ export interface MotionAssetResourceDialogProps {
   materials: readonly DeepReadonly<MaterialItem>[];
   publisher?: MaterialPublisher;
   editable: boolean;
-  locale: ReactEditorLocale;
   messages: ReactEditorMessages;
   initialTab?: MaterialAssetTabId;
   onOpenChange: (open: boolean) => void;
@@ -51,7 +50,6 @@ export function MotionAssetResourceDialog({
   materials,
   publisher,
   editable,
-  locale,
   messages,
   initialTab,
   onOpenChange,
@@ -63,9 +61,13 @@ export function MotionAssetResourceDialog({
   const ma = messages.motionAssets;
   const [dialogPortalEl, setDialogPortalEl] = useState<HTMLDivElement | null>(null);
   const [activeTab, setActiveTab] = useState<MaterialAssetTabId>("version");
+  const [discardPromptNonce, setDiscardPromptNonce] = useState(0);
   const [expiredToastVisible, setExpiredToastVisible] = useState(false);
 
   const svgPartDirtyRef = useRef(false);
+  const pendingDiscardActionRef = useRef<
+    { kind: "close" } | { kind: "tab"; tab: MaterialAssetTabId } | null
+  >(null);
   const wasOpenRef = useRef(false);
   const prevNodeIdRef = useRef<string | undefined>(node?.id);
   const prevEditableRef = useRef(editable);
@@ -101,6 +103,7 @@ export function MotionAssetResourceDialog({
     wasOpenRef.current = open;
     if (!open) {
       svgPartDirtyRef.current = false;
+      pendingDiscardActionRef.current = null;
       return;
     }
     if (availableTabs.length === 0) {
@@ -135,9 +138,49 @@ export function MotionAssetResourceDialog({
     svgPartDirtyRef.current = dirty;
   }, []);
 
+  const handleDialogOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen && activeTab === "svg-part" && svgPartDirtyRef.current) {
+        pendingDiscardActionRef.current = { kind: "close" };
+        setDiscardPromptNonce((n) => n + 1);
+        return;
+      }
+      onOpenChange(nextOpen);
+    },
+    [activeTab, onOpenChange],
+  );
+
+  const handleTabChange = useCallback(
+    (nextTab: MaterialAssetTabId) => {
+      if (nextTab === activeTab) return;
+      if (activeTab === "svg-part" && svgPartDirtyRef.current) {
+        pendingDiscardActionRef.current = { kind: "tab", tab: nextTab };
+        setDiscardPromptNonce((n) => n + 1);
+        return;
+      }
+      setActiveTab(nextTab);
+    },
+    [activeTab],
+  );
+
+  const handleSvgPartKeepEditing = useCallback(() => {
+    pendingDiscardActionRef.current = null;
+  }, []);
+
+  const handleSvgPartDiscarded = useCallback(() => {
+    svgPartDirtyRef.current = false;
+    const action = pendingDiscardActionRef.current;
+    pendingDiscardActionRef.current = null;
+    if (action?.kind === "tab") {
+      setActiveTab(action.tab);
+      return;
+    }
+    onOpenChange(false);
+  }, [onOpenChange]);
+
   return (
     <>
-      <Dialog open={open && Boolean(node)} onOpenChange={onOpenChange}>
+      <Dialog open={open && Boolean(node)} onOpenChange={handleDialogOpenChange}>
         <DialogContent
           className="ek-asset-dialog"
           data-testid="motion-material-assets-dialog"
@@ -164,7 +207,7 @@ export function MotionAssetResourceDialog({
               <Tabs
                 value={activeTab}
                 className="ek-asset-tabs"
-                onValueChange={(value) => setActiveTab(value as MaterialAssetTabId)}
+                onValueChange={(value) => handleTabChange(value as MaterialAssetTabId)}
               >
                 <div className="ek-asset-tablist-wrap">
                   <TabsList aria-label={ma.dialogTitle}>
@@ -172,7 +215,7 @@ export function MotionAssetResourceDialog({
                       <TabsTrigger
                         value="svg-part"
                         data-testid="asset-tab-svg-part"
-                        onClick={() => setActiveTab("svg-part")}
+                        onClick={() => handleTabChange("svg-part")}
                       >
                         <Puzzle className="size-3.5 mr-1" aria-hidden="true" />
                         <span>{ma.tabSvgPart}</span>
@@ -182,7 +225,7 @@ export function MotionAssetResourceDialog({
                       <TabsTrigger
                         value="bitmap-frame"
                         data-testid="asset-tab-bitmap-frame"
-                        onClick={() => setActiveTab("bitmap-frame")}
+                        onClick={() => handleTabChange("bitmap-frame")}
                       >
                         <Layers className="size-3.5 mr-1" aria-hidden="true" />
                         <span>{ma.tabBitmapFrame}</span>
@@ -192,7 +235,7 @@ export function MotionAssetResourceDialog({
                       <TabsTrigger
                         value="version"
                         data-testid="asset-tab-version"
-                        onClick={() => setActiveTab("version")}
+                        onClick={() => handleTabChange("version")}
                       >
                         <GitBranch className="size-3.5 mr-1" aria-hidden="true" />
                         <span>{ma.tabVersion}</span>
@@ -208,7 +251,10 @@ export function MotionAssetResourceDialog({
                       material={sourceMaterial}
                       editable={editable}
                       messages={messages}
+                      discardPromptNonce={discardPromptNonce}
                       onDirtyChange={handleSvgPartDirtyChange}
+                      onKeepEditing={handleSvgPartKeepEditing}
+                      onDiscarded={handleSvgPartDiscarded}
                       onSave={(part) => onSaveSvgPart(node.id, part)}
                       onClose={() => onOpenChange(false)}
                     />
@@ -221,7 +267,6 @@ export function MotionAssetResourceDialog({
                       node={node}
                       materials={materials}
                       editable={editable}
-                      locale={locale}
                       messages={messages}
                       onSaveLayers={(layers) => onSaveBitmapLayers(node.id, layers)}
                       onSaveFrames={(asset) => onSaveFrameAsset(node.id, asset)}

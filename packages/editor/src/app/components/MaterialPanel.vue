@@ -206,7 +206,7 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
           <div class="ek-resource-list">
             <div v-if="editable" class="ek-resource-asset-actions">
               <Button
-                v-if="selectedHasAssets"
+                v-if="activeTab === 'materials' && selectedHasAssets"
                 type="button"
                 variant="outline"
                 size="sm"
@@ -309,6 +309,24 @@ function onMaterialDragStart(material: MaterialItem, event: DragEvent): void {
           </div>
 
           <div class="ek-resource-list">
+            <div
+              v-if="editable && activeTab === 'layers' && selectedHasAssets"
+              class="ek-resource-asset-actions"
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="ek-resource-asset-btn"
+                :name="selectedEditableSvg ? 'editSvgPart' : undefined"
+                data-testid="material-panel-assets-trigger"
+                @click="openMaterialAssets"
+              >
+                <Puzzle v-if="selectedEditableSvg" class="size-3.5 shrink-0" aria-hidden="true" />
+                <Package v-else class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="truncate">{{ assetTriggerLabel }}</span>
+              </Button>
+            </div>
             <div
               v-if="filteredLayerNodes.length === 0"
               :class="[ui.card, ui.helperText, 'text-center']"

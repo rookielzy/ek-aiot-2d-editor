@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -48,8 +49,11 @@ export interface SvgPartEditorTabProps {
   material: DeepReadonly<MaterialItem> | undefined;
   editable: boolean;
   messages: ReactEditorMessages;
+  discardPromptNonce?: number;
   onSave: (part: SvgPartChange) => void;
   onDirtyChange: (dirty: boolean) => void;
+  onKeepEditing?: () => void;
+  onDiscarded?: () => void;
   onClose: () => void;
 }
 
@@ -58,11 +62,15 @@ export function SvgPartEditorTab({
   material,
   editable,
   messages,
+  discardPromptNonce,
   onSave,
   onDirtyChange,
+  onKeepEditing,
+  onDiscarded,
   onClose,
 }: SvgPartEditorTabProps) {
   const ma = messages.motionAssets;
+  const idPrefix = useId();
   const editableDraft = useMemo(() => editableSvg(material), [material]);
   const repairStatus = useMemo(() => inspectSvgPartRepairStatus(node, material), [node, material]);
 
@@ -84,10 +92,31 @@ export function SvgPartEditorTab({
   const [jsonOpen, setJsonOpen] = useState(false);
   const [jsonText, setJsonText] = useState("");
 
+  const dirtyRef = useRef(false);
   const setDirty = useCallback(
     (next: boolean) => {
+      dirtyRef.current = next;
       setDirtyState(next);
       onDirtyChange(next);
+    },
+    [onDirtyChange],
+  );
+
+  const lastDiscardNonceRef = useRef(discardPromptNonce ?? 0);
+  useEffect(() => {
+    const nextNonce = discardPromptNonce ?? 0;
+    if (nextNonce > lastDiscardNonceRef.current && dirtyRef.current) {
+      setSpinning(false);
+      setConfirmDiscard(true);
+    }
+    lastDiscardNonceRef.current = nextNonce;
+  }, [discardPromptNonce]);
+
+  useEffect(
+    () => () => {
+      if (dirtyRef.current) {
+        onDirtyChange(false);
+      }
     },
     [onDirtyChange],
   );
@@ -279,10 +308,16 @@ export function SvgPartEditorTab({
     setConfirmDiscard(true);
   }
 
+  function handleKeepEditing(): void {
+    setConfirmDiscard(false);
+    onKeepEditing?.();
+  }
+
   function handleDiscardChanges(): void {
     setDirty(false);
     setConfirmDiscard(false);
-    onClose();
+    if (onDiscarded) onDiscarded();
+    else onClose();
   }
 
   function handleLoadJson(): void {
@@ -480,9 +515,9 @@ export function SvgPartEditorTab({
         <div className="ek-asset-card content-start">
           <div className="ek-asset-field-grid">
             <div className="ek-asset-field ek-asset-field--full">
-              <Label htmlFor="ek-react-svg-part-name">{ma.svgPartNameLabel}</Label>
+              <Label htmlFor={`${idPrefix}-part-name`}>{ma.svgPartNameLabel}</Label>
               <Input
-                id="ek-react-svg-part-name"
+                id={`${idPrefix}-part-name`}
                 name="partName"
                 size="sm"
                 data-testid="svg-part-name"
@@ -493,9 +528,9 @@ export function SvgPartEditorTab({
             </div>
 
             <div className="ek-asset-field">
-              <Label htmlFor="ek-react-svg-part-pivot-x">{ma.svgPartPivotX}</Label>
+              <Label htmlFor={`${idPrefix}-pivot-x`}>{ma.svgPartPivotX}</Label>
               <Input
-                id="ek-react-svg-part-pivot-x"
+                id={`${idPrefix}-pivot-x`}
                 type="number"
                 step="any"
                 name="partPivotX"
@@ -509,9 +544,9 @@ export function SvgPartEditorTab({
             </div>
 
             <div className="ek-asset-field">
-              <Label htmlFor="ek-react-svg-part-pivot-y">{ma.svgPartPivotY}</Label>
+              <Label htmlFor={`${idPrefix}-pivot-y`}>{ma.svgPartPivotY}</Label>
               <Input
-                id="ek-react-svg-part-pivot-y"
+                id={`${idPrefix}-pivot-y`}
                 type="number"
                 step="any"
                 name="partPivotY"
@@ -565,9 +600,9 @@ export function SvgPartEditorTab({
             </div>
 
             <div className="ek-asset-field">
-              <Label htmlFor="ek-react-svg-part-rpm">{ma.svgPartDefaultRpm}</Label>
+              <Label htmlFor={`${idPrefix}-rpm`}>{ma.svgPartDefaultRpm}</Label>
               <Input
-                id="ek-react-svg-part-rpm"
+                id={`${idPrefix}-rpm`}
                 type="number"
                 min="0"
                 step="any"
@@ -634,9 +669,9 @@ export function SvgPartEditorTab({
             </div>
 
             <div className="ek-asset-field ek-asset-field--full">
-              <Label htmlFor="ek-react-svg-part-run-field">{ma.svgPartRunFieldLabel}</Label>
+              <Label htmlFor={`${idPrefix}-run-field`}>{ma.svgPartRunFieldLabel}</Label>
               <Input
-                id="ek-react-svg-part-run-field"
+                id={`${idPrefix}-run-field`}
                 name="partInput"
                 size="sm"
                 data-testid="svg-part-run-field"
@@ -668,7 +703,7 @@ export function SvgPartEditorTab({
               variant="outline"
               size="sm"
               data-testid="svg-part-keep-editing"
-              onClick={() => setConfirmDiscard(false)}
+              onClick={handleKeepEditing}
             >
               {ma.svgPartKeepEditing}
             </Button>

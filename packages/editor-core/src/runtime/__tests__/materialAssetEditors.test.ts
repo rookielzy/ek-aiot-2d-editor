@@ -375,6 +375,21 @@ describe("versionEditor pure helpers and batch adopt command", () => {
       "@release/fan/10",
       "@release/fan/2",
     ]);
+    expect(overview.batchTargetOptions.map((o) => o.type)).toEqual([
+      "@release/fan/10",
+      "@release/fan/2",
+    ]);
+
+    // When selected node is already latest while a sibling is older, batchTargetOptions still includes latest
+    const mixedNodes = [{ ...doc.nodes[0]!, type: "@release/fan/10" }, doc.nodes[1]!];
+    const latestOverview = buildMaterialVersionOverview(mixedNodes[0]!, mixedNodes, catalog);
+    expect(latestOverview.isUpToDate).toBe(true);
+    expect(latestOverview.batchTargetOptions.map((o) => o.type)).toContain("@release/fan/10");
+
+    // Removing targetType from catalog returns empty assessment safely instead of throwing
+    expect(
+      assessMaterialAdoptNodes(doc.nodes, [doc.nodes[0]!.id], [fanV1], "@release/fan/999", false),
+    ).toEqual([]);
   });
 
   it("executes atomic batch material upgrades with explicit relink confirmation and single-step undo", () => {

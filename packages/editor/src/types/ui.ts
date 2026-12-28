@@ -861,7 +861,6 @@ export interface EditorMessages {
     importSvgTitle: string;
     importSvgDescription: string;
     importChooseFile: string;
-    importReselectFile: string;
     importFileHint: string;
     importFailedPrefix: string;
     importStaticPreview: string;
@@ -928,6 +927,7 @@ export interface EditorMessages {
     svgPartUnsavedWarning: string;
     svgPartKeepEditing: string;
     svgPartDiscardChanges: string;
+    bitmapCompatibilityHint: string;
     bitmapSectionTitle: string;
     bitmapRoleBase: string;
     bitmapRoleBlade: string;

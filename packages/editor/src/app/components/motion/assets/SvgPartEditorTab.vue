@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import {
   AlertTriangle,
   ChevronDown,
@@ -50,16 +50,20 @@ const props = defineProps<{
   node: DeepReadonly<NodeInstance>;
   material: DeepReadonly<MaterialItem> | undefined;
   editable: boolean;
+  discardPromptNonce?: number;
 }>();
 
 const emit = defineEmits<{
   save: [part: SvgPartChange];
   dirtyChange: [dirty: boolean];
+  keepEditing: [];
+  discarded: [];
   close: [];
 }>();
 
 const runtime = useEditorUiRuntime();
 const ma = computed(() => runtime.messages.motionAssets);
+const idPrefix = useId();
 
 const editableDraft = computed(() => editableSvg(props.material));
 const repairStatus = computed(() => inspectSvgPartRepairStatus(props.node, props.material));
@@ -292,6 +296,22 @@ function handleRestoreCatalog(): void {
   emit("close");
 }
 
+watch(
+  () => props.discardPromptNonce,
+  (nonce) => {
+    if (nonce && dirty.value) {
+      spinning.value = false;
+      confirmDiscard.value = true;
+    }
+  },
+);
+
+onBeforeUnmount(() => {
+  if (dirty.value) {
+    emit("dirtyChange", false);
+  }
+});
+
 function handleCancel(): void {
   if (!dirty.value) {
     emit("close");
@@ -301,10 +321,15 @@ function handleCancel(): void {
   confirmDiscard.value = true;
 }
 
+function handleKeepEditing(): void {
+  confirmDiscard.value = false;
+  emit("keepEditing");
+}
+
 function handleDiscardChanges(): void {
   setDirty(false);
   confirmDiscard.value = false;
-  emit("close");
+  emit("discarded");
 }
 
 function handleLoadJson(): void {
@@ -502,9 +527,9 @@ function spinLayerStyle(segment: SvgPartStackSegment): Record<string, string> | 
       <div class="ek-asset-card content-start">
         <div class="ek-asset-field-grid">
           <div class="ek-asset-field ek-asset-field--full">
-            <Label for="ek-svg-part-name">{{ ma.svgPartNameLabel }}</Label>
+            <Label :for="`${idPrefix}-part-name`">{{ ma.svgPartNameLabel }}</Label>
             <Input
-              id="ek-svg-part-name"
+              :id="`${idPrefix}-part-name`"
               name="partName"
               size="sm"
               data-testid="svg-part-name"
@@ -515,9 +540,9 @@ function spinLayerStyle(segment: SvgPartStackSegment): Record<string, string> | 
           </div>
 
           <div class="ek-asset-field">
-            <Label for="ek-svg-part-pivot-x">{{ ma.svgPartPivotX }}</Label>
+            <Label :for="`${idPrefix}-pivot-x`">{{ ma.svgPartPivotX }}</Label>
             <Input
-              id="ek-svg-part-pivot-x"
+              :id="`${idPrefix}-pivot-x`"
               type="number"
               step="any"
               name="partPivotX"
@@ -531,9 +556,9 @@ function spinLayerStyle(segment: SvgPartStackSegment): Record<string, string> | 
           </div>
 
           <div class="ek-asset-field">
-            <Label for="ek-svg-part-pivot-y">{{ ma.svgPartPivotY }}</Label>
+            <Label :for="`${idPrefix}-pivot-y`">{{ ma.svgPartPivotY }}</Label>
             <Input
-              id="ek-svg-part-pivot-y"
+              :id="`${idPrefix}-pivot-y`"
               type="number"
               step="any"
               name="partPivotY"
@@ -587,9 +612,9 @@ function spinLayerStyle(segment: SvgPartStackSegment): Record<string, string> | 
           </div>
 
           <div class="ek-asset-field">
-            <Label for="ek-svg-part-rpm">{{ ma.svgPartDefaultRpm }}</Label>
+            <Label :for="`${idPrefix}-rpm`">{{ ma.svgPartDefaultRpm }}</Label>
             <Input
-              id="ek-svg-part-rpm"
+              :id="`${idPrefix}-rpm`"
               type="number"
               min="0"
               step="any"
@@ -656,9 +681,9 @@ function spinLayerStyle(segment: SvgPartStackSegment): Record<string, string> | 
           </div>
 
           <div class="ek-asset-field ek-asset-field--full">
-            <Label for="ek-svg-part-run-field">{{ ma.svgPartRunFieldLabel }}</Label>
+            <Label :for="`${idPrefix}-run-field`">{{ ma.svgPartRunFieldLabel }}</Label>
             <Input
-              id="ek-svg-part-run-field"
+              :id="`${idPrefix}-run-field`"
               name="partInput"
               size="sm"
               data-testid="svg-part-run-field"
@@ -692,7 +717,7 @@ function spinLayerStyle(segment: SvgPartStackSegment): Record<string, string> | 
           variant="outline"
           size="sm"
           data-testid="svg-part-keep-editing"
-          @click="confirmDiscard = false"
+          @click="handleKeepEditing"
         >
           {{ ma.svgPartKeepEditing }}
         </Button>
