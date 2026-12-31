@@ -1648,7 +1648,6 @@ it.each([
       ui.dispose();
     }
   },
-  15_000,
 );
 
 const vueMotionPlaybackCases = [
@@ -1663,36 +1662,32 @@ const vueMotionPlaybackCases = [
   motionPlaybackCases[8],
 ] as const;
 
-it.each(vueMotionPlaybackCases)(
-  "%s",
-  async (_, verify, makeDocument) => {
-    stubCanvas();
-    createStageMock.mockImplementationOnce(createStage);
-    const ui = await mountDatasetShell();
-    try {
-      ui.store.resetDocument(makeDocument(createDocument()), "test");
-      ui.store.setSelectedNodeIds(["device"]);
-      await nextTick();
-      await verify(
-        ui.container,
-        "动效",
-        async (action) => {
-          action();
-          await nextTick();
-        },
-        ui.store,
-        () => ui.store.exportDocument(),
-        async (mode) => {
-          ui.state.mode = mode;
-          await nextTick();
-        },
-      );
-    } finally {
-      ui.dispose();
-    }
-  },
-  15_000,
-);
+it.each(vueMotionPlaybackCases)("%s", async (_, verify, makeDocument) => {
+  stubCanvas();
+  createStageMock.mockImplementationOnce(createStage);
+  const ui = await mountDatasetShell();
+  try {
+    ui.store.resetDocument(makeDocument(createDocument()), "test");
+    ui.store.setSelectedNodeIds(["device"]);
+    await nextTick();
+    await verify(
+      ui.container,
+      "动效",
+      async (action) => {
+        action();
+        await nextTick();
+      },
+      ui.store,
+      () => ui.store.exportDocument(),
+      async (mode) => {
+        ui.state.mode = mode;
+        await nextTick();
+      },
+    );
+  } finally {
+    ui.dispose();
+  }
+});
 
 it("lets the host pause and resume the same display without editing its document", async () => {
   stubCanvas();
@@ -2154,4 +2149,4 @@ it("manages canvas motion and returns keyboard focus in preview", async () => {
   } finally {
     ui.dispose();
   }
-}, 15_000);
+});

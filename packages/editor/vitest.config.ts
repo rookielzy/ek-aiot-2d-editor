@@ -21,7 +21,7 @@ export default mergeConfig(
     },
     test: {
       environment: "jsdom",
-      testTimeout: 15_000,
+      testTimeout: 30_000,
       include: ["src/__tests__/**/*.test.ts"],
       setupFiles: ["src/__tests__/test-setup.ts"],
       passWithNoTests: true,

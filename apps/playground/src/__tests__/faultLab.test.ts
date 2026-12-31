@@ -149,137 +149,133 @@ describe("Fault Simulation Center & Fixed-Clock Regression (Vue shell)", () => {
     });
   });
 
-  it(
-    "matches full playback and forward/reverse seeking across the 0-6s pump sample, valve retargeting, conflict clearing, and single-step diagnostic links (Q20 / Q24 / Q47 / Q65)",
-    { timeout: 15_000 },
-    () => {
-      const doc = createFaultLabDocument();
-      const scenario = createFaultLabScenario();
-      const { handle, container } = createFaultLabStage(createBuiltinMaterials(), doc);
-      cleanups.push(() => {
-        handle.destroy();
-        container.remove();
-      });
+  it("matches full playback and forward/reverse seeking across the 0-6s pump sample, valve retargeting, conflict clearing, and single-step diagnostic links (Q20 / Q24 / Q47 / Q65)", () => {
+    const doc = createFaultLabDocument();
+    const scenario = createFaultLabScenario();
+    const { handle, container } = createFaultLabStage(createBuiltinMaterials(), doc);
+    cleanups.push(() => {
+      handle.destroy();
+      container.remove();
+    });
 
-      const {
-        playbackByTime,
-        forwardSeekByTime,
-        reverseSeekByTime,
-        pendingAfterStop,
-        pendingAfterClose,
-      } = runFaultLabPlaybackVsSeekParity(handle, doc, scenario, FAULT_LAB_MILESTONES_MS);
-      expect(pendingAfterStop).toBe(0);
-      expect(pendingAfterClose).toBe(0);
+    const {
+      playbackByTime,
+      forwardSeekByTime,
+      reverseSeekByTime,
+      pendingAfterStop,
+      pendingAfterClose,
+    } = runFaultLabPlaybackVsSeekParity(handle, doc, scenario, FAULT_LAB_MILESTONES_MS);
+    expect(pendingAfterStop).toBe(0);
+    expect(pendingAfterClose).toBe(0);
 
-      // 1. Strict parity: full playback === forward seek === reverse seek at every milestone.
-      for (const ms of FAULT_LAB_MILESTONES_MS) {
-        expect(forwardSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
-        expect(reverseSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
-      }
+    // 1. Strict parity: full playback === forward seek === reverse seek at every milestone.
+    for (const ms of FAULT_LAB_MILESTONES_MS) {
+      expect(forwardSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
+      expect(reverseSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
+    }
 
-      // 2. Fixed-clock 0-6s pump verification:
-      const s0 = playbackByTime.get(0)!;
-      expect(s0.rotorAngle).toBe(0);
-      expect(s0.rotorFeedback).toContain("等待首包");
-      expect(s0.rotorReport?.rotation).toMatchObject({ status: "waiting", playback: "waiting" });
+    // 2. Fixed-clock 0-6s pump verification:
+    const s0 = playbackByTime.get(0)!;
+    expect(s0.rotorAngle).toBe(0);
+    expect(s0.rotorFeedback).toContain("等待首包");
+    expect(s0.rotorReport?.rotation).toMatchObject({ status: "waiting", playback: "waiting" });
 
-      const s1000 = playbackByTime.get(1000)!;
-      expect(s1000.rotorAngle).toBe(0);
-      expect(s1000.rotorFeedback).toContain("运行");
-      expect(s1000.rotorFeedback).toContain("30");
-      expect(s1000.rotorReport?.rotation).toMatchObject({ status: "playing", feedback: "running" });
+    const s1000 = playbackByTime.get(1000)!;
+    expect(s1000.rotorAngle).toBe(0);
+    expect(s1000.rotorFeedback).toContain("运行");
+    expect(s1000.rotorFeedback).toContain("30");
+    expect(s1000.rotorReport?.rotation).toMatchObject({ status: "playing", feedback: "running" });
 
-      const s2000 = playbackByTime.get(2000)!;
-      expect(s2000.rotorAngle).toBeCloseTo(180, 4);
+    const s2000 = playbackByTime.get(2000)!;
+    expect(s2000.rotorAngle).toBeCloseTo(180, 4);
 
-      const s3000 = playbackByTime.get(3000)!;
-      expect(s3000.rotorAngle! % 360).toBeCloseTo(0, 4);
-      expect(s3000.rotorFeedback).toContain("60");
+    const s3000 = playbackByTime.get(3000)!;
+    expect(s3000.rotorAngle! % 360).toBeCloseTo(0, 4);
+    expect(s3000.rotorFeedback).toContain("60");
 
-      const s3250 = playbackByTime.get(3250)!;
-      expect(s3250.rotorAngle! % 360).toBeCloseTo(90, 4);
+    const s3250 = playbackByTime.get(3250)!;
+    expect(s3250.rotorAngle! % 360).toBeCloseTo(90, 4);
 
-      const s4000 = playbackByTime.get(4000)!;
-      const s4500 = playbackByTime.get(4500)!;
-      expect(s4000.rotorFeedback).toContain("运行");
-      expect(s4000.rotorReport?.rotation).toMatchObject({
-        status: "degraded",
-        playback: "stopped",
-        feedback: "running",
-        parameterIssue: "missingField",
-      });
-      expect(s4000.rotorLinkFields).toContain("parameterField");
-      expect(s4000.rotorLinkFields).toContain("parameter-missingField");
-      expect(s4500.rotorAngle).toBe(s4000.rotorAngle);
+    const s4000 = playbackByTime.get(4000)!;
+    const s4500 = playbackByTime.get(4500)!;
+    expect(s4000.rotorFeedback).toContain("运行");
+    expect(s4000.rotorReport?.rotation).toMatchObject({
+      status: "degraded",
+      playback: "stopped",
+      feedback: "running",
+      parameterIssue: "missingField",
+    });
+    expect(s4000.rotorLinkFields).toContain("parameterField");
+    expect(s4000.rotorLinkFields).toContain("parameter-missingField");
+    expect(s4500.rotorAngle).toBe(s4000.rotorAngle);
 
-      const s5000 = playbackByTime.get(5000)!;
-      expect(s5000.rotorFeedback).toContain("未知");
-      expect(s5000.rotorReport?.rotation).toMatchObject({
-        status: "degraded",
-        inputs: expect.arrayContaining([
-          expect.objectContaining({ slot: "feedback", propertyId: "run", quality: "interrupted" }),
-        ]),
-      });
-      expect(s5000.rotorLinkFields).toContain("feedbackField");
-      expect(s5000.rotorAngle).toBe(s4000.rotorAngle);
+    const s5000 = playbackByTime.get(5000)!;
+    expect(s5000.rotorFeedback).toContain("未知");
+    expect(s5000.rotorReport?.rotation).toMatchObject({
+      status: "degraded",
+      inputs: expect.arrayContaining([
+        expect.objectContaining({ slot: "feedback", propertyId: "run", quality: "interrupted" }),
+      ]),
+    });
+    expect(s5000.rotorLinkFields).toContain("feedbackField");
+    expect(s5000.rotorAngle).toBe(s4000.rotorAngle);
 
-      const s6000 = playbackByTime.get(6000)!;
-      expect(s6000.rotorFeedback).toContain("离线");
-      expect(s6000.rotorReport?.rotation?.feedback).toBe("offline");
-      expect(s6000.rotorAngle).toBe(s4000.rotorAngle);
+    const s6000 = playbackByTime.get(6000)!;
+    expect(s6000.rotorFeedback).toContain("离线");
+    expect(s6000.rotorReport?.rotation?.feedback).toBe("offline");
+    expect(s6000.rotorAngle).toBe(s4000.rotorAngle);
 
-      // 3. Valve mid-transition retarget verification (20% -> 80% over 200 ms, retarget 40% at 100 ms):
-      expect(s0.valveAngle).toBe(18);
-      expect(s1000.valveAngle).toBe(18);
-      const s1100 = playbackByTime.get(1100)!;
-      expect(s1100.valveAngle).toBe(45);
-      expect(s1100.valveText).toContain("40");
-      const s1200 = playbackByTime.get(1200)!;
-      expect(s1200.valveAngle).toBe(40.5);
-      const s1300 = playbackByTime.get(1300)!;
-      expect(s1300.valveAngle).toBe(36);
-      for (const ms of FAULT_LAB_MILESTONES_MS) {
-        expect(playbackByTime.get(ms)!.valveAngle!).toBeLessThanOrEqual(45);
-      }
+    // 3. Valve mid-transition retarget verification (20% -> 80% over 200 ms, retarget 40% at 100 ms):
+    expect(s0.valveAngle).toBe(18);
+    expect(s1000.valveAngle).toBe(18);
+    const s1100 = playbackByTime.get(1100)!;
+    expect(s1100.valveAngle).toBe(45);
+    expect(s1100.valveText).toContain("40");
+    const s1200 = playbackByTime.get(1200)!;
+    expect(s1200.valveAngle).toBe(40.5);
+    const s1300 = playbackByTime.get(1300)!;
+    expect(s1300.valveAngle).toBe(36);
+    for (const ms of FAULT_LAB_MILESTONES_MS) {
+      expect(playbackByTime.get(ms)!.valveAngle!).toBeLessThanOrEqual(45);
+    }
 
-      // 4. Conflict & Station B null transition inside replay:
-      expect(s0.conflictFill).toBe("#dc2626");
-      expect(s0.conflictStroke).toBe("#0284c7");
-      expect(s0.stationAFill).toBe("#dcfce7");
-      expect(s0.stationBFill).toBe("#f97316");
-      expect(s2000.conflictFill).toBe("#f97316");
-      expect(s2000.conflictStroke).toBe("#0284c7");
-      expect(s2000.stationBText).toContain("--");
-      expect(s2000.stationBFill).toBe("#f8fafc");
+    // 4. Conflict & Station B null transition inside replay:
+    expect(s0.conflictFill).toBe("#dc2626");
+    expect(s0.conflictStroke).toBe("#0284c7");
+    expect(s0.stationAFill).toBe("#dcfce7");
+    expect(s0.stationBFill).toBe("#f97316");
+    expect(s2000.conflictFill).toBe("#f97316");
+    expect(s2000.conflictStroke).toBe("#0284c7");
+    expect(s2000.stationBText).toContain("--");
+    expect(s2000.stationBFill).toBe("#f8fafc");
 
-      // 5. Static mode & dual-stage isolation:
-      const stageB = createFaultLabStage(createBuiltinMaterials(), createFaultLabDocument());
-      cleanups.push(() => {
-        stageB.handle.destroy();
-        stageB.container.remove();
-      });
-      handle.setMode(EditorMode.DISPLAY);
-      stageB.handle.setMode(EditorMode.DISPLAY);
-      applyFaultLabLiveSnapshot(handle, doc, {
-        hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
-        hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
-      });
-      applyFaultLabLiveSnapshot(stageB.handle, doc, {
-        hostBindingValues: faultLabFrames.stationBEmptyFaultCleared.flatValues,
-        hostScopedBindingValues: faultLabFrames.stationBEmptyFaultCleared.scopedValues,
-      });
-      handle.setMotionViewer({ mode: "static" });
-      const clock = createManualRafClock();
-      cleanups.push(() => clock.restore());
-      const staticBefore = readFaultLabStageSnapshot(handle);
-      clock.advanceTo(0);
-      clock.advanceTo(500);
-      const staticAfter = readFaultLabStageSnapshot(handle);
-      expect(staticAfter.rotorAngle).toBe(staticBefore.rotorAngle);
-      expect(staticAfter.conflictFill).toBe("#dc2626");
-      expect(readFaultLabStageSnapshot(stageB.handle).conflictFill).toBe("#f97316");
-    },
-  );
+    // 5. Static mode & dual-stage isolation:
+    const stageB = createFaultLabStage(createBuiltinMaterials(), createFaultLabDocument());
+    cleanups.push(() => {
+      stageB.handle.destroy();
+      stageB.container.remove();
+    });
+    handle.setMode(EditorMode.DISPLAY);
+    stageB.handle.setMode(EditorMode.DISPLAY);
+    applyFaultLabLiveSnapshot(handle, doc, {
+      hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
+      hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
+    });
+    applyFaultLabLiveSnapshot(stageB.handle, doc, {
+      hostBindingValues: faultLabFrames.stationBEmptyFaultCleared.flatValues,
+      hostScopedBindingValues: faultLabFrames.stationBEmptyFaultCleared.scopedValues,
+    });
+    handle.setMotionViewer({ mode: "static" });
+    const clock = createManualRafClock();
+    cleanups.push(() => clock.restore());
+    const staticBefore = readFaultLabStageSnapshot(handle);
+    clock.advanceTo(0);
+    clock.advanceTo(500);
+    const staticAfter = readFaultLabStageSnapshot(handle);
+    expect(staticAfter.rotorAngle).toBe(staticBefore.rotorAngle);
+    expect(staticAfter.conflictFill).toBe("#dc2626");
+    expect(readFaultLabStageSnapshot(stageB.handle).conflictFill).toBe("#f97316");
+  });
 
   it("edits, exports, and reopens scenarios without leaking live telemetry or secrets, with Vue undo/redo and cross-shell replay parity (Q72)", () => {
     const rows: SimulationRow[] = [

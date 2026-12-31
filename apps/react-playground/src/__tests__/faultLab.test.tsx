@@ -48,107 +48,103 @@ describe("Fault Simulation Center & Fixed-Clock Regression (React shell)", () =>
     document.body.innerHTML = "";
   });
 
-  it(
-    "matches Vue parity on P-01 isolation, explicit null, ambiguous flat-only, expired & paused Stage states, conflict override + unauthorized hide, valve retarget, static/dual-stage isolation, and 0-6s fixed-clock replay (Q20 / Q24 / Q26 / Q47 / Q65 / Q69)",
-    { timeout: 15_000 },
-    () => {
-      const doc = createFaultLabDocument();
-      const materials = createBuiltinMaterials();
-      const { handle, container } = createFaultLabStage(materials, doc);
-      cleanups.push(() => {
-        handle.destroy();
-        container.remove();
-      });
+  it("matches Vue parity on P-01 isolation, explicit null, ambiguous flat-only, expired & paused Stage states, conflict override + unauthorized hide, valve retarget, static/dual-stage isolation, and 0-6s fixed-clock replay (Q20 / Q24 / Q26 / Q47 / Q65 / Q69)", () => {
+    const doc = createFaultLabDocument();
+    const materials = createBuiltinMaterials();
+    const { handle, container } = createFaultLabStage(materials, doc);
+    cleanups.push(() => {
+      handle.destroy();
+      container.remove();
+    });
 
-      // 1. Scoped isolation, explicit null, ambiguous flat-only, expired, paused, late-packet rejection
-      assertFaultLabIsolationExpiredAndPaused(handle, doc);
+    // 1. Scoped isolation, explicit null, ambiguous flat-only, expired, paused, late-packet rejection
+    assertFaultLabIsolationExpiredAndPaused(handle, doc);
 
-      // 2. Rule conflict override, fault clear, and unauthorized diagnostics protection
-      applyFaultLabLiveSnapshot(handle, doc, {
-        hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
-        hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
-      });
-      const liveConflict = readFaultLabStageSnapshot(handle);
-      expect(liveConflict.conflictFill).toBe("#dc2626");
-      expect(liveConflict.conflictStroke).toBe("#0284c7");
-      expect(liveConflict.conflictReport?.styles.find((s) => s.id === "overtemp")).toMatchObject({
-        status: "overridden",
-        decisions: [{ property: "fill", reason: "priority", winner: "fault", final: "#dc2626" }],
-      });
+    // 2. Rule conflict override, fault clear, and unauthorized diagnostics protection
+    applyFaultLabLiveSnapshot(handle, doc, {
+      hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
+      hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
+    });
+    const liveConflict = readFaultLabStageSnapshot(handle);
+    expect(liveConflict.conflictFill).toBe("#dc2626");
+    expect(liveConflict.conflictStroke).toBe("#0284c7");
+    expect(liveConflict.conflictReport?.styles.find((s) => s.id === "overtemp")).toMatchObject({
+      status: "overridden",
+      decisions: [{ property: "fill", reason: "priority", winner: "fault", final: "#dc2626" }],
+    });
 
-      applyFaultLabLiveSnapshot(handle, doc, {
-        hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
-        hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
-        canRead: () => false,
-      });
-      expect(
-        handle.inspectMotion?.(FAULT_LAB_IDS.nodes.conflictUnit)?.styles[0]?.field.visible,
-      ).toBe(false);
+    applyFaultLabLiveSnapshot(handle, doc, {
+      hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
+      hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
+      canRead: () => false,
+    });
+    expect(handle.inspectMotion?.(FAULT_LAB_IDS.nodes.conflictUnit)?.styles[0]?.field.visible).toBe(
+      false,
+    );
 
-      // 3. Deterministic 0-6s full playback vs direct forward/reverse seek parity
-      const scenario = createFaultLabScenario();
-      const {
-        playbackByTime,
-        forwardSeekByTime,
-        reverseSeekByTime,
-        pendingAfterStop,
-        pendingAfterClose,
-      } = runFaultLabPlaybackVsSeekParity(handle, doc, scenario, FAULT_LAB_MILESTONES_MS);
-      expect(pendingAfterStop).toBe(0);
-      expect(pendingAfterClose).toBe(0);
+    // 3. Deterministic 0-6s full playback vs direct forward/reverse seek parity
+    const scenario = createFaultLabScenario();
+    const {
+      playbackByTime,
+      forwardSeekByTime,
+      reverseSeekByTime,
+      pendingAfterStop,
+      pendingAfterClose,
+    } = runFaultLabPlaybackVsSeekParity(handle, doc, scenario, FAULT_LAB_MILESTONES_MS);
+    expect(pendingAfterStop).toBe(0);
+    expect(pendingAfterClose).toBe(0);
 
-      for (const ms of FAULT_LAB_MILESTONES_MS) {
-        expect(forwardSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
-        expect(reverseSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
-      }
+    for (const ms of FAULT_LAB_MILESTONES_MS) {
+      expect(forwardSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
+      expect(reverseSeekByTime.get(ms)).toEqual(playbackByTime.get(ms));
+    }
 
-      expect(playbackByTime.get(0)?.rotorFeedback).toContain("等待首包");
-      expect(playbackByTime.get(1000)?.rotorFeedback).toContain("30");
-      expect(playbackByTime.get(2000)?.rotorAngle).toBeCloseTo(180, 4);
-      expect(playbackByTime.get(3250)!.rotorAngle! % 360).toBeCloseTo(90, 4);
-      expect(playbackByTime.get(4000)?.rotorReport?.rotation).toMatchObject({
-        status: "degraded",
-        playback: "stopped",
-        feedback: "running",
-        parameterIssue: "missingField",
-      });
-      expect(playbackByTime.get(4500)?.rotorAngle).toBe(playbackByTime.get(4000)?.rotorAngle);
-      expect(playbackByTime.get(5000)?.rotorFeedback).toContain("未知");
-      expect(playbackByTime.get(6000)?.rotorFeedback).toContain("离线");
-      expect(playbackByTime.get(6000)?.rotorAngle).toBe(playbackByTime.get(4000)?.rotorAngle);
+    expect(playbackByTime.get(0)?.rotorFeedback).toContain("等待首包");
+    expect(playbackByTime.get(1000)?.rotorFeedback).toContain("30");
+    expect(playbackByTime.get(2000)?.rotorAngle).toBeCloseTo(180, 4);
+    expect(playbackByTime.get(3250)!.rotorAngle! % 360).toBeCloseTo(90, 4);
+    expect(playbackByTime.get(4000)?.rotorReport?.rotation).toMatchObject({
+      status: "degraded",
+      playback: "stopped",
+      feedback: "running",
+      parameterIssue: "missingField",
+    });
+    expect(playbackByTime.get(4500)?.rotorAngle).toBe(playbackByTime.get(4000)?.rotorAngle);
+    expect(playbackByTime.get(5000)?.rotorFeedback).toContain("未知");
+    expect(playbackByTime.get(6000)?.rotorFeedback).toContain("离线");
+    expect(playbackByTime.get(6000)?.rotorAngle).toBe(playbackByTime.get(4000)?.rotorAngle);
 
-      // Valve mid-transition retarget: 18 -> 45 -> 40.5 -> 36 (never reaches 72)
-      expect(playbackByTime.get(0)?.valveAngle).toBe(18);
-      expect(playbackByTime.get(1100)?.valveAngle).toBe(45);
-      expect(playbackByTime.get(1200)?.valveAngle).toBe(40.5);
-      expect(playbackByTime.get(1300)?.valveAngle).toBe(36);
+    // Valve mid-transition retarget: 18 -> 45 -> 40.5 -> 36 (never reaches 72)
+    expect(playbackByTime.get(0)?.valveAngle).toBe(18);
+    expect(playbackByTime.get(1100)?.valveAngle).toBe(45);
+    expect(playbackByTime.get(1200)?.valveAngle).toBe(40.5);
+    expect(playbackByTime.get(1300)?.valveAngle).toBe(36);
 
-      // 4. Static mode & dual-stage isolation parity
-      const stageB = createFaultLabStage(materials, createFaultLabDocument());
-      cleanups.push(() => {
-        stageB.handle.destroy();
-        stageB.container.remove();
-      });
-      handle.setMode(EditorMode.DISPLAY);
-      stageB.handle.setMode(EditorMode.DISPLAY);
-      applyFaultLabLiveSnapshot(handle, doc, {
-        hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
-        hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
-      });
-      applyFaultLabLiveSnapshot(stageB.handle, doc, {
-        hostBindingValues: faultLabFrames.stationBEmptyFaultCleared.flatValues,
-        hostScopedBindingValues: faultLabFrames.stationBEmptyFaultCleared.scopedValues,
-      });
-      handle.setMotionViewer({ mode: "static" });
-      const clock = createManualRafClock();
-      cleanups.push(() => clock.restore());
-      const staticBefore = readFaultLabStageSnapshot(handle);
-      clock.advanceTo(0);
-      clock.advanceTo(500);
-      expect(readFaultLabStageSnapshot(handle).rotorAngle).toBe(staticBefore.rotorAngle);
-      expect(readFaultLabStageSnapshot(stageB.handle).conflictFill).toBe("#f97316");
-    },
-  );
+    // 4. Static mode & dual-stage isolation parity
+    const stageB = createFaultLabStage(materials, createFaultLabDocument());
+    cleanups.push(() => {
+      stageB.handle.destroy();
+      stageB.container.remove();
+    });
+    handle.setMode(EditorMode.DISPLAY);
+    stageB.handle.setMode(EditorMode.DISPLAY);
+    applyFaultLabLiveSnapshot(handle, doc, {
+      hostBindingValues: faultLabFrames.isolatedConflict.flatValues,
+      hostScopedBindingValues: faultLabFrames.isolatedConflict.scopedValues,
+    });
+    applyFaultLabLiveSnapshot(stageB.handle, doc, {
+      hostBindingValues: faultLabFrames.stationBEmptyFaultCleared.flatValues,
+      hostScopedBindingValues: faultLabFrames.stationBEmptyFaultCleared.scopedValues,
+    });
+    handle.setMotionViewer({ mode: "static" });
+    const clock = createManualRafClock();
+    cleanups.push(() => clock.restore());
+    const staticBefore = readFaultLabStageSnapshot(handle);
+    clock.advanceTo(0);
+    clock.advanceTo(500);
+    expect(readFaultLabStageSnapshot(handle).rotorAngle).toBe(staticBefore.rotorAngle);
+    expect(readFaultLabStageSnapshot(stageB.handle).conflictFill).toBe("#f97316");
+  });
 
   it("edits, exports, and reopens fault-lab scenarios, and verifies full template/preset detach parity & publish checks in React controller (Q12 / Q47 / Q49 / Q50 / Q72)", () => {
     const materials = createBuiltinMaterials();

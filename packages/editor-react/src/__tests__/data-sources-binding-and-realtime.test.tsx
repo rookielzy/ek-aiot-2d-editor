@@ -247,7 +247,7 @@ describe("DeviceSelect virtualized combobox", () => {
 
     await act(async () => root.unmount());
     container.remove();
-  }, 15_000);
+  });
 });
 
 function button(container: HTMLElement, label: string) {
@@ -1382,7 +1382,7 @@ describe("Device binding and realtime data", () => {
     expect(button(container, "Change device").disabled).toBe(true);
     await act(async () => root.unmount());
     container.remove();
-  }, 15_000);
+  });
 
   it("isolates scoped readings across display instances and connection changes without extra requests", async () => {
     function documentForStations(reverse = false) {
@@ -1764,7 +1764,7 @@ describe("Device binding and realtime data", () => {
 
     await act(async () => root.unmount());
     container.remove();
-  }, 15_000);
+  });
 
   it("preserves saved propertyId on offline/field-omitted degradation, renders binding degradation notices with Configure data sources CTA, exposes dataService on context, and resumes 401 pause on dataAuthRevision change", async () => {
     const stage = createMockStageHandle();
@@ -1958,5 +1958,5 @@ describe("Device binding and realtime data", () => {
 
     await act(async () => root.unmount());
     container.remove();
-  }, 15_000);
+  });
 });

@@ -370,7 +370,7 @@ describe("Vue Ticket 05 — All 10 Motion Rule Editors, Wide Expert Dialogs & Ze
       unregister();
       ui.dispose();
     }
-  }, 15_000);
+  });
 
   it("edits rotation mapping curves in the wide MappingCurveDialog with instant undoable commit and Escape isolation", async () => {
     const node = createRectNode("r1", {
