@@ -1,3 +1,5 @@
+import Ajv from "ajv";
+import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,9 +7,21 @@ import {
   AGENT_TOOL_CATALOG_VERSION,
   PERSISTENT_CANVAS_TOOL_NAMES,
   READ_ONLY_EDITOR_TOOL_NAMES,
+  AgentProtocolValidationError,
+  agentCapabilitiesSchema,
+  agentCapabilitiesV1Schema,
+  agentCommandAcceptanceSchema,
+  agentCommandSchema,
   agentEditorToolCallSchema,
+  agentEditorToolResultSchema,
+  agentEventSchema,
+  agentEventSubscriptionRequestSchema,
+  agentPlanToolCallSchema,
   agentToolAffectedObjectCount,
+  canvasUnderlaySummarySchema,
   canvasUpdateSettingsToolCallSchema,
+  contentDeltaSchema,
+  activeContentSnapshotSchema,
   isReadOnlyEditorToolCall,
   negotiateAgentProtocol,
   parseAgentCapabilities,
@@ -18,6 +32,9 @@ import {
   parseAgentCommandAcceptance,
   parseAgentEditorToolCall,
   parseAgentEditorToolResult,
+  parseAgentEvent,
+  parseAgentEventV1,
+  parseAgentEventV2,
   parseAgentEventSubscriptionRequest,
   parseAgentPlanToolCall,
   parseAgentStreamItem,
@@ -2146,4 +2163,45 @@ describe("Agent protocol v1/v2", () => {
       }),
     ).toThrowError(/Agent stream item/);
   });
+
+  it("compiles every discriminated protocol schema branch under strict Ajv and rejects malformed envelopes", () => {
+    const strictAjv = new Ajv({ allErrors: true, strict: true });
+    addFormats(strictAjv, ["date-time"]);
+    const schemasToCompile: readonly object[] = [
+      agentCapabilitiesSchema,
+      agentCapabilitiesV1Schema,
+      agentCommandAcceptanceSchema,
+      agentEventSubscriptionRequestSchema,
+      contentDeltaSchema,
+      activeContentSnapshotSchema,
+      canvasUnderlaySummarySchema,
+      ...agentCommandSchema.anyOf,
+      ...agentEventSchema.anyOf,
+      ...agentEditorToolCallSchema.anyOf,
+      ...agentEditorToolResultSchema.anyOf,
+      ...agentPlanToolCallSchema.anyOf,
+    ];
+    for (const schema of schemasToCompile) {
+      expect(() => strictAjv.compile(schema)).not.toThrow();
+    }
+
+    for (const parse of [
+      parseAgentCommand,
+      parseAgentCommandV1,
+      parseAgentCommandV2,
+      parseAgentEvent,
+      parseAgentEventV1,
+      parseAgentEventV2,
+      parseAgentStreamItem,
+      parseAgentStreamItemV1,
+      parseAgentStreamItemV2,
+      parseAgentEditorToolCall,
+      parseAgentEditorToolResult,
+      parseAgentPlanToolCall,
+    ]) {
+      for (const invalid of [null, "not-an-object", [], {}]) {
+        expect(() => parse(invalid)).toThrowError(AgentProtocolValidationError);
+      }
+    }
+  }, 15_000);
 });

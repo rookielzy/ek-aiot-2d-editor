@@ -766,6 +766,47 @@ describe("Agent server HTTP boundary", () => {
     expect(events.json()).toEqual(command.json());
     await server.close();
   });
+
+  it("rejects unknown command types and missing subscription documentRef with 400", async () => {
+    const execute = vi.fn();
+    const server = createAgentServer({
+      application: {
+        execute,
+        async listEvents() {
+          return [];
+        },
+        async listActiveContent() {
+          return [];
+        },
+      },
+      resolvePrincipal,
+      conversationSettings: { thinkingMode: "enabled", reasoningEffort: "high" },
+    });
+
+    const unknownCommand = await server.inject({
+      method: "POST",
+      url: "/v1/commands",
+      headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id },
+      payload: {
+        protocolVersion: 2,
+        commandId: "unknown-command-1",
+        commandType: "unknown.command",
+        documentRef: "document-1",
+        conversationId: "conversation-1",
+        payload: {},
+      },
+    });
+    const missingDocumentRef = await server.inject({
+      method: "GET",
+      url: "/v1/events",
+      headers: { [PRINCIPAL_HEADER]: PRINCIPAL.id },
+    });
+
+    expect(unknownCommand.statusCode).toBe(400);
+    expect(missingDocumentRef.statusCode).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
+    await server.close();
+  });
 });
 
 function createIdleApplication(): AgentServerApplication {

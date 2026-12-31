@@ -1,15 +1,22 @@
 import { createUuid } from "@ek-aiot/uuid";
 import { performance } from "node:perf_hooks";
 
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifySchemaCompiler,
+} from "fastify";
 
 import {
   AGENT_PROTOCOL_VERSION,
+  AGENT_PROTOCOL_V1,
   AGENT_PROTOCOL_V2,
   AGENT_TOOL_CATALOG_VERSION,
   agentCapabilitiesV1Schema,
   agentCapabilitiesV2Schema,
   agentCommandAcceptanceSchema,
+  agentCommandSchema,
   agentCommandV1Schema,
   agentCommandV2Schema,
   agentEventSubscriptionRequestSchema,
@@ -116,6 +123,156 @@ const agentCapabilitiesV2ResponseSchema = {
   additionalProperties: agentCapabilitiesV2Schema.additionalProperties,
 } as const;
 
+type JsonSchemaObject = Record<string, unknown>;
+type RouteValidatorCompiler = FastifySchemaCompiler<JsonSchemaObject>;
+type RouteValidator = ReturnType<RouteValidatorCompiler>;
+
+let defaultFastifyValidatorCompiler: RouteValidatorCompiler | undefined;
+let defaultFastifyValidatorCompilerPromise: Promise<RouteValidatorCompiler> | undefined;
+
+async function loadDefaultFastifyValidatorCompiler(): Promise<RouteValidatorCompiler> {
+  if (defaultFastifyValidatorCompiler) return defaultFastifyValidatorCompiler;
+  defaultFastifyValidatorCompilerPromise ??= (async () => {
+    const template = Fastify({ logger: false });
+    template.post("/", { schema: { body: { type: "object" } } }, async () => ({
+      ok: true as const,
+    }));
+    await template.ready();
+    const compiler = template.validatorCompiler as RouteValidatorCompiler | undefined;
+    await template.close();
+    if (!compiler) {
+      throw new Error("Fastify did not initialize its default validator compiler.");
+    }
+    defaultFastifyValidatorCompiler = compiler;
+    return compiler;
+  })();
+  return defaultFastifyValidatorCompilerPromise;
+}
+
+const commandBranchesByType = new Map<string, (typeof agentCommandSchema.anyOf)[number]>(
+  agentCommandSchema.anyOf.map((branch) => [branch.properties.commandType.const, branch]),
+);
+const cachedSchemaValidators = new Map<string, RouteValidator>();
+const cachedSimpleValidators = new WeakMap<object, Map<string, RouteValidator>>();
+
+function compileCachedCommandBranch(
+  compiler: RouteValidatorCompiler,
+  protocolVersion: typeof AGENT_PROTOCOL_V1 | typeof AGENT_PROTOCOL_V2,
+  commandType: string,
+  method: string,
+  url: string,
+): RouteValidator | undefined {
+  const branch = commandBranchesByType.get(commandType);
+  if (!branch) return undefined;
+  const cacheKey = `${protocolVersion}:${commandType}`;
+  let compiled = cachedSchemaValidators.get(cacheKey);
+  if (!compiled) {
+    compiled = compiler({
+      schema: {
+        allOf: [
+          branch,
+          {
+            type: "object",
+            properties: { protocolVersion: { const: protocolVersion } },
+            required: ["protocolVersion"],
+          },
+        ],
+      },
+      method,
+      url,
+      httpPart: "body",
+    });
+    cachedSchemaValidators.set(cacheKey, compiled);
+  }
+  return compiled;
+}
+
+function compileCachedCommandEnvelope(
+  compiler: RouteValidatorCompiler,
+  protocolVersion: typeof AGENT_PROTOCOL_V1 | typeof AGENT_PROTOCOL_V2,
+  method: string,
+  url: string,
+): RouteValidator {
+  const cacheKey = `${protocolVersion}:__envelope__`;
+  let compiled = cachedSchemaValidators.get(cacheKey);
+  if (!compiled) {
+    compiled = compiler({
+      schema: {
+        type: "object",
+        properties: {
+          protocolVersion: { const: protocolVersion },
+          commandType: { enum: [...commandBranchesByType.keys()] },
+        },
+        required: ["protocolVersion", "commandType"],
+      },
+      method,
+      url,
+      httpPart: "body",
+    });
+    cachedSchemaValidators.set(cacheKey, compiled);
+  }
+  return compiled;
+}
+
+function requireDefaultFastifyValidatorCompiler(): RouteValidatorCompiler {
+  if (!defaultFastifyValidatorCompiler) {
+    throw new Error("Default Fastify validator compiler is not initialized.");
+  }
+  return defaultFastifyValidatorCompiler;
+}
+
+function createCachedCommandRouteValidator(
+  protocolVersion: typeof AGENT_PROTOCOL_V1 | typeof AGENT_PROTOCOL_V2,
+  method: string,
+  url: string,
+): RouteValidator {
+  const validate: RouteValidator = (data: unknown): boolean => {
+    validate.errors = undefined;
+    const compiler = requireDefaultFastifyValidatorCompiler();
+    const commandType =
+      data && typeof data === "object" && !Array.isArray(data)
+        ? (data as Record<string, unknown>).commandType
+        : undefined;
+    const branchValidator =
+      typeof commandType === "string"
+        ? compileCachedCommandBranch(compiler, protocolVersion, commandType, method, url)
+        : undefined;
+    const delegate =
+      branchValidator ?? compileCachedCommandEnvelope(compiler, protocolVersion, method, url);
+    const result = Boolean(delegate(data));
+    validate.errors = delegate.errors;
+    return result;
+  };
+  return validate;
+}
+
+function createCachedSimpleRouteValidator(
+  schema: JsonSchemaObject,
+  method: string,
+  url: string,
+  httpPart: string | undefined,
+): RouteValidator {
+  const partKey = httpPart ?? "";
+  const validate: RouteValidator = (data: unknown): boolean => {
+    validate.errors = undefined;
+    const compiler = requireDefaultFastifyValidatorCompiler();
+    let byPart = cachedSimpleValidators.get(schema);
+    if (!byPart) {
+      byPart = new Map();
+      cachedSimpleValidators.set(schema, byPart);
+    }
+    let delegate = byPart.get(partKey);
+    if (!delegate) {
+      delegate = compiler({ schema, method, url, httpPart });
+      byPart.set(partKey, delegate);
+    }
+    const result = Boolean(delegate(data));
+    validate.errors = delegate.errors;
+    return result;
+  };
+  return validate;
+}
+
 function acceptanceStatusCode(acceptance: AgentCommandAcceptance): 200 | 202 | 409 {
   if (acceptance.status === "accepted") return 202;
   if (acceptance.status === "duplicate") return 200;
@@ -129,6 +286,15 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
     genReqId: createUuid,
     requestIdHeader: false,
   });
+  server.setValidatorCompiler(({ schema, method, url, httpPart }) => {
+    if (schema === agentCommandV1Schema) {
+      return createCachedCommandRouteValidator(AGENT_PROTOCOL_V1, method, url);
+    }
+    if (schema === agentCommandV2Schema) {
+      return createCachedCommandRouteValidator(AGENT_PROTOCOL_V2, method, url);
+    }
+    return createCachedSimpleRouteValidator(schema as JsonSchemaObject, method, url, httpPart);
+  });
   const eventPollIntervalMs = options.eventPollIntervalMs ?? 250;
   const logger = options.logger ?? noopOperationalLogger;
   const requestStartedAt = new WeakMap<FastifyRequest, number>();
@@ -137,6 +303,9 @@ export function createAgentServer(options: CreateAgentServerOptions): FastifyIns
   const commandSchema = options.conversationSettings ? agentCommandV2Schema : agentCommandV1Schema;
   const parseCommand = options.conversationSettings ? parseAgentCommandV2 : parseAgentCommandV1;
 
+  server.addHook("onReady", async () => {
+    await loadDefaultFastifyValidatorCompiler();
+  });
   server.addHook("onRequest", async (request, reply) => {
     requestStartedAt.set(request, performance.now());
     void reply.header("x-request-id", request.id);

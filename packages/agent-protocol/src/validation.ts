@@ -2,35 +2,20 @@ import Ajv, { type ErrorObject } from "ajv";
 import addFormats from "ajv-formats";
 
 import {
+  AGENT_PROTOCOL_V1,
+  AGENT_PROTOCOL_V2,
+  activeContentSnapshotSchema,
   agentCapabilitiesSchema,
   agentCapabilitiesV1Schema,
   agentCommandAcceptanceSchema,
   agentCommandSchema,
-  agentCommandV1Schema,
-  agentCommandV2Schema,
   agentEventSubscriptionRequestSchema,
   agentEventSchema,
-  agentEventV1Schema,
-  agentEventV2Schema,
   agentEditorToolCallSchema,
-  agentEditorToolCallV4Schema,
-  agentEditorToolCallV5Schema,
-  agentEditorToolCallV6Schema,
-  agentEditorToolCallV7Schema,
-  agentEditorToolCallV8Schema,
-  agentEditorToolCallV9Schema,
   agentEditorToolResultSchema,
-  agentEditorToolResultV4Schema,
-  agentEditorToolResultV5Schema,
-  agentEditorToolResultV6Schema,
-  agentEditorToolResultV7Schema,
-  agentEditorToolResultV8Schema,
-  agentEditorToolResultV9Schema,
   agentPlanToolCallSchema,
-  agentStreamItemSchema,
-  agentStreamItemV1Schema,
-  agentStreamItemV2Schema,
   canvasUnderlaySummarySchema,
+  contentDeltaSchema,
   type AgentCapabilities,
   type AgentCapabilitiesV1,
   type AgentCommand,
@@ -62,37 +47,189 @@ import {
   type CanvasUnderlaySummary,
 } from "./schemas.js";
 
+type SchemaValidator = {
+  (candidate: unknown): boolean;
+  errors?: ErrorObject[] | null;
+};
+
 const ajv = new Ajv({ allErrors: true, strict: true });
 addFormats(ajv, ["date-time"]);
-const validateCapabilities = ajv.compile(agentCapabilitiesSchema);
-const validateCapabilitiesV1 = ajv.compile(agentCapabilitiesV1Schema);
-const validateCommandAcceptance = ajv.compile(agentCommandAcceptanceSchema);
-const validateCommand = ajv.compile(agentCommandSchema);
-const validateCommandV1 = ajv.compile(agentCommandV1Schema);
-const validateCommandV2 = ajv.compile(agentCommandV2Schema);
-const validateEventSubscriptionRequest = ajv.compile(agentEventSubscriptionRequestSchema);
-const validateEvent = ajv.compile(agentEventSchema);
-const validateEventV1 = ajv.compile(agentEventV1Schema);
-const validateEventV2 = ajv.compile(agentEventV2Schema);
-const validateEditorToolCall = ajv.compile(agentEditorToolCallSchema);
-const validateEditorToolResult = ajv.compile(agentEditorToolResultSchema);
-const validateEditorToolCallV4 = ajv.compile(agentEditorToolCallV4Schema);
-const validateEditorToolResultV4 = ajv.compile(agentEditorToolResultV4Schema);
-const validateEditorToolCallV5 = ajv.compile(agentEditorToolCallV5Schema);
-const validateEditorToolResultV5 = ajv.compile(agentEditorToolResultV5Schema);
-const validateEditorToolCallV6 = ajv.compile(agentEditorToolCallV6Schema);
-const validateEditorToolResultV6 = ajv.compile(agentEditorToolResultV6Schema);
-const validateEditorToolCallV7 = ajv.compile(agentEditorToolCallV7Schema);
-const validateEditorToolResultV7 = ajv.compile(agentEditorToolResultV7Schema);
-const validateEditorToolCallV8 = ajv.compile(agentEditorToolCallV8Schema);
-const validateEditorToolResultV8 = ajv.compile(agentEditorToolResultV8Schema);
-const validateEditorToolCallV9 = ajv.compile(agentEditorToolCallV9Schema);
-const validateEditorToolResultV9 = ajv.compile(agentEditorToolResultV9Schema);
-const validatePlanToolCall = ajv.compile(agentPlanToolCallSchema);
-const validateStreamItem = ajv.compile(agentStreamItemSchema);
-const validateStreamItemV1 = ajv.compile(agentStreamItemV1Schema);
-const validateStreamItemV2 = ajv.compile(agentStreamItemV2Schema);
-const validateCanvasUnderlaySummary = ajv.compile(canvasUnderlaySummarySchema);
+
+function createLazyValidator(schema: object): () => SchemaValidator {
+  let compiled: SchemaValidator | undefined;
+  return () => {
+    compiled ??= ajv.compile(schema);
+    return compiled;
+  };
+}
+
+function createProtocolVersionValidator(
+  protocolVersion: typeof AGENT_PROTOCOL_V1 | typeof AGENT_PROTOCOL_V2,
+): () => SchemaValidator {
+  return createLazyValidator({
+    type: "object",
+    properties: { protocolVersion: { const: protocolVersion } },
+    required: ["protocolVersion"],
+  });
+}
+
+function readDiscriminatorValues(
+  branch: object,
+  discriminatorKey: string,
+): readonly string[] | null {
+  const properties = (branch as { properties?: Record<string, unknown> }).properties;
+  if (!properties || typeof properties !== "object") return null;
+  const field = properties[discriminatorKey];
+  if (!field || typeof field !== "object") return null;
+  const record = field as { const?: unknown; enum?: unknown };
+  if (typeof record.const === "string") return [record.const];
+  if (
+    Array.isArray(record.enum) &&
+    record.enum.length > 0 &&
+    record.enum.every((item): item is string => typeof item === "string")
+  ) {
+    return record.enum;
+  }
+  return null;
+}
+
+function flattenAnyOfBranches(branches: readonly object[]): object[] {
+  const flattened: object[] = [];
+  for (const branch of branches) {
+    const record = branch as { anyOf?: unknown };
+    const keys = Object.keys(branch);
+    if (keys.length === 1 && keys[0] === "anyOf" && Array.isArray(record.anyOf)) {
+      flattened.push(...flattenAnyOfBranches(record.anyOf as readonly object[]));
+    } else {
+      flattened.push(branch);
+    }
+  }
+  return flattened;
+}
+
+function createDiscriminatedAnyOfValidator(
+  branches: readonly object[],
+  discriminatorKey: string,
+): SchemaValidator {
+  const branchesByDiscriminator = new Map<string, Array<() => SchemaValidator>>();
+  for (const branch of flattenAnyOfBranches(branches)) {
+    const values = readDiscriminatorValues(branch, discriminatorKey);
+    if (!values) {
+      throw new Error(
+        `Discriminated union branch is missing string discriminator "${discriminatorKey}".`,
+      );
+    }
+    const lazyBranch = createLazyValidator(branch);
+    for (const value of values) {
+      const existing = branchesByDiscriminator.get(value);
+      if (existing) existing.push(lazyBranch);
+      else branchesByDiscriminator.set(value, [lazyBranch]);
+    }
+  }
+
+  const getEnvelopeValidator = createLazyValidator({
+    type: "object",
+    properties: {
+      [discriminatorKey]: { enum: [...branchesByDiscriminator.keys()] },
+    },
+    required: [discriminatorKey],
+  });
+
+  const validate: SchemaValidator = (candidate: unknown): boolean => {
+    validate.errors = null;
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      const envelope = getEnvelopeValidator();
+      envelope(candidate);
+      validate.errors = envelope.errors ? [...envelope.errors] : [];
+      return false;
+    }
+    const key = (candidate as Record<string, unknown>)[discriminatorKey];
+    const matchingBranches = typeof key === "string" ? branchesByDiscriminator.get(key) : undefined;
+    if (!matchingBranches) {
+      const envelope = getEnvelopeValidator();
+      envelope(candidate);
+      validate.errors = envelope.errors ? [...envelope.errors] : [];
+      return false;
+    }
+    const errors: ErrorObject[] = [];
+    for (const getBranchValidator of matchingBranches) {
+      const branchValidator = getBranchValidator();
+      if (branchValidator(candidate)) {
+        validate.errors = null;
+        return true;
+      }
+      if (branchValidator.errors) errors.push(...branchValidator.errors);
+    }
+    validate.errors = errors;
+    return false;
+  };
+  return validate;
+}
+
+const getCapabilitiesValidator = createLazyValidator(agentCapabilitiesSchema);
+const getCapabilitiesV1Validator = createLazyValidator(agentCapabilitiesV1Schema);
+const getCommandAcceptanceValidator = createLazyValidator(agentCommandAcceptanceSchema);
+const getEventSubscriptionRequestValidator = createLazyValidator(
+  agentEventSubscriptionRequestSchema,
+);
+const getContentDeltaValidator = createLazyValidator(contentDeltaSchema);
+const getActiveContentSnapshotValidator = createLazyValidator(activeContentSnapshotSchema);
+const getStreamItemEnvelopeValidator = createLazyValidator({
+  type: "object",
+  properties: {
+    streamItemType: { enum: ["event", "content_delta", "active_content_snapshot"] },
+  },
+  required: ["streamItemType"],
+});
+const getProtocolV1Validator = createProtocolVersionValidator(AGENT_PROTOCOL_V1);
+const getProtocolV2Validator = createProtocolVersionValidator(AGENT_PROTOCOL_V2);
+const getCanvasUnderlaySummaryValidator = createLazyValidator(canvasUnderlaySummarySchema);
+
+const validateCommand = createDiscriminatedAnyOfValidator(agentCommandSchema.anyOf, "commandType");
+const validateEvent = createDiscriminatedAnyOfValidator(agentEventSchema.anyOf, "eventType");
+const validateEditorToolCall = createDiscriminatedAnyOfValidator(
+  agentEditorToolCallSchema.anyOf,
+  "name",
+);
+const validateEditorToolResult = createDiscriminatedAnyOfValidator(
+  agentEditorToolResultSchema.anyOf,
+  "name",
+);
+const validatePlanToolCall = createDiscriminatedAnyOfValidator(
+  agentPlanToolCallSchema.anyOf,
+  "name",
+);
+
+const validateStreamItem: SchemaValidator = (candidate: unknown): boolean => {
+  validateStreamItem.errors = null;
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    const envelope = getStreamItemEnvelopeValidator();
+    envelope(candidate);
+    validateStreamItem.errors = envelope.errors ? [...envelope.errors] : [];
+    return false;
+  }
+  const streamItemType = (candidate as Record<string, unknown>).streamItemType;
+  const delegate =
+    streamItemType === "event"
+      ? validateEvent
+      : streamItemType === "content_delta"
+        ? getContentDeltaValidator()
+        : streamItemType === "active_content_snapshot"
+          ? getActiveContentSnapshotValidator()
+          : undefined;
+  if (!delegate) {
+    const envelope = getStreamItemEnvelopeValidator();
+    envelope(candidate);
+    validateStreamItem.errors = envelope.errors ? [...envelope.errors] : [];
+    return false;
+  }
+  if (delegate(candidate)) {
+    validateStreamItem.errors = null;
+    return true;
+  }
+  validateStreamItem.errors = delegate.errors ? [...delegate.errors] : [];
+  return false;
+};
 
 export class AgentProtocolValidationError extends Error {
   readonly errors: readonly ErrorObject[];
@@ -104,23 +241,32 @@ export class AgentProtocolValidationError extends Error {
   }
 }
 
-function parseWithSchema<T>(
-  value: unknown,
-  label: string,
-  validate: { (candidate: unknown): boolean; errors?: ErrorObject[] | null },
-): T {
+function parseWithSchema<T>(value: unknown, label: string, validate: SchemaValidator): T {
   if (!validate(value)) {
     throw new AgentProtocolValidationError(label, validate.errors ?? []);
   }
   return value as T;
 }
 
+function parseWithProtocolVersion<T>(
+  value: unknown,
+  label: string,
+  getVersionValidator: () => SchemaValidator,
+  validate: SchemaValidator,
+): T {
+  const validateVersion = getVersionValidator();
+  if (!validateVersion(value)) {
+    throw new AgentProtocolValidationError(label, validateVersion.errors ?? []);
+  }
+  return parseWithSchema(value, label, validate);
+}
+
 export function parseAgentCapabilities(value: unknown): AgentCapabilities {
-  return parseWithSchema(value, "Agent capabilities", validateCapabilities);
+  return parseWithSchema(value, "Agent capabilities", getCapabilitiesValidator());
 }
 
 export function parseAgentCapabilitiesV1(value: unknown): AgentCapabilitiesV1 {
-  return parseWithSchema(value, "Agent capabilities v1", validateCapabilitiesV1);
+  return parseWithSchema(value, "Agent capabilities v1", getCapabilitiesV1Validator());
 }
 
 export function parseAgentCommand(value: unknown): AgentCommand {
@@ -128,22 +274,32 @@ export function parseAgentCommand(value: unknown): AgentCommand {
 }
 
 export function parseAgentCommandV1(value: unknown): AgentCommandV1 {
-  return parseWithSchema(value, "Agent command v1", validateCommandV1);
+  return parseWithProtocolVersion(
+    value,
+    "Agent command v1",
+    getProtocolV1Validator,
+    validateCommand,
+  );
 }
 
 export function parseAgentCommandV2(value: unknown): AgentCommandV2 {
-  return parseWithSchema(value, "Agent command v2", validateCommandV2);
+  return parseWithProtocolVersion(
+    value,
+    "Agent command v2",
+    getProtocolV2Validator,
+    validateCommand,
+  );
 }
 
 export function parseAgentCommandAcceptance(value: unknown): AgentCommandAcceptance {
-  return parseWithSchema(value, "Agent command acceptance", validateCommandAcceptance);
+  return parseWithSchema(value, "Agent command acceptance", getCommandAcceptanceValidator());
 }
 
 export function parseAgentEventSubscriptionRequest(value: unknown): AgentEventSubscriptionRequest {
   return parseWithSchema(
     value,
     "Agent event subscription request",
-    validateEventSubscriptionRequest,
+    getEventSubscriptionRequestValidator(),
   );
 }
 
@@ -152,11 +308,11 @@ export function parseAgentEvent(value: unknown): AgentEvent {
 }
 
 export function parseAgentEventV1(value: unknown): AgentEventV1 {
-  return parseWithSchema(value, "Agent event v1", validateEventV1);
+  return parseWithProtocolVersion(value, "Agent event v1", getProtocolV1Validator, validateEvent);
 }
 
 export function parseAgentEventV2(value: unknown): AgentEventV2 {
-  return parseWithSchema(value, "Agent event v2", validateEventV2);
+  return parseWithProtocolVersion(value, "Agent event v2", getProtocolV2Validator, validateEvent);
 }
 
 export function parseAgentEditorToolCall(value: unknown): AgentEditorToolCall {
@@ -168,51 +324,51 @@ export function parseAgentEditorToolResult(value: unknown): AgentEditorToolResul
 }
 
 export function parseAgentEditorToolCallV4(value: unknown): AgentEditorToolCallV4 {
-  return parseWithSchema(value, "Agent editor tool call v4", validateEditorToolCallV4);
+  return parseWithSchema(value, "Agent editor tool call v4", validateEditorToolCall);
 }
 
 export function parseAgentEditorToolResultV4(value: unknown): AgentEditorToolResultV4 {
-  return parseWithSchema(value, "Agent editor tool result v4", validateEditorToolResultV4);
+  return parseWithSchema(value, "Agent editor tool result v4", validateEditorToolResult);
 }
 
 export function parseAgentEditorToolCallV5(value: unknown): AgentEditorToolCallV5 {
-  return parseWithSchema(value, "Agent editor tool call v5", validateEditorToolCallV5);
+  return parseWithSchema(value, "Agent editor tool call v5", validateEditorToolCall);
 }
 
 export function parseAgentEditorToolResultV5(value: unknown): AgentEditorToolResultV5 {
-  return parseWithSchema(value, "Agent editor tool result v5", validateEditorToolResultV5);
+  return parseWithSchema(value, "Agent editor tool result v5", validateEditorToolResult);
 }
 
 export function parseAgentEditorToolCallV6(value: unknown): AgentEditorToolCallV6 {
-  return parseWithSchema(value, "Agent editor tool call v6", validateEditorToolCallV6);
+  return parseWithSchema(value, "Agent editor tool call v6", validateEditorToolCall);
 }
 
 export function parseAgentEditorToolResultV6(value: unknown): AgentEditorToolResultV6 {
-  return parseWithSchema(value, "Agent editor tool result v6", validateEditorToolResultV6);
+  return parseWithSchema(value, "Agent editor tool result v6", validateEditorToolResult);
 }
 
 export function parseAgentEditorToolCallV7(value: unknown): AgentEditorToolCallV7 {
-  return parseWithSchema(value, "Agent editor tool call v7", validateEditorToolCallV7);
+  return parseWithSchema(value, "Agent editor tool call v7", validateEditorToolCall);
 }
 
 export function parseAgentEditorToolResultV7(value: unknown): AgentEditorToolResultV7 {
-  return parseWithSchema(value, "Agent editor tool result v7", validateEditorToolResultV7);
+  return parseWithSchema(value, "Agent editor tool result v7", validateEditorToolResult);
 }
 
 export function parseAgentEditorToolCallV8(value: unknown): AgentEditorToolCallV8 {
-  return parseWithSchema(value, "Agent editor tool call v8", validateEditorToolCallV8);
+  return parseWithSchema(value, "Agent editor tool call v8", validateEditorToolCall);
 }
 
 export function parseAgentEditorToolResultV8(value: unknown): AgentEditorToolResultV8 {
-  return parseWithSchema(value, "Agent editor tool result v8", validateEditorToolResultV8);
+  return parseWithSchema(value, "Agent editor tool result v8", validateEditorToolResult);
 }
 
 export function parseAgentEditorToolCallV9(value: unknown): AgentEditorToolCallV9 {
-  return parseWithSchema(value, "Agent editor tool call v9", validateEditorToolCallV9);
+  return parseWithSchema(value, "Agent editor tool call v9", validateEditorToolCall);
 }
 
 export function parseAgentEditorToolResultV9(value: unknown): AgentEditorToolResultV9 {
-  return parseWithSchema(value, "Agent editor tool result v9", validateEditorToolResultV9);
+  return parseWithSchema(value, "Agent editor tool result v9", validateEditorToolResult);
 }
 
 export function parseAgentPlanToolCall(value: unknown): AgentPlanToolCall {
@@ -224,15 +380,25 @@ export function parseAgentStreamItem(value: unknown): AgentStreamItem {
 }
 
 export function parseAgentStreamItemV1(value: unknown): AgentStreamItemV1 {
-  return parseWithSchema(value, "Agent stream item v1", validateStreamItemV1);
+  return parseWithProtocolVersion(
+    value,
+    "Agent stream item v1",
+    getProtocolV1Validator,
+    validateStreamItem,
+  );
 }
 
 export function parseAgentStreamItemV2(value: unknown): AgentStreamItemV2 {
-  return parseWithSchema(value, "Agent stream item v2", validateStreamItemV2);
+  return parseWithProtocolVersion(
+    value,
+    "Agent stream item v2",
+    getProtocolV2Validator,
+    validateStreamItem,
+  );
 }
 
 export function parseCanvasUnderlaySummary(value: unknown): CanvasUnderlaySummary {
-  return parseWithSchema(value, "Canvas underlay summary", validateCanvasUnderlaySummary);
+  return parseWithSchema(value, "Canvas underlay summary", getCanvasUnderlaySummaryValidator());
 }
 
 export function projectCanvasUnderlaySummary(value: unknown): CanvasUnderlaySummary | null {
@@ -245,5 +411,7 @@ export function projectCanvasUnderlaySummary(value: unknown): CanvasUnderlaySumm
     page: candidate.page,
     visible: candidate.visible,
   };
-  return validateCanvasUnderlaySummary(projected) ? (projected as CanvasUnderlaySummary) : null;
+  return getCanvasUnderlaySummaryValidator()(projected)
+    ? (projected as CanvasUnderlaySummary)
+    : null;
 }
