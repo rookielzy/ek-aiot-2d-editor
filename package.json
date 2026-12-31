@@ -20,7 +20,7 @@
     "test:packaged-browser": "python3 scripts/packaged-acceptance/run.py",
     "test:release-workflow": "node --test scripts/release-workflow.test.mjs",
     "test:react": "pnpm -C apps/react-playground test",
-    "test": "pnpm -r test",
+    "test": "pnpm -r --workspace-concurrency=1 test",
     "test:agent-mvp": "pnpm test && pnpm test:agent-server:database",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
