@@ -1,6 +1,6 @@
 {
   "name": "@ek-aiot/2d-editor-react",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "files": [
     "dist"
@@ -28,8 +28,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ek-aiot/2d-editor-agent": "workspace:0.3.0",
-    "@ek-aiot/2d-editor-core": "workspace:0.3.0",
+    "@ek-aiot/2d-editor-agent": "workspace:0.4.0",
+    "@ek-aiot/2d-editor-core": "workspace:0.4.0",
     "@radix-ui/react-checkbox": "^1.4.7",
     "@radix-ui/react-collapsible": "^1.2.7",
     "@radix-ui/react-dialog": "^1.1.23",
